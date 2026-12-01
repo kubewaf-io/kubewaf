@@ -34,14 +34,5 @@ rules:
   - apiGroups: [""]
     resources: ["events"]
     verbs: ["create"]
----
-# Write access to kubewaf-seclang is a Role in the proxy namespace, not a cluster-wide create.
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  name: kubewaf-v1alpha1
-  namespace: envoy-gateway-system
-rules:
-  - apiGroups: [""]
-    resources: ["configmaps"]
-    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+# Data-file writes are not in this ClusterRole. The chart renders a Role in
+# proxyNamespace only when proxyRBAC.enabled is true, after that namespace exists.

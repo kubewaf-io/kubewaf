@@ -368,7 +368,6 @@ helm-test-ct: ct helm-load-image
 install-dependencies: kubectl ## Ensure kind cluster is ready for helm ct install
 	@$(KUBECTL) cluster-info >/dev/null
 	@$(KUBECTL) wait --for=condition=Ready nodes --all --timeout=120s
-	@$(KUBECTL) create namespace envoy-gateway-system --dry-run=client -o yaml | $(KUBECTL) apply -f -
 	@# kubewaf-crs (and chart-testing of pure CR charts) needs CRDs from the operator chart.
 	@echo "Applying kubeWAF CRDs for helm chart install tests..."
 	@$(KUBECTL) apply --server-side -f charts/kubewaf/crds/

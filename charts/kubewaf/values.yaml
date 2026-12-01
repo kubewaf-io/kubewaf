@@ -11,9 +11,17 @@ imagePullSecrets: []
 nameOverride: ""
 fullnameOverride: ""
 
-# Namespace where the platform mounts ConfigMap kubewaf-seclang.
-# This chart does not choose a Composer image or how the .so is delivered.
+# -- Namespace where the platform runs Envoy. Data-file bodies, when a policy
+# uses them, are written to ConfigMap kubewaf-seclang here. This chart does not
+# create the namespace and does not choose a Composer image.
 proxyNamespace: envoy-gateway-system
+
+# proxyRBAC grants configmap writes in proxyNamespace. Inline SecLang does not
+# need it, and Helm cannot create the Role until that namespace exists.
+proxyRBAC:
+  # -- Create the proxy-namespace Role and RoleBinding. Enable only after
+  # proxyNamespace exists and a policy uses @pmFromFile or @ipMatchFromFile.
+  enabled: false
 
 serviceAccount:
   create: true
@@ -36,5 +44,18 @@ tolerations: []
 affinity: {}
 podAnnotations: {}
 podLabels: {}
-podSecurityContext: {}
-securityContext: {}
+# -- Pod securityContext. Defaults meet Pod Security restricted.
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 65532
+  runAsGroup: 65532
+  fsGroup: 65532
+  seccompProfile:
+    type: RuntimeDefault
+# -- Container securityContext. Defaults meet Pod Security restricted.
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
