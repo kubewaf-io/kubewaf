@@ -54,15 +54,40 @@
             "type": "object"
         },
         "podSecurityContext": {
-            "type": "object"
+            "description": "Pod securityContext. Defaults meet Pod Security restricted.",
+            "type": "object",
+            "properties": {
+                "fsGroup": {
+                    "type": "integer"
+                },
+                "runAsGroup": {
+                    "type": "integer"
+                },
+                "runAsNonRoot": {
+                    "type": "boolean"
+                },
+                "runAsUser": {
+                    "type": "integer"
+                },
+                "seccompProfile": {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string"
+                        }
+                    }
+                }
+            }
         },
         "proxyNamespace": {
+            "description": "Namespace where the platform runs Envoy. Data-file bodies, when a policy uses them, are written to ConfigMap kubewaf-seclang here. This chart does not create the namespace and does not choose a Composer image.",
             "type": "string"
         },
         "proxyRBAC": {
             "type": "object",
             "properties": {
                 "enabled": {
+                    "description": "Create the proxy-namespace Role and RoleBinding. Enable only after proxyNamespace exists and a policy uses @pmFromFile or @ipMatchFromFile.",
                     "type": "boolean"
                 }
             }
@@ -74,7 +99,27 @@
             "type": "object"
         },
         "securityContext": {
-            "type": "object"
+            "description": "Container securityContext. Defaults meet Pod Security restricted.",
+            "type": "object",
+            "properties": {
+                "allowPrivilegeEscalation": {
+                    "type": "boolean"
+                },
+                "capabilities": {
+                    "type": "object",
+                    "properties": {
+                        "drop": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                },
+                "readOnlyRootFilesystem": {
+                    "type": "boolean"
+                }
+            }
         },
         "serviceAccount": {
             "type": "object",
