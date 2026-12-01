@@ -63,6 +63,29 @@ func TestChartIsTheV1Alpha1Operator(t *testing.T) {
 	if strings.Contains(window, "create") || strings.Contains(window, "patch") || strings.Contains(window, "delete") {
 		t.Fatalf("envoyproxies rule is not read-only:\n%s", window)
 	}
+	for _, want := range []string{
+		"runAsNonRoot: true",
+		"runAsUser: 65532",
+		"type: RuntimeDefault",
+		"allowPrivilegeEscalation: false",
+		"readOnlyRootFilesystem: true",
+		"- ALL",
+		"mountPath: /tmp",
+	} {
+		if !strings.Contains(s, want) {
+			t.Fatalf("rendered chart missing restricted setting %q", want)
+		}
+	}
+	if strings.Contains(s, "namespace: envoy-gateway-system") {
+		t.Fatal("default chart still creates an object in envoy-gateway-system")
+	}
+	withRBAC, err := exec.Command(helm, "template", "kubewaf", dir, "--namespace", "waf-system", "--set", "proxyRBAC.enabled=true").CombinedOutput()
+	if err != nil {
+		t.Fatal(string(withRBAC), err)
+	}
+	if !strings.Contains(string(withRBAC), "namespace: envoy-gateway-system") {
+		t.Fatal("proxyRBAC.enabled did not render the proxy namespace role")
+	}
 	if os.Getenv("KUBEBUILDER_ASSETS") != "" {
 		env := &envtest.Environment{
 			CRDDirectoryPaths:     []string{filepath.Join(dir, "crds")},

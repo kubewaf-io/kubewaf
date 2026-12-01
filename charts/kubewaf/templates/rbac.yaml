@@ -84,6 +84,7 @@ subjects:
   - kind: ServiceAccount
     name: {{ include "kubewaf.serviceAccountName" . }}
     namespace: {{ .Release.Namespace }}
+{{- if .Values.proxyRBAC.enabled }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
@@ -112,3 +113,4 @@ subjects:
   - kind: ServiceAccount
     name: {{ include "kubewaf.serviceAccountName" . }}
     namespace: {{ .Release.Namespace }}
+{{- end }}

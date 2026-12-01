@@ -59,6 +59,14 @@
         "proxyNamespace": {
             "type": "string"
         },
+        "proxyRBAC": {
+            "type": "object",
+            "properties": {
+                "enabled": {
+                    "type": "boolean"
+                }
+            }
+        },
         "replicaCount": {
             "type": "integer"
         },
