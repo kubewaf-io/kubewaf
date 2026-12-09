@@ -14,11 +14,11 @@ This chart installs the `seclang.kubewaf.io/v1alpha1` operator (`cmd/operator`).
 Upgrading an install of this chart does not update CRDs. Apply them before the new operator starts:
 
 ```bash
-helm show crds oci://ghcr.io/kubewaf-io/charts/kubewaf --version 0.2.0-beta.1 \
+helm show crds oci://ghcr.io/kubewaf-io/charts/kubewaf --version 0.2.0-beta.2 \
   | kubectl apply --server-side --force-conflicts -f -
 ```
 
-The image repository is `ghcr.io/kubewaf-io/kubewaf`. An empty `image.tag` uses `Chart.appVersion` (`0.2.0-beta.1`). Preview builds use chart `0.0.0-<12-char sha>` and image tag `sha-<12-char sha>`.
+The image repository is `ghcr.io/kubewaf-io/kubewaf`. An empty `image.tag` uses `Chart.appVersion` (`0.2.0-beta.2`). Preview builds use chart `0.0.0-<12-char sha>` and image tag `sha-<12-char sha>`.
 
 This chart does not set a Composer image, an init-container command, or a module delivery method. Those belong to the platform `EnvoyProxy`. The image must be built with the Coraza tag `coraza.disabled_operators.inspectFile`. Coraza v3.8.1 honors that tag on `inspectFile` and has no build tag for `setenv`, so the kubeWAF API reject is the control for `setenv`. The Tetrate `built-on-envoy` composer image does not document the tag. Ask Tetrate to add it, or publish a composer image under `ghcr.io/kubewaf-io` and pin it on the platform `EnvoyProxy`. CI checks the tag with `go test -tags coraza.disabled_operators.inspectFile`. That test does not load the image Envoy runs.
 
