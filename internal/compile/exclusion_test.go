@@ -47,7 +47,7 @@ func TestPathScopedPhase1Exclusion(t *testing.T) {
 	// the bundle inserts it before Include @owasp_crs.
 	directives := "SecRuleEngine On\n" + compiled.Early[0] + "\n" +
 		`SecRule REQUEST_HEADERS "@rx \?" "id:920274,phase:1,deny,status:403,log,msg:'invalid char'"` + "\n"
-	if requestBlocked(t, directives, "/api/socket.io/", ":path", "/api/socket.io/?EIO=4&transport=websocket") {
+	if requestBlocked(t, directives, "/api/socket.io/", "/api/socket.io/?EIO=4&transport=websocket") {
 		t.Fatal("path-scoped exclusion did not skip phase-1 rule 920274")
 	}
 	plain := "SecRuleEngine On\n" +
@@ -57,7 +57,7 @@ func TestPathScopedPhase1Exclusion(t *testing.T) {
 	}
 	other := "SecRuleEngine On\n" + compiled.Early[0] + "\n" +
 		`SecRule REQUEST_HEADERS "@rx \?" "id:920274,phase:1,deny,status:403,log,msg:'invalid char'"` + "\n"
-	if !requestBlocked(t, other, "/album", ":path", "/album?x=1") {
+	if !requestBlocked(t, other, "/album", "/album?x=1") {
 		t.Fatal("exclusion also dropped 920274 off the matched path")
 	}
 	if _, err := coraza.NewWAF(coraza.NewWAFConfig().WithDirectives(directives)); err != nil {
@@ -84,13 +84,13 @@ func TestPrefixStopsAtAPathSegment(t *testing.T) {
 	}
 	rule := `SecRule REQUEST_HEADERS "@rx \?" "id:920274,phase:1,deny,status:403,log,msg:'invalid char'"`
 	directives := "SecRuleEngine On\n" + compiled.Early[0] + "\n" + rule + "\n"
-	if !requestBlocked(t, directives, "/apiv2", ":path", "/apiv2?x=1") {
+	if !requestBlocked(t, directives, "/apiv2", "/apiv2?x=1") {
 		t.Fatal("/apiv2 was excluded")
 	}
-	if requestBlocked(t, directives, "/api", ":path", "/api?x=1") {
+	if requestBlocked(t, directives, "/api", "/api?x=1") {
 		t.Fatal("/api was not excluded")
 	}
-	if requestBlocked(t, directives, "/api/v2", ":path", "/api/v2?x=1") {
+	if requestBlocked(t, directives, "/api/v2", "/api/v2?x=1") {
 		t.Fatal("/api/v2 was not excluded")
 	}
 	root := obj.DeepCopy()
@@ -145,7 +145,7 @@ func TestExclusionValidation(t *testing.T) {
 	}
 }
 
-func requestBlocked(t *testing.T, directives, uriPath, header, value string) bool {
+func requestBlocked(t *testing.T, directives, uriPath, value string) bool {
 	t.Helper()
 	waf, err := coraza.NewWAF(coraza.NewWAFConfig().WithDirectives(directives))
 	if err != nil {
@@ -155,7 +155,7 @@ func requestBlocked(t *testing.T, directives, uriPath, header, value string) boo
 	defer func() { _ = tx.Close() }()
 	tx.ProcessURI("https://photos.buttah.cloud"+uriPath, "GET", "HTTP/2.0")
 	tx.AddRequestHeader("Host", "photos.buttah.cloud")
-	tx.AddRequestHeader(header, value)
+	tx.AddRequestHeader(":path", value)
 	if it := tx.ProcessRequestHeaders(); it != nil {
 		return true
 	}
