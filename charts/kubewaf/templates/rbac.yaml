@@ -6,7 +6,7 @@ metadata:
     {{- include "kubewaf.labels" . | nindent 4 }}
 rules:
   - apiGroups: ["seclang.kubewaf.io"]
-    resources: ["secrules", "secactions", "includes", "rulesets", "clusterrulesets"]
+    resources: ["secrules", "secactions", "includes", "rulesets", "clusterrulesets", "crs"]
     verbs: ["get", "list", "watch"]
   - apiGroups: ["waf.kubewaf.io"]
     resources: ["protections"]

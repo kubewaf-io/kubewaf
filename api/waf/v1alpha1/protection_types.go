@@ -35,6 +35,7 @@ import (
 // +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`
 // +kubebuilder:validation:XValidation:rule="!has(self.spec.ruleSetRefs) || size(self.spec.ruleSetRefs) <= 16",message="at most 16 ruleSetRefs"
 // +kubebuilder:validation:XValidation:rule="!has(self.spec.ruleSetRefs) || self.spec.ruleSetRefs.all(r, r.group == 'seclang.kubewaf.io' && r.kind in ['RuleSet', 'ClusterRuleSet'] && ((has(r.name) && size(r.name) > 0 && !has(r.selector)) || ((!has(r.name) || size(r.name) == 0) && has(r.selector))) && (r.kind != 'ClusterRuleSet' || ((!has(r.namespace) || size(r.namespace) == 0) && !has(r.selector))) && (!has(r.selector) || !has(r.namespace) || size(r.namespace) == 0))",message="ruleSetRefs are RuleSet or ClusterRuleSet, name or selector, selector only in this namespace, ClusterRuleSet has no namespace"
+// +kubebuilder:validation:XValidation:rule="!has(self.spec.crs) || !has(self.spec.crs.detectionParanoia) || self.spec.crs.detectionParanoia >= self.spec.crs.paranoia",message="detectionParanoia must be greater than or equal to paranoia"
 // +kubebuilder:validation:XValidation:rule="self.spec.targetRefs.all(t, t.group == 'gateway.networking.k8s.io' && t.kind in ['Gateway', 'HTTPRoute'])",message="targetRefs must be a Gateway or HTTPRoute in gateway.networking.k8s.io"
 // +kubebuilder:validation:XValidation:rule="!has(self.spec.customRules) || self.spec.customRules.all(r, (has(r.name) && size(r.name) > 0 && !has(r.selector)) || ((!has(r.name) || size(r.name) == 0) && has(r.selector)))",message="each custom rule selector sets name or selector, not both"
 // +kubebuilder:validation:XValidation:rule="!has(self.spec.rateLimit) || self.spec.rateLimit.all(r, r.targetRef.group == 'gateway.networking.k8s.io' && r.targetRef.kind == 'HTTPRoute')",message="rateLimit targetRef must be an HTTPRoute"
@@ -77,9 +78,10 @@ type ProtectionSpec struct {
 	ResponseBodyAccess *bool `json:"responseBodyAccess,omitempty"`
 
 	// CRS tunes the embedded ruleset. The two CRS includes are always emitted.
-	// A Protection that does not want CRS is a SecPolicy.
+	// A Protection that does not want CRS is a SecPolicy. This inline object
+	// and a CRS object reached through ruleSetRefs are mutually exclusive.
 	// +optional
-	CRS *CRSSpec `json:"crs,omitempty"`
+	CRS *seclangv1alpha1.CRSSpec `json:"crs,omitempty"`
 
 	// CustomRules selects SecRule, SecAction, and Include objects in this namespace.
 	// They are appended after the CRS include.
@@ -118,53 +120,6 @@ type ProtectionSpec struct {
 	// Logging controls Coraza debug noise and the one-line block summary.
 	// +optional
 	Logging *seclangv1alpha1.LoggingSpec `json:"logging,omitempty"`
-}
-
-// CRSSpec is the phase-2 CRS preset.
-type CRSSpec struct {
-	// Paranoia sets tx.blocking_paranoia_level and tx.detection_paranoia_level.
-	// +optional
-	// +kubebuilder:default=1
-	// +kubebuilder:validation:Minimum=1
-	// +kubebuilder:validation:Maximum=4
-	Paranoia int32 `json:"paranoia,omitempty"`
-
-	// InboundAnomalyThreshold sets tx.inbound_anomaly_score_threshold.
-	// +optional
-	// +kubebuilder:validation:Minimum=1
-	// +kubebuilder:validation:Maximum=100000
-	InboundAnomalyThreshold *int32 `json:"inboundAnomalyThreshold,omitempty"`
-
-	// OutboundAnomalyThreshold sets tx.outbound_anomaly_score_threshold.
-	// +optional
-	// +kubebuilder:validation:Minimum=1
-	// +kubebuilder:validation:Maximum=100000
-	OutboundAnomalyThreshold *int32 `json:"outboundAnomalyThreshold,omitempty"`
-
-	// RemoveIDs emits SecRuleRemoveById after the CRS include.
-	// +optional
-	// +kubebuilder:validation:MaxItems=64
-	RemoveIDs []int32 `json:"removeIds,omitempty"`
-
-	// RemoveTags emits SecRuleRemoveByTag after the CRS include.
-	// +optional
-	// +kubebuilder:validation:MaxItems=64
-	RemoveTags []string `json:"removeTags,omitempty"`
-
-	// UpdateTargets emits SecRuleUpdateTargetById after the CRS include.
-	// +optional
-	// +kubebuilder:validation:MaxItems=64
-	UpdateTargets []TargetUpdate `json:"updateTargets,omitempty"`
-}
-
-// TargetUpdate removes variables from one CRS rule.
-type TargetUpdate struct {
-	// +kubebuilder:validation:Minimum=1
-	ID int32 `json:"id"`
-	// Remove is a list of targets, for example ARGS:password. The compiler adds the ! prefix.
-	// +kubebuilder:validation:MinItems=1
-	// +kubebuilder:validation:MaxItems=32
-	Remove []string `json:"remove"`
 }
 
 // RateLimit is one local BackendTrafficPolicy.

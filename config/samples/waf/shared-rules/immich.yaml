@@ -202,11 +202,25 @@ spec:
       name: baseline
 ---
 apiVersion: seclang.kubewaf.io/v1alpha1
+kind: CRS
+metadata:
+  name: crs-pl4-media
+  namespace: waf-security
+spec:
+  paranoia: 4
+  removeIds:
+    - 920273
+---
+apiVersion: seclang.kubewaf.io/v1alpha1
 kind: ClusterRuleSet
 metadata:
   name: preset-immich
 spec:
   ruleRefs:
+    - group: seclang.kubewaf.io
+      kind: CRS
+      name: crs-pl4-media
+      namespace: waf-security
     - group: seclang.kubewaf.io
       kind: SecAction
       name: session-a-cookie
@@ -265,7 +279,3 @@ spec:
     - group: seclang.kubewaf.io
       kind: ClusterRuleSet
       name: preset-oidc-keycloak
-  crs:
-    paranoia: 4
-    removeIds:
-      - 920273

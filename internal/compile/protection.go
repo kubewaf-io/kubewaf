@@ -194,12 +194,16 @@ func virtualInclude(name string, order int32, placement seclangv1alpha1.Placemen
 	return inc
 }
 
-func paranoiaAction(crs *wafv1alpha1.CRSSpec) (seclangv1alpha1.SecAction, error) {
+func paranoiaAction(crs *seclangv1alpha1.CRSSpec) (seclangv1alpha1.SecAction, error) {
 	level := int32(1)
 	var inbound, outbound *int32
+	detection := int32(0)
 	if crs != nil {
 		if crs.Paranoia != 0 {
 			level = crs.Paranoia
+		}
+		if crs.DetectionParanoia != nil {
+			detection = *crs.DetectionParanoia
 		}
 		inbound = crs.InboundAnomalyThreshold
 		outbound = crs.OutboundAnomalyThreshold
@@ -207,10 +211,16 @@ func paranoiaAction(crs *wafv1alpha1.CRSSpec) (seclangv1alpha1.SecAction, error)
 	if level < 1 || level > 4 {
 		return seclangv1alpha1.SecAction{}, fmt.Errorf("crs.paranoia must be 1 through 4")
 	}
+	if detection == 0 {
+		detection = level
+	}
+	if detection < level || detection > 4 {
+		return seclangv1alpha1.SecAction{}, fmt.Errorf("crs.detectionParanoia must be from %d through 4", level)
+	}
 	sets := []seclangv1alpha1.NonDisruptiveAction{
 		{Type: seclangv1alpha1.Nolog},
 		{Type: seclangv1alpha1.Setvar, Value: fmt.Sprintf("tx.blocking_paranoia_level=%d", level)},
-		{Type: seclangv1alpha1.Setvar, Value: fmt.Sprintf("tx.detection_paranoia_level=%d", level)},
+		{Type: seclangv1alpha1.Setvar, Value: fmt.Sprintf("tx.detection_paranoia_level=%d", detection)},
 	}
 	if inbound != nil {
 		sets = append(sets, seclangv1alpha1.NonDisruptiveAction{
@@ -280,7 +290,7 @@ func ProtectionLines(spec wafv1alpha1.ProtectionSpec) ([]string, error) {
 	return append([]string{text}, lines...), nil
 }
 
-func protectionLines(crs *wafv1alpha1.CRSSpec, extra []string) ([]string, error) {
+func protectionLines(crs *seclangv1alpha1.CRSSpec, extra []string) ([]string, error) {
 	var lines []string
 	if crs != nil {
 		// Update a target while the CRS rule still exists. Removing it first makes

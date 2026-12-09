@@ -84,6 +84,7 @@ type SecPolicyReconciler struct {
 // +kubebuilder:rbac:groups=seclang.kubewaf.io,resources=includes,verbs=get;list;watch
 // +kubebuilder:rbac:groups=seclang.kubewaf.io,resources=rulesets,verbs=get;list;watch
 // +kubebuilder:rbac:groups=seclang.kubewaf.io,resources=clusterrulesets,verbs=get;list;watch
+// +kubebuilder:rbac:groups=seclang.kubewaf.io,resources=crs,verbs=get;list;watch
 // +kubebuilder:rbac:groups="",resources=configmaps,verbs=get;list;watch
 // +kubebuilder:rbac:groups=gateway.envoyproxy.io,resources=envoyextensionpolicies,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=gateway.envoyproxy.io,resources=envoyproxies,verbs=get;list;watch
@@ -387,6 +388,7 @@ func (r *SecPolicyReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Watches(&seclangv1alpha1.Include{}, handler.EnqueueRequestsFromMapFunc(r.requestsFor("Include"))).
 		Watches(&seclangv1alpha1.RuleSet{}, handler.EnqueueRequestsFromMapFunc(r.requestsAll)).
 		Watches(&seclangv1alpha1.ClusterRuleSet{}, handler.EnqueueRequestsFromMapFunc(r.requestsAll)).
+		Watches(&seclangv1alpha1.CRS{}, handler.EnqueueRequestsFromMapFunc(r.requestsAll)).
 		Watches(&corev1.ConfigMap{}, handler.EnqueueRequestsFromMapFunc(r.requestsForConfigMap)).
 		Watches(&gatewayv1.Gateway{}, handler.EnqueueRequestsFromMapFunc(r.requestsInNamespace)).
 		Watches(&gatewayv1.GatewayClass{}, handler.EnqueueRequestsFromMapFunc(r.requestsAll)).

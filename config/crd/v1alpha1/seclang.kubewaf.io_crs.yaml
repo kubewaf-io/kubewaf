@@ -1,0 +1,138 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.21.0
+  name: crs.seclang.kubewaf.io
+spec:
+  group: seclang.kubewaf.io
+  names:
+    categories:
+    - waf
+    - security
+    kind: CRS
+    listKind: CRSList
+    plural: crs
+    shortNames:
+    - crsc
+    singular: crs
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.paranoia
+      name: Paranoia
+      type: integer
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: |-
+          CRS is a reusable CRS setup. A RuleSet or ClusterRuleSet names it, and a
+          Protection that resolves exactly one CRS uses these settings instead of
+          spec.crs. Setvars are emitted before Include @owasp_crs. Removals and
+          target updates are emitted after that include, wherever the object sits
+          in the RuleSet.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: |-
+              CRSSpec is the CRS setup shared by a CRS object and Protection.spec.crs.
+              Paranoia is tx.blocking_paranoia_level. DetectionParanoia is
+              tx.detection_paranoia_level, the level at which rules execute. When
+              detection is higher than blocking, the extra rules run and do not add to
+              the anomaly score.
+            properties:
+              detectionParanoia:
+                description: |-
+                  DetectionParanoia sets tx.detection_paranoia_level. Empty uses Paranoia.
+                  CRS requires this value to be at least Paranoia.
+                format: int32
+                maximum: 4
+                minimum: 1
+                type: integer
+              inboundAnomalyThreshold:
+                description: InboundAnomalyThreshold sets tx.inbound_anomaly_score_threshold.
+                format: int32
+                maximum: 100000
+                minimum: 1
+                type: integer
+              outboundAnomalyThreshold:
+                description: OutboundAnomalyThreshold sets tx.outbound_anomaly_score_threshold.
+                format: int32
+                maximum: 100000
+                minimum: 1
+                type: integer
+              paranoia:
+                default: 1
+                description: Paranoia sets tx.blocking_paranoia_level.
+                format: int32
+                maximum: 4
+                minimum: 1
+                type: integer
+              removeIds:
+                description: RemoveIDs emits SecRuleRemoveById after the CRS include.
+                items:
+                  format: int32
+                  type: integer
+                maxItems: 64
+                type: array
+              removeTags:
+                description: RemoveTags emits SecRuleRemoveByTag after the CRS include.
+                items:
+                  type: string
+                maxItems: 64
+                type: array
+              updateTargets:
+                description: UpdateTargets emits SecRuleUpdateTargetById after the
+                  CRS include.
+                items:
+                  description: TargetUpdate removes variables from one CRS rule.
+                  properties:
+                    id:
+                      format: int32
+                      minimum: 1
+                      type: integer
+                    remove:
+                      description: Remove is a list of targets, for example ARGS:password.
+                        The compiler adds the ! prefix.
+                      items:
+                        type: string
+                      maxItems: 32
+                      minItems: 1
+                      type: array
+                  required:
+                  - id
+                  - remove
+                  type: object
+                maxItems: 64
+                type: array
+            type: object
+        required:
+        - spec
+        type: object
+        x-kubernetes-validations:
+        - message: detectionParanoia must be greater than or equal to paranoia
+          rule: '!has(self.spec.detectionParanoia) || self.spec.detectionParanoia
+            >= self.spec.paranoia'
+    served: true
+    storage: true
+    subresources: {}

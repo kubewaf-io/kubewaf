@@ -42,12 +42,12 @@ func TestBuildProtectionOrdersCRSAndExclusions(t *testing.T) {
 		Spec: wafv1alpha1.ProtectionSpec{
 			Mode:       "Blocking",
 			Inspection: "RequestOnly",
-			CRS: &wafv1alpha1.CRSSpec{
+			CRS: &seclangv1alpha1.CRSSpec{
 				Paranoia:                2,
 				InboundAnomalyThreshold: &inbound,
 				RemoveIDs:               []int32{942100},
 				RemoveTags:              []string{"attack-xss"},
-				UpdateTargets:           []wafv1alpha1.TargetUpdate{{ID: 942100, Remove: []string{"ARGS:password"}}},
+				UpdateTargets:           []seclangv1alpha1.TargetUpdate{{ID: 942100, Remove: []string{"ARGS:password"}}},
 			},
 		},
 		Rules: []seclangv1alpha1.SecRule{rule},
@@ -105,7 +105,7 @@ func TestRuleSetLinesFollowThePseudoHeader(t *testing.T) {
 		Namespace: "buttah-cloud-prod", Name: "immich",
 		Spec: wafv1alpha1.ProtectionSpec{
 			Mode: "Blocking",
-			CRS:  &wafv1alpha1.CRSSpec{Paranoia: 4, RemoveIDs: []int32{920273}},
+			CRS:  &seclangv1alpha1.CRSSpec{Paranoia: 4, RemoveIDs: []int32{920273}},
 			PostDirectives: []string{
 				`SecRuleUpdateTargetByTag attack-sqli "!ARGS:code"`,
 			},
@@ -122,6 +122,38 @@ func TestRuleSetLinesFollowThePseudoHeader(t *testing.T) {
 	post := strings.Index(after, `SecRuleUpdateTargetByTag attack-sqli "!ARGS:code"`)
 	if pseudo < 0 || preset < pseudo || remove < preset || post < remove {
 		t.Fatalf("order\n%s", after)
+	}
+}
+
+func TestDetectionParanoiaAndRemovals(t *testing.T) {
+	detection := int32(4)
+	bundle, err := BuildProtection(ProtectionInput{
+		Namespace: "buttah-cloud-prod", Name: "immich",
+		Spec: wafv1alpha1.ProtectionSpec{
+			Mode: "Blocking",
+			CRS: &seclangv1alpha1.CRSSpec{
+				Paranoia: 2, DetectionParanoia: &detection, RemoveIDs: []int32{920273},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(bundle.Before, "tx.blocking_paranoia_level=2") || !strings.Contains(bundle.Before, "tx.detection_paranoia_level=4") {
+		t.Fatalf("setvars\n%s", bundle.Before)
+	}
+	if strings.Index(bundle.Before, "Include @crs-setup.conf") > strings.Index(bundle.Before, "tx.blocking_paranoia_level=2") {
+		t.Fatalf("paranoia action must follow the setup include\n%s", bundle.Before)
+	}
+	if strings.Index(bundle.After, "Include @owasp_crs/*.conf") > strings.Index(bundle.After, "SecRuleRemoveById 920273") {
+		t.Fatalf("removal must follow the CRS include\n%s", bundle.After)
+	}
+	low := int32(1)
+	if _, err := BuildProtection(ProtectionInput{
+		Namespace: "ns", Name: "bad",
+		Spec: wafv1alpha1.ProtectionSpec{CRS: &seclangv1alpha1.CRSSpec{Paranoia: 3, DetectionParanoia: &low}},
+	}); err == nil {
+		t.Fatal("detection paranoia below blocking was accepted")
 	}
 }
 

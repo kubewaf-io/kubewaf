@@ -2,7 +2,7 @@
 
 `RuleSet` is namespaced. `ClusterRuleSet` is cluster-scoped. Both live in `seclang.kubewaf.io/v1alpha1`. A set is an ordered `spec.ruleRefs` list. Each entry is `group`, `kind`, `name` or `selector`, and an optional `namespace`. There is no `apiVersion` and no version.
 
-Allowed kinds are `RuleSet`, `ClusterRuleSet`, `SecRule`, `SecAction`, and `Include`. `group` is only `seclang.kubewaf.io`. Exactly one of `name` or `selector` is set.
+Allowed kinds are `RuleSet`, `ClusterRuleSet`, `SecRule`, `SecAction`, `Include`, and `CRS`. `group` is only `seclang.kubewaf.io`. Exactly one of `name` or `selector` is set.
 
 `SecPolicy.spec.rules` is unchanged and still selects `SecRule`, `SecAction`, and `Include` in the policy namespace. `SecPolicy.spec.ruleSetRefs` selects sets. A policy sets either list or both. `spec.rules` are expanded first, then `ruleSetRefs`, in list order. Selector matches are sorted by name.
 

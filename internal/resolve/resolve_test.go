@@ -186,6 +186,37 @@ func TestNestedEdgeNeedsItsOwnGrant(t *testing.T) {
 	}
 }
 
+func TestClusterRuleSetNamesCRS(t *testing.T) {
+	obj := &seclangv1alpha1.CRS{
+		ObjectMeta: metav1.ObjectMeta{Name: "crs-pl4-media", Namespace: "waf-security"},
+		Spec:       seclangv1alpha1.CRSSpec{Paranoia: 4, RemoveIDs: []int32{920273}},
+	}
+	preset := &seclangv1alpha1.ClusterRuleSet{
+		ObjectMeta: metav1.ObjectMeta{Name: "preset-immich"},
+		Spec: seclangv1alpha1.RuleSetSpec{RuleRefs: []seclangv1alpha1.ObjectRef{
+			refNamed(seclangv1alpha1.KindCRS, "crs-pl4-media", "waf-security"),
+		}},
+	}
+	exp, err := New(testClient(t, obj, preset)).Expand(context.Background(), Referrer{
+		Group: "waf.kubewaf.io", Kind: "Protection", Namespace: "buttah-cloud-prod", Name: "immich",
+	}, []seclangv1alpha1.ObjectRef{refNamed(seclangv1alpha1.KindClusterRuleSet, "preset-immich", "")})
+	if err != nil || len(exp.CRS) != 1 || exp.CRS[0].Spec.Paranoia != 4 {
+		t.Fatal(err, len(exp.CRS))
+	}
+	got, err := OneCRS(nil, exp.CRS)
+	if err != nil || got == nil || got.Paranoia != 4 || len(got.RemoveIDs) != 1 {
+		t.Fatal(err, got)
+	}
+	if _, err := OneCRS(&seclangv1alpha1.CRSSpec{Paranoia: 1}, exp.CRS); reason(err) != ReasonCRSConflict {
+		t.Fatal(err)
+	}
+	second := obj.DeepCopy()
+	second.Name = "other"
+	if _, err := OneCRS(nil, []seclangv1alpha1.CRS{*obj, *second}); reason(err) != ReasonCRSConflict {
+		t.Fatal(err)
+	}
+}
+
 func TestReferenceGrantCRDAbsent(t *testing.T) {
 	rule := readyRule("default", "local", 1)
 	remote := readyRule("other", "remote", 2)

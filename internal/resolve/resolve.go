@@ -51,6 +51,7 @@ const (
 	ReasonDepthExceeded             = "DepthExceeded"
 	ReasonRefNotPermitted           = "RefNotPermitted"
 	ReasonReferenceGrantUnavailable = "ReferenceGrantUnavailable"
+	ReasonCRSConflict               = "CRSConflict"
 
 	maxDepth    = 8
 	maxExpanded = 128
@@ -124,10 +125,11 @@ type SetInfo struct {
 	Labels    map[string]string
 }
 
-// Expansion is the compiled objects plus the sets that were opened.
+// Expansion is the compiled objects plus the sets and CRS objects that were opened.
 type Expansion struct {
 	Input compile.Input
 	Sets  []SetInfo
+	CRS   []seclangv1alpha1.CRS
 }
 
 // Expand resolves an ordered ref list for a SecPolicy or a Protection.
@@ -139,10 +141,10 @@ func (r *Resolver) Expand(ctx context.Context, from Referrer, refs []seclangv1al
 			return Expansion{}, invalid("ruleSetRefs kind %s is not a RuleSet", ref.Kind)
 		}
 		if err := st.expand(ctx, r, from, ref, 0, true); err != nil {
-			return Expansion{Input: st.in, Sets: st.sets}, err
+			return Expansion{Input: st.in, Sets: st.sets, CRS: st.crs}, err
 		}
 	}
-	return Expansion{Input: st.in, Sets: st.sets}, nil
+	return Expansion{Input: st.in, Sets: st.sets, CRS: st.crs}, nil
 }
 
 type state struct {
@@ -152,6 +154,7 @@ type state struct {
 	count  int
 	in     compile.Input
 	sets   []SetInfo
+	crs    []seclangv1alpha1.CRS
 }
 
 func (s *state) expand(ctx context.Context, r *Resolver, from Referrer, ref seclangv1alpha1.ObjectRef, depth int, setOnly bool) error {
@@ -248,6 +251,13 @@ func (s *state) expandOne(ctx context.Context, r *Resolver, kind, namespace, nam
 		}
 		s.in.Includes = append(s.in.Includes, compile.IncludeInput{Include: *obj, Content: content})
 		return nil
+	case seclangv1alpha1.KindCRS:
+		obj := &seclangv1alpha1.CRS{}
+		if err := get(ctx, r.Client, seclangv1alpha1.KindCRS, namespace, name, obj); err != nil {
+			return err
+		}
+		s.crs = append(s.crs, *obj)
+		return nil
 	case seclangv1alpha1.KindRuleSet:
 		if depth >= maxDepth {
 			return &Error{Reason: ReasonDepthExceeded, Message: fmt.Sprintf("RuleSet nesting is deeper than %d", maxDepth)}
@@ -295,7 +305,7 @@ func validateRef(from Referrer, ref seclangv1alpha1.ObjectRef, setOnly bool) err
 	}
 	switch ref.Kind {
 	case seclangv1alpha1.KindRuleSet, seclangv1alpha1.KindClusterRuleSet:
-	case seclangv1alpha1.KindSecRule, seclangv1alpha1.KindSecAction, seclangv1alpha1.KindInclude:
+	case seclangv1alpha1.KindSecRule, seclangv1alpha1.KindSecAction, seclangv1alpha1.KindInclude, seclangv1alpha1.KindCRS:
 		if setOnly {
 			return invalid("ruleSetRefs kind %s is not a RuleSet", ref.Kind)
 		}
@@ -457,6 +467,16 @@ func (r *Resolver) listNames(ctx context.Context, kind, namespace string, select
 		}
 	case seclangv1alpha1.KindInclude:
 		var list seclangv1alpha1.IncludeList
+		if err := r.Client.List(ctx, &list, client.InNamespace(namespace)); err != nil {
+			return nil, err
+		}
+		for _, item := range list.Items {
+			if selector.Matches(labels.Set(item.Labels)) {
+				names = append(names, item.Name)
+			}
+		}
+	case seclangv1alpha1.KindCRS:
+		var list seclangv1alpha1.CRSList
 		if err := r.Client.List(ctx, &list, client.InNamespace(namespace)); err != nil {
 			return nil, err
 		}

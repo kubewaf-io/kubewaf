@@ -193,10 +193,13 @@ func (v *ProtectionV1Alpha1) admitRuleSetRefs(ctx context.Context, obj *wafv1alp
 	if v.Client == nil || len(obj.Spec.RuleSetRefs) == 0 {
 		return nil
 	}
-	_, err := resolve.New(v.Client).Expand(ctx, resolve.Referrer{
+	exp, err := resolve.New(v.Client).Expand(ctx, resolve.Referrer{
 		Group: "waf.kubewaf.io", Kind: "Protection", Namespace: obj.Namespace, Name: obj.Name,
 	}, obj.Spec.RuleSetRefs)
 	if err == nil {
+		if _, crsErr := resolve.OneCRS(obj.Spec.CRS, exp.CRS); crsErr != nil {
+			return invalidValue("waf.kubewaf.io", "Protection", obj.Name, field.NewPath("spec").Child("crs"), resolve.ReasonCRSConflict, crsErr)
+		}
 		return nil
 	}
 	var re *resolve.Error

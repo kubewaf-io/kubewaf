@@ -27,6 +27,7 @@ const (
 	KindSecRule        = "SecRule"
 	KindSecAction      = "SecAction"
 	KindInclude        = "Include"
+	KindCRS            = "CRS"
 )
 
 // ObjectRef is one ordered entry in RuleSet.spec.ruleRefs or SecPolicy.spec.ruleSetRefs.
@@ -41,7 +42,7 @@ type ObjectRef struct {
 	// +kubebuilder:validation:Enum=seclang.kubewaf.io
 	Group string `json:"group"`
 
-	// +kubebuilder:validation:Enum=RuleSet;ClusterRuleSet;SecRule;SecAction;Include
+	// +kubebuilder:validation:Enum=RuleSet;ClusterRuleSet;SecRule;SecAction;Include;CRS
 	Kind string `json:"kind"`
 
 	// Name and Selector are mutually exclusive.

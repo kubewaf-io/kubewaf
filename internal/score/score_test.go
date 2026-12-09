@@ -44,7 +44,7 @@ func TestImmichPosture(t *testing.T) {
 		Spec: wafv1alpha1.ProtectionSpec{
 			Mode: "Blocking", Inspection: "Full",
 			RequestBodyAccess: &req, ResponseBodyAccess: &resp,
-			CRS: &wafv1alpha1.CRSSpec{Paranoia: 4, RemoveIDs: []int32{920273}},
+			CRS: &seclangv1alpha1.CRSSpec{Paranoia: 4, RemoveIDs: []int32{920273}},
 		},
 		Sets: []Included{{Kind: seclangv1alpha1.KindRuleSet, Namespace: "waf-security", Name: "baseline", Labels: map[string]string{"kubewaf.io/tier": "baseline"}}},
 		Actions: []seclangv1alpha1.SecAction{
@@ -77,7 +77,7 @@ func TestDefaultsAndClamp(t *testing.T) {
 	if got.Value != 23 || got.Grade != "F" {
 		t.Fatalf("%d %s %+v", got.Value, got.Grade, got.Findings)
 	}
-	high := Compute(Input{Spec: wafv1alpha1.ProtectionSpec{Mode: "Blocking", Inspection: "Full", CRS: &wafv1alpha1.CRSSpec{Paranoia: 4}}})
+	high := Compute(Input{Spec: wafv1alpha1.ProtectionSpec{Mode: "Blocking", Inspection: "Full", CRS: &seclangv1alpha1.CRSSpec{Paranoia: 4}}})
 	if high.Value > 100 || high.Grade == "" {
 		t.Fatal(high)
 	}

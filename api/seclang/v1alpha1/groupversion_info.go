@@ -50,6 +50,8 @@ func addKnownTypes(scheme *runtime.Scheme) error {
 		&RuleSetList{},
 		&ClusterRuleSet{},
 		&ClusterRuleSetList{},
+		&CRS{},
+		&CRSList{},
 	)
 	metav1.AddToGroupVersion(scheme, GroupVersion)
 	return nil

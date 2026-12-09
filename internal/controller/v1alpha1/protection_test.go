@@ -25,6 +25,7 @@ import (
 	egv1a1 "github.com/envoyproxy/gateway/api/v1alpha1"
 	seclangv1alpha1 "github.com/kubewaf-io/kubewaf/api/seclang/v1alpha1"
 	wafv1alpha1 "github.com/kubewaf-io/kubewaf/api/waf/v1alpha1"
+	"github.com/kubewaf-io/kubewaf/internal/resolve"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -116,7 +117,7 @@ func TestProtectionRuleSetRefs(t *testing.T) {
 	obj := protection("immich")
 	obj.Spec.CustomRules = nil
 	obj.Spec.RateLimit = nil
-	obj.Spec.CRS = &wafv1alpha1.CRSSpec{Paranoia: 4, RemoveIDs: []int32{920273}}
+	obj.Spec.CRS = &seclangv1alpha1.CRSSpec{Paranoia: 4, RemoveIDs: []int32{920273}}
 	obj.Spec.RuleSetRefs = []seclangv1alpha1.ObjectRef{{
 		Group: seclangv1alpha1.GroupName, Kind: seclangv1alpha1.KindRuleSet, Name: "baseline",
 	}}
@@ -172,6 +173,73 @@ func TestProtectionRuleSetRefs(t *testing.T) {
 	}
 }
 
+func TestProtectionCRSObjectReplacesInline(t *testing.T) {
+	crs := &seclangv1alpha1.CRS{
+		ObjectMeta: metav1.ObjectMeta{Name: "crs-pl4-media", Namespace: "default"},
+		Spec:       seclangv1alpha1.CRSSpec{Paranoia: 4, RemoveIDs: []int32{920273}},
+	}
+	set := &seclangv1alpha1.RuleSet{
+		ObjectMeta: metav1.ObjectMeta{Name: "media", Namespace: "default"},
+		Spec: seclangv1alpha1.RuleSetSpec{RuleRefs: []seclangv1alpha1.ObjectRef{{
+			Group: seclangv1alpha1.GroupName, Kind: seclangv1alpha1.KindCRS, Name: "crs-pl4-media",
+		}}},
+	}
+	obj := protection("immich")
+	obj.Spec.CustomRules = nil
+	obj.Spec.RateLimit = nil
+	obj.Spec.CRS = nil
+	obj.Spec.RuleSetRefs = []seclangv1alpha1.ObjectRef{{
+		Group: seclangv1alpha1.GroupName, Kind: seclangv1alpha1.KindRuleSet, Name: "media",
+	}}
+	c := testClient(t, crs, set, platformProxy(), platformGateway())
+	ctx := context.Background()
+	if err := c.Create(ctx, obj); err != nil {
+		t.Fatal(err)
+	}
+	r := newProtectionReconciler(c)
+	if _, err := r.Reconcile(ctx, req("default", "immich")); err != nil {
+		t.Fatal(err)
+	}
+	ext := &egv1a1.EnvoyExtensionPolicy{}
+	if err := c.Get(ctx, types.NamespacedName{Namespace: "default", Name: "kubewaf-p-immich"}, ext); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(ext.Spec.DynamicModule)
+	text := string(raw)
+	if !strings.Contains(text, "tx.blocking_paranoia_level=4") || !strings.Contains(text, "tx.detection_paranoia_level=4") {
+		t.Fatalf("paranoia setvars missing\n%s", text)
+	}
+	if strings.Index(text, "Include @owasp_crs/*.conf") > strings.Index(text, "SecRuleRemoveById 920273") {
+		t.Fatalf("removal before include\n%s", text)
+	}
+	got := &wafv1alpha1.Protection{}
+	if err := c.Get(ctx, types.NamespacedName{Namespace: "default", Name: "immich"}, got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Status.Score == nil || got.Status.Score.Grade == "F" {
+		t.Fatalf("score should use paranoia 4, got %+v findings %+v", got.Status.Score, got.Status.Findings)
+	}
+
+	conflict := obj.DeepCopy()
+	conflict.Name = "both"
+	conflict.ResourceVersion = ""
+	conflict.UID = ""
+	conflict.Spec.CRS = &seclangv1alpha1.CRSSpec{Paranoia: 1}
+	if err := c.Create(ctx, conflict); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Reconcile(ctx, req("default", "both")); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Get(ctx, types.NamespacedName{Namespace: "default", Name: "both"}, got); err != nil {
+		t.Fatal(err)
+	}
+	cond := meta.FindStatusCondition(got.Status.Conditions, conditionRulesResolved)
+	if cond == nil || cond.Reason != resolve.ReasonCRSConflict {
+		t.Fatalf("conflict %+v", cond)
+	}
+}
+
 func newProtectionReconciler(c client.Client) *ProtectionReconciler {
 	return &ProtectionReconciler{Client: c, Registry: newPolicyReconciler(c).Registry, ProxyNamespace: "envoy-gateway-system"}
 }
@@ -184,7 +252,7 @@ func protection(name string) *wafv1alpha1.Protection {
 				Group: "gateway.networking.k8s.io", Kind: "Gateway", Name: "eg",
 			}},
 			Mode: "Blocking",
-			CRS:  &wafv1alpha1.CRSSpec{Paranoia: 1},
+			CRS:  &seclangv1alpha1.CRSSpec{Paranoia: 1},
 			CustomRules: []seclangv1alpha1.RuleSelector{{
 				Kind: "SecRule", Name: "block-sqlmap",
 			}},

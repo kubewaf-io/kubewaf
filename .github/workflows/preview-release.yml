@@ -37,6 +37,7 @@ on:
       - cursor/pseudo-headers-1bfe
       - cursor/pseudo-header-skip-1bfe
       - cursor/protection-rulesets-1bfe
+      - cursor/crs-resource-1bfe
   pull_request:
     branches:
       - main
@@ -61,7 +62,8 @@ jobs:
         github.ref == 'refs/heads/cursor/block-logs-lint-1bfe' ||
         github.ref == 'refs/heads/cursor/pseudo-headers-1bfe' ||
         github.ref == 'refs/heads/cursor/pseudo-header-skip-1bfe' ||
-        github.ref == 'refs/heads/cursor/protection-rulesets-1bfe')) ||
+        github.ref == 'refs/heads/cursor/protection-rulesets-1bfe' ||
+        github.ref == 'refs/heads/cursor/crs-resource-1bfe')) ||
       (github.event_name == 'pull_request' &&
        github.event.pull_request.head.repo.full_name == github.repository &&
        github.event.pull_request.head.ref != 'cursor/seclang-rewrite-1bfe' &&
@@ -74,7 +76,8 @@ jobs:
        github.event.pull_request.head.ref != 'cursor/block-logs-lint-1bfe' &&
        github.event.pull_request.head.ref != 'cursor/pseudo-headers-1bfe' &&
        github.event.pull_request.head.ref != 'cursor/pseudo-header-skip-1bfe' &&
-       github.event.pull_request.head.ref != 'cursor/protection-rulesets-1bfe')
+       github.event.pull_request.head.ref != 'cursor/protection-rulesets-1bfe' &&
+       github.event.pull_request.head.ref != 'cursor/crs-resource-1bfe')
     outputs:
       image_tag: ${{ steps.v.outputs.image_tag }}
       chart_version: ${{ steps.v.outputs.chart_version }}

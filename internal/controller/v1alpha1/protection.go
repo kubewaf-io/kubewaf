@@ -66,6 +66,7 @@ type ProtectionReconciler struct {
 // +kubebuilder:rbac:groups=seclang.kubewaf.io,resources=includes,verbs=get;list;watch
 // +kubebuilder:rbac:groups=seclang.kubewaf.io,resources=rulesets,verbs=get;list;watch
 // +kubebuilder:rbac:groups=seclang.kubewaf.io,resources=clusterrulesets,verbs=get;list;watch
+// +kubebuilder:rbac:groups=seclang.kubewaf.io,resources=crs,verbs=get;list;watch
 // +kubebuilder:rbac:groups=gateway.networking.k8s.io,resources=referencegrants,verbs=get;list;watch
 // +kubebuilder:rbac:groups=gateway.envoyproxy.io,resources=backendtrafficpolicies,verbs=get;list;watch;create;update;patch;delete
 
@@ -207,7 +208,7 @@ func (r *ProtectionReconciler) reconcile(ctx context.Context, p provider.Provide
 
 func applyScore(obj *wafv1alpha1.Protection, in compile.ProtectionInput, sets []resolve.SetInfo) {
 	got := score.Compute(score.Input{
-		Spec:    obj.Spec,
+		Spec:    in.Spec,
 		Sets:    scoreSets(sets),
 		Rules:   append(append([]seclangv1alpha1.SecRule{}, in.Rules...), in.RuleSetRules...),
 		Actions: append(append([]seclangv1alpha1.SecAction{}, in.Actions...), in.RuleSetActions...),
@@ -309,6 +310,15 @@ func (r *ProtectionReconciler) resolveRuleSets(ctx context.Context, obj *wafv1al
 			return in, exp.Sets, false, reasonDuplicateID, fmt.Sprintf("id %d is used by %s and %s", rule.Spec.Metadata.ID, prev, key)
 		}
 	}
+	effective, err := resolve.OneCRS(in.Spec.CRS, exp.CRS)
+	if err != nil {
+		var re *resolve.Error
+		if errors.As(err, &re) {
+			return in, exp.Sets, false, re.Reason, re.Message
+		}
+		return in, exp.Sets, false, reasonInvalid, err.Error()
+	}
+	in.Spec.CRS = effective
 	in.RuleSetRules = exp.Input.Rules
 	in.RuleSetActions = exp.Input.Actions
 	in.RuleSetIncludes = exp.Input.Includes
@@ -459,6 +469,7 @@ func (r *ProtectionReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Watches(&seclangv1alpha1.Include{}, handler.EnqueueRequestsFromMapFunc(r.requestsAll)).
 		Watches(&seclangv1alpha1.RuleSet{}, handler.EnqueueRequestsFromMapFunc(r.requestsAll)).
 		Watches(&seclangv1alpha1.ClusterRuleSet{}, handler.EnqueueRequestsFromMapFunc(r.requestsAll)).
+		Watches(&seclangv1alpha1.CRS{}, handler.EnqueueRequestsFromMapFunc(r.requestsAll)).
 		Watches(&seclangv1alpha1.SecPolicy{}, handler.EnqueueRequestsFromMapFunc(r.requestsAll)).
 		Watches(&corev1.ConfigMap{}, handler.EnqueueRequestsFromMapFunc(r.requestsForSecLang)).
 		Watches(&gatewayv1.Gateway{}, handler.EnqueueRequestsFromMapFunc(r.requestsAll)).

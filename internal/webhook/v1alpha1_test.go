@@ -108,7 +108,7 @@ func TestProtectionPostDirectivesDoNotNeedCRS(t *testing.T) {
 			TargetRefs: []gatewayv1.LocalPolicyTargetReference{{
 				Group: "gateway.networking.k8s.io", Kind: "HTTPRoute", Name: "immich",
 			}},
-			CRS: &wafv1alpha1.CRSSpec{Paranoia: 4},
+			CRS: &seclangv1alpha1.CRSSpec{Paranoia: 4},
 			PostDirectives: []string{
 				`SecRuleUpdateTargetByTag attack-sqli "!REQUEST_COOKIES:Session-A"`,
 				`SecRuleUpdateTargetById 942120 "!ARGS:c"`,
@@ -186,6 +186,24 @@ func TestProtectionRuleSetRefs(t *testing.T) {
 	v.Client = webhookClient(t, rule, set, grant)
 	if _, err := v.ValidateCreate(t.Context(), obj); err != nil {
 		t.Fatal(err)
+	}
+
+	crs := &seclangv1alpha1.CRS{
+		ObjectMeta: metav1.ObjectMeta{Name: "crs-pl4-media", Namespace: "waf-security"},
+		Spec:       seclangv1alpha1.CRSSpec{Paranoia: 4},
+	}
+	withCRS := set.DeepCopy()
+	withCRS.Spec.RuleRefs = append(withCRS.Spec.RuleRefs, seclangv1alpha1.ObjectRef{
+		Group: seclangv1alpha1.GroupName, Kind: seclangv1alpha1.KindCRS, Name: "crs-pl4-media",
+	})
+	both := obj.DeepCopy()
+	both.Namespace = "waf-security"
+	both.Spec.RuleSetRefs[0].Namespace = ""
+	both.Spec.CRS = &seclangv1alpha1.CRSSpec{Paranoia: 1}
+	v.Client = webhookClient(t, rule, withCRS, crs)
+	_, err = v.ValidateCreate(t.Context(), both)
+	if err == nil || !strings.Contains(err.Error(), resolve.ReasonCRSConflict) {
+		t.Fatalf("inline and CRS object: %v", err)
 	}
 }
 

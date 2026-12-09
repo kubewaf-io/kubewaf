@@ -66,8 +66,17 @@ spec:
               crs:
                 description: |-
                   CRS tunes the embedded ruleset. The two CRS includes are always emitted.
-                  A Protection that does not want CRS is a SecPolicy.
+                  A Protection that does not want CRS is a SecPolicy. This inline object
+                  and a CRS object reached through ruleSetRefs are mutually exclusive.
                 properties:
+                  detectionParanoia:
+                    description: |-
+                      DetectionParanoia sets tx.detection_paranoia_level. Empty uses Paranoia.
+                      CRS requires this value to be at least Paranoia.
+                    format: int32
+                    maximum: 4
+                    minimum: 1
+                    type: integer
                   inboundAnomalyThreshold:
                     description: InboundAnomalyThreshold sets tx.inbound_anomaly_score_threshold.
                     format: int32
@@ -82,7 +91,7 @@ spec:
                     type: integer
                   paranoia:
                     default: 1
-                    description: Paranoia sets tx.blocking_paranoia_level and tx.detection_paranoia_level.
+                    description: Paranoia sets tx.blocking_paranoia_level.
                     format: int32
                     maximum: 4
                     minimum: 1
@@ -333,6 +342,7 @@ spec:
                       - SecRule
                       - SecAction
                       - Include
+                      - CRS
                       type: string
                     name:
                       description: Name and Selector are mutually exclusive.
@@ -603,6 +613,9 @@ spec:
             || size(r.name) == 0) && has(r.selector))) && (r.kind != ''ClusterRuleSet''
             || ((!has(r.namespace) || size(r.namespace) == 0) && !has(r.selector)))
             && (!has(r.selector) || !has(r.namespace) || size(r.namespace) == 0))'
+        - message: detectionParanoia must be greater than or equal to paranoia
+          rule: '!has(self.spec.crs) || !has(self.spec.crs.detectionParanoia) || self.spec.crs.detectionParanoia
+            >= self.spec.crs.paranoia'
         - message: targetRefs must be a Gateway or HTTPRoute in gateway.networking.k8s.io
           rule: self.spec.targetRefs.all(t, t.group == 'gateway.networking.k8s.io'
             && t.kind in ['Gateway', 'HTTPRoute'])
