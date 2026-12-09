@@ -19,14 +19,6 @@ spec:
   crs:
     paranoia: 2
     inboundAnomalyThreshold: 5
-    removeIds:
-      - 942100
-    removeTags:
-      - attack-xss
-    updateTargets:
-      - id: 942100
-        remove:
-          - ARGS:password
   customRules:
     - kind: SecRule
       name: block-sqlmap

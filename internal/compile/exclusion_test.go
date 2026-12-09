@@ -17,6 +17,7 @@ limitations under the License.
 package compile
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -60,6 +61,65 @@ func TestPathScopedPhase1Exclusion(t *testing.T) {
 		t.Fatal("exclusion also dropped 920274 off the matched path")
 	}
 	if _, err := coraza.NewWAF(coraza.NewWAFConfig().WithDirectives(directives)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPrefixStopsAtAPathSegment(t *testing.T) {
+	obj := &seclangv1alpha1.Exclusion{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "ns", Name: "api"},
+		Spec: seclangv1alpha1.ExclusionSpec{
+			Reason:  "only /api",
+			Rules:   seclangv1alpha1.ExclusionRules{IDs: []int32{920274}},
+			Match:   &seclangv1alpha1.ExclusionMatch{Paths: []seclangv1alpha1.ExclusionPath{{Prefix: "/api"}}},
+			Targets: []string{"REQUEST_HEADERS::path"},
+		},
+	}
+	compiled, expired, err := CompileExclusion(obj, time.Now())
+	if err != nil || expired || len(compiled.Early) != 1 {
+		t.Fatal(err, expired, compiled)
+	}
+	if !strings.Contains(compiled.Early[0], `(?:/|$)`) {
+		t.Fatalf("prefix was not anchored: %s", compiled.Early[0])
+	}
+	rule := `SecRule REQUEST_HEADERS "@rx \?" "id:920274,phase:1,deny,status:403,log,msg:'invalid char'"`
+	directives := "SecRuleEngine On\n" + compiled.Early[0] + "\n" + rule + "\n"
+	if !requestBlocked(t, directives, "/apiv2", ":path", "/apiv2?x=1") {
+		t.Fatal("/apiv2 was excluded")
+	}
+	if requestBlocked(t, directives, "/api", ":path", "/api?x=1") {
+		t.Fatal("/api was not excluded")
+	}
+	if requestBlocked(t, directives, "/api/v2", ":path", "/api/v2?x=1") {
+		t.Fatal("/api/v2 was not excluded")
+	}
+	root := obj.DeepCopy()
+	root.Spec.Match.Paths[0].Prefix = "/"
+	rootCompiled, _, err := CompileExclusion(root, time.Now())
+	if err != nil || !strings.Contains(rootCompiled.Early[0], `"@rx ^/"`) {
+		t.Fatalf("prefix / should match every path: %v %s", err, rootCompiled.Early)
+	}
+}
+
+func TestGeneratedExclusionIDCollision(t *testing.T) {
+	base := ExclusionRuleID("ns", "a")
+	other := ""
+	for i := 0; i < 200000; i++ {
+		name := fmt.Sprintf("n%d", i)
+		if ExclusionRuleID("ns", name) == base {
+			other = name
+			break
+		}
+	}
+	if other == "" {
+		t.Fatal("no generated id collision in the search")
+	}
+	match := &seclangv1alpha1.ExclusionMatch{Paths: []seclangv1alpha1.ExclusionPath{{Exact: "/a"}}}
+	_, err := DedupeExclusions([]seclangv1alpha1.Exclusion{
+		exclusion("ns", "a", match, []int32{942100}, nil, nil),
+		exclusion("ns", other, match, []int32{942110}, nil, nil),
+	})
+	if err == nil || !strings.Contains(err.Error(), "id ") {
 		t.Fatal(err)
 	}
 }

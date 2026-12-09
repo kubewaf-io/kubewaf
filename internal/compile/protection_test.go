@@ -17,6 +17,7 @@ limitations under the License.
 package compile
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -212,5 +213,80 @@ func TestUpdateAfterRemoveIsRejected(t *testing.T) {
 	})
 	if err == nil || !strings.Contains(err.Error(), "follows SecRuleRemoveById") {
 		t.Fatal(err)
+	}
+}
+
+func TestRangeRemovalBlocksALaterUpdate(t *testing.T) {
+	_, err := BuildProtection(ProtectionInput{
+		Namespace: "default", Name: "edge",
+		Spec: wafv1alpha1.ProtectionSpec{
+			PostDirectives: []string{
+				"SecRuleRemoveById 941100-941200",
+				`SecRuleUpdateTargetById 941150 "!ARGS:password"`,
+			},
+		},
+	})
+	if err == nil || !strings.Contains(err.Error(), "follows SecRuleRemoveById") {
+		t.Fatal(err)
+	}
+	_, err = BuildProtection(ProtectionInput{
+		Namespace: "default", Name: "edge",
+		Spec: wafv1alpha1.ProtectionSpec{
+			PostDirectives: []string{
+				"SecRuleRemoveById 941100 941110",
+				`SecRuleUpdateTargetById 941110 "!ARGS:password"`,
+			},
+		},
+	})
+	if err == nil || !strings.Contains(err.Error(), "follows SecRuleRemoveById") {
+		t.Fatal(err)
+	}
+}
+
+func TestExclusionLinesDoNotConsumeThePostDirectiveCap(t *testing.T) {
+	items := make([]seclangv1alpha1.Exclusion, 70)
+	for i := range items {
+		items[i] = exclusion("default", fmt.Sprintf("drop-%d", i), nil, []int32{int32(100000 + i)}, nil, nil)
+	}
+	if _, err := BuildProtection(ProtectionInput{
+		Namespace: "default", Name: "edge",
+		Exclusions: items,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	lines := make([]string, 65)
+	for i := range lines {
+		lines[i] = fmt.Sprintf("SecRuleRemoveById %d", 100000+i)
+	}
+	if _, err := BuildProtection(ProtectionInput{
+		Namespace: "default", Name: "edge",
+		Spec: wafv1alpha1.ProtectionSpec{PostDirectives: lines},
+	}); err == nil || !strings.Contains(err.Error(), "more than 64") {
+		t.Fatal(err)
+	}
+}
+
+func TestDuplicateExclusionIsEmittedOnce(t *testing.T) {
+	one := exclusion("default", "drop", &seclangv1alpha1.ExclusionMatch{Paths: []seclangv1alpha1.ExclusionPath{{Exact: "/api"}}}, []int32{942100}, nil, nil)
+	bundle, err := BuildProtection(ProtectionInput{
+		Namespace: "default", Name: "edge",
+		Exclusions: []seclangv1alpha1.Exclusion{one, one},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := ExclusionRuleID("default", "drop")
+	if strings.Count(bundle.Before+"\n"+bundle.After, fmt.Sprintf("id:%d", id)) != 1 {
+		t.Fatalf("duplicate exclusion id\n%s\n%s", bundle.Before, bundle.After)
+	}
+}
+
+func TestParseProtectionSeesADuplicateRuleID(t *testing.T) {
+	err := ParseProtection(Bundle{
+		Before: "SecRule ARGS \"@rx a\" \"id:1,phase:1,pass,nolog\"\n",
+		After:  "SecRule ARGS \"@rx b\" \"id:2,phase:1,pass,nolog\"\nSecRule ARGS \"@rx c\" \"id:2,phase:1,pass,nolog\"\n",
+	})
+	if err == nil {
+		t.Fatal("duplicate id was accepted")
 	}
 }

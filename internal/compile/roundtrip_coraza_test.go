@@ -17,6 +17,8 @@ limitations under the License.
 package compile
 
 import (
+	"bytes"
+	"encoding/json"
 	"os"
 	"strings"
 	"testing"
@@ -144,7 +146,13 @@ func TestProtectionEdgeSampleLoadsWithCRS(t *testing.T) {
 		t.Fatal(err)
 	}
 	var protection wafv1alpha1.Protection
-	if err := yaml.Unmarshal(raw, &protection); err != nil {
+	decoded, err := yaml.YAMLToJSON(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dec := json.NewDecoder(bytes.NewReader(decoded))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&protection); err != nil {
 		t.Fatal(err)
 	}
 	rule := seclangv1alpha1.SecRule{Spec: seclangv1alpha1.SecRuleSpec{
@@ -172,8 +180,8 @@ func TestProtectionEdgeSampleLoadsWithCRS(t *testing.T) {
 	if strings.Index(bundle.After, "Include @owasp_crs/*.conf") > strings.Index(bundle.After, "id:100001") {
 		t.Fatalf("custom rule before CRS\n%s", bundle.After)
 	}
-	if strings.Index(bundle.After, "SecRuleUpdateTargetById") > strings.Index(bundle.After, "SecRuleRemoveById") {
-		t.Fatalf("update follows removal\n%s", bundle.After)
+	if strings.Contains(bundle.After, "SecRuleRemoveById") || strings.Contains(bundle.After, "SecRuleUpdateTargetById") {
+		t.Fatalf("sample crs fields must not emit removals\n%s", bundle.After)
 	}
 	directives := "SecRuleEngine On\nSecRequestBodyAccess On\n" + bundle.Before + "\n" + bundle.After + "\n"
 	// This library names the setup file @crs-setup.conf.example. Composer ships it as @crs-setup.conf.

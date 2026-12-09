@@ -31,6 +31,7 @@ import (
 	crs4 "github.com/corazawaf/coraza-coreruleset/v4"
 	seclangv1alpha1 "github.com/kubewaf-io/kubewaf/api/seclang/v1alpha1"
 	wafv1alpha1 "github.com/kubewaf-io/kubewaf/api/waf/v1alpha1"
+	"github.com/kubewaf-io/kubewaf/internal/compile"
 	"github.com/prometheus/client_golang/prometheus"
 	ctrlmetrics "sigs.k8s.io/controller-runtime/pkg/metrics"
 )
@@ -495,7 +496,7 @@ func directiveFindings(line string, s scope, seen map[int]struct{}) []wafv1alpha
 	line = strings.TrimSpace(line)
 	switch {
 	case strings.HasPrefix(line, "SecRuleRemoveById "):
-		return idsInLine(strings.TrimPrefix(line, "SecRuleRemoveById "), s, seen)
+		return idsInLine(strings.TrimPrefix(line, "SecRuleRemoveById "), false, s, seen)
 	case strings.HasPrefix(line, "SecRuleRemoveByTag "):
 		tag := strings.TrimSpace(strings.TrimPrefix(line, "SecRuleRemoveByTag "))
 		return tagFinding("removes tag "+tag, tag, s)
@@ -505,7 +506,7 @@ func directiveFindings(line string, s scope, seen map[int]struct{}) []wafv1alpha
 		return tagFinding("removes tag "+tag, tag, s)
 	case strings.HasPrefix(line, "SecRuleUpdateTargetById "):
 		s.targets = true
-		return idsInLine(strings.TrimPrefix(line, "SecRuleUpdateTargetById "), s, seen)
+		return idsInLine(strings.TrimPrefix(line, "SecRuleUpdateTargetById "), true, s, seen)
 	default:
 		if strings.Contains(line, "ctl:ruleRemove") || strings.Contains(line, "ctl:'ruleRemove") {
 			return ctlFindings(ctlValue(line), s, seen)
@@ -514,9 +515,13 @@ func directiveFindings(line string, s scope, seen map[int]struct{}) []wafv1alpha
 	return nil
 }
 
-func idsInLine(line string, s scope, seen map[int]struct{}) []wafv1alpha1.Finding {
+func idsInLine(line string, update bool, s scope, seen map[int]struct{}) []wafv1alpha1.Finding {
+	ids, err := compile.ParseRuleIDs(line, update)
+	if err != nil {
+		return nil
+	}
 	var out []wafv1alpha1.Finding
-	for _, id := range intsIn(line) {
+	for _, id := range ids {
 		out = append(out, idFinding("", id, s, seen)...)
 	}
 	return out
@@ -621,7 +626,7 @@ func ctlFindings(value string, s scope, seen map[int]struct{}) []wafv1alpha1.Fin
 	prefix, rest, _ := strings.Cut(value, "=")
 	switch prefix {
 	case "ruleRemoveById":
-		return idsInLine(rest, s, seen)
+		return idsInLine(rest, false, s, seen)
 	case "ruleRemoveByTag":
 		tag := strings.TrimSpace(rest)
 		return tagFinding("removes tag "+tag, tag, s)
@@ -632,7 +637,7 @@ func ctlFindings(value string, s scope, seen map[int]struct{}) []wafv1alpha1.Fin
 		return tagFinding("removes tag "+tag, tag, s)
 	case "ruleRemoveTargetById":
 		s.targets = true
-		return idsInLine(rest, s, seen)
+		return idsInLine(rest, false, s, seen)
 	default:
 		return nil
 	}
@@ -657,29 +662,6 @@ func ctlValue(line string) string {
 		return strings.Trim(cut, "'\"")
 	}
 	return strings.Trim(rest, "'\"")
-}
-
-func intsIn(s string) []int {
-	var out []int
-	n := 0
-	digits := false
-	flush := func() {
-		if digits && n > 0 {
-			out = append(out, n)
-		}
-		n = 0
-		digits = false
-	}
-	for _, c := range s {
-		if c >= '0' && c <= '9' {
-			digits = true
-			n = n*10 + int(c-'0')
-			continue
-		}
-		flush()
-	}
-	flush()
-	return out
 }
 
 type ruleMeta struct {

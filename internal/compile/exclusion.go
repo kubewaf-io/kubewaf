@@ -60,6 +60,38 @@ func ExclusionRuleID(namespace, name string) int {
 	return ExclusionRuleIDBase + int(h.Sum32()%exclusionRuleIDSpan)
 }
 
+// DedupeExclusions keeps the first object for each namespace/name.
+// The same Exclusion selected from customRules and a RuleSet is one rule.
+// Two different matched exclusions that hash to one phase-1 id are rejected.
+// The returned list is name-unique even when the id check fails, so a caller
+// can still score it.
+func DedupeExclusions(items []seclangv1alpha1.Exclusion) ([]seclangv1alpha1.Exclusion, error) {
+	seen := map[string]struct{}{}
+	ids := map[int]string{}
+	out := make([]seclangv1alpha1.Exclusion, 0, len(items))
+	var collision error
+	for i := range items {
+		key := items[i].Namespace + "/" + items[i].Name
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		if exclusionMatched(items[i].Spec) {
+			id := ExclusionRuleID(items[i].Namespace, items[i].Name)
+			if prev, ok := ids[id]; ok && collision == nil {
+				collision = fmt.Errorf("id %d is used by %s and %s", id, prev, key)
+			}
+			ids[id] = key
+		}
+		out = append(out, items[i])
+	}
+	return out, collision
+}
+
+func exclusionMatched(spec seclangv1alpha1.ExclusionSpec) bool {
+	return spec.Match != nil && (len(spec.Match.Paths) > 0 || len(spec.Match.Methods) > 0)
+}
+
 // ValidateExclusion checks shape that CEL cannot see: target syntax, path
 // regex, and never-excludable rule ids.
 func ValidateExclusion(obj *seclangv1alpha1.Exclusion) error {
@@ -123,7 +155,7 @@ func CompileExclusion(obj *seclangv1alpha1.Exclusion, now time.Time) (CompiledEx
 	if obj.Spec.ExpiresAt != nil && !obj.Spec.ExpiresAt.Time.After(now) {
 		return CompiledExclusion{}, true, nil
 	}
-	matched := obj.Spec.Match != nil && (len(obj.Spec.Match.Paths) > 0 || len(obj.Spec.Match.Methods) > 0)
+	matched := exclusionMatched(obj.Spec)
 	if !matched {
 		lines, err := loadTimeLines(obj.Spec)
 		return CompiledExclusion{Late: lines}, false, err
@@ -231,7 +263,17 @@ func pathRegex(paths []seclangv1alpha1.ExclusionPath) (string, error) {
 		case path.Exact != "":
 			parts = append(parts, "^"+regexp.QuoteMeta(path.Exact)+"$")
 		case path.Prefix != "":
-			parts = append(parts, "^"+regexp.QuoteMeta(path.Prefix))
+			// Gateway-style prefix: "/" matches every path. A trailing slash
+			// already ends on a segment. Otherwise /api must not match /apiv2.
+			quoted := regexp.QuoteMeta(path.Prefix)
+			switch {
+			case path.Prefix == "/":
+				parts = append(parts, "^/")
+			case strings.HasSuffix(path.Prefix, "/"):
+				parts = append(parts, "^"+quoted)
+			default:
+				parts = append(parts, "^"+quoted+"(?:/|$)")
+			}
 		case path.Regex != "":
 			if _, err := regexp.Compile(path.Regex); err != nil {
 				return "", fmt.Errorf("path regex %q: %w", path.Regex, err)

@@ -226,8 +226,25 @@ func applyScore(obj *wafv1alpha1.Protection, in compile.ProtectionInput, sets []
 	obj.Status.Score = &wafv1alpha1.ScoreStatus{
 		Value: got.Value, Grade: got.Grade, ObservedGeneration: obj.Generation,
 	}
-	obj.Status.Findings = got.Findings
+	obj.Status.Findings = publishFindings(got.Findings)
 	score.Set(obj.Namespace, obj.Name, got.Value)
+}
+
+// maxStatusFindings matches Protection status.findings MaxItems.
+// A range removal can name more rules than fit on the object. The gauge keeps the total.
+const maxStatusFindings = 256
+
+func publishFindings(all []wafv1alpha1.Finding) []wafv1alpha1.Finding {
+	if len(all) <= maxStatusFindings {
+		return all
+	}
+	out := make([]wafv1alpha1.Finding, maxStatusFindings)
+	copy(out, all[:maxStatusFindings-1])
+	omitted := len(all) - (maxStatusFindings - 1)
+	out[maxStatusFindings-1] = wafv1alpha1.Finding{
+		Reason: fmt.Sprintf("%d further findings omitted; the score includes them", omitted),
+	}
+	return out
 }
 
 func crsReadyMessage(in compile.ProtectionInput) string {
@@ -259,73 +276,40 @@ func scoreSets(sets []resolve.SetInfo) []score.Included {
 
 func (r *ProtectionReconciler) resolve(ctx context.Context, obj *wafv1alpha1.Protection) (compile.ProtectionInput, []resolve.SetInfo, bool, string, string) {
 	in := compile.ProtectionInput{Namespace: obj.Namespace, Name: obj.Name, Spec: obj.Spec}
-	seenID := map[int]string{}
-	for _, sel := range obj.Spec.CustomRules {
-		switch sel.Kind {
-		case "SecRule":
-			rules, ok, reason, message := listRules(ctx, r.Client, obj.Namespace, sel)
-			if !ok {
-				return in, nil, false, reason, message
-			}
-			if len(rules) == 0 && sel.Selector != nil {
-				return in, nil, false, reasonSelectorEmpty, "selector matched no SecRule"
-			}
-			for _, rule := range rules {
-				if !ready(rule.Status.Conditions) {
-					return in, nil, false, reasonNotReady, fmt.Sprintf("SecRule %s is not Ready", rule.Name)
-				}
-				if prev, ok := seenID[rule.Spec.Metadata.ID]; ok && prev != rule.Name {
-					return in, nil, false, reasonDuplicateID, fmt.Sprintf("id %d is used by %s and %s", rule.Spec.Metadata.ID, prev, rule.Name)
-				}
-				seenID[rule.Spec.Metadata.ID] = rule.Name
-				in.Rules = append(in.Rules, rule)
-			}
-		case "SecAction":
-			actions, ok, reason, message := listActions(ctx, r.Client, obj.Namespace, sel)
-			if !ok {
-				return in, nil, false, reason, message
-			}
-			if len(actions) == 0 && sel.Selector != nil {
-				return in, nil, false, reasonSelectorEmpty, "selector matched no SecAction"
-			}
-			for _, action := range actions {
-				if !ready(action.Status.Conditions) {
-					return in, nil, false, reasonNotReady, fmt.Sprintf("SecAction %s is not Ready", action.Name)
-				}
-				in.Actions = append(in.Actions, action)
-			}
-		case "Include":
-			includes, ok, reason, message := listIncludes(ctx, r.Client, obj.Namespace, sel)
-			if !ok {
-				return in, nil, false, reason, message
-			}
-			if len(includes) == 0 && sel.Selector != nil {
-				return in, nil, false, reasonSelectorEmpty, "selector matched no Include"
-			}
-			for _, inc := range includes {
-				if !ready(inc.Status.Conditions) {
-					return in, nil, false, reasonNotReady, fmt.Sprintf("Include %s is not Ready", inc.Name)
-				}
-				content, err := includeContent(ctx, r.Client, obj.Namespace, inc)
-				if err != nil {
-					return in, nil, false, reasonNotFound, err.Error()
-				}
-				in.Includes = append(in.Includes, compile.IncludeInput{Include: inc, Content: content})
-			}
-		case "Exclusion":
-			found, ok, reason, message := listExclusions(ctx, r.Client, obj.Namespace, sel)
-			if !ok {
-				return in, nil, false, reason, message
-			}
-			if len(found) == 0 && sel.Selector != nil {
-				return in, nil, false, reasonSelectorEmpty, "selector matched no Exclusion"
-			}
-			in.Exclusions = append(in.Exclusions, found...)
-		default:
-			return in, nil, false, reasonInvalid, fmt.Sprintf("unsupported custom rule kind %s; exclusions are an Exclusion object, not a SecRule", sel.Kind)
+	selected, err := resolve.New(r.Client).Select(ctx, resolve.Referrer{
+		Group: "waf.kubewaf.io", Kind: "Protection", Namespace: obj.Namespace, Name: obj.Name,
+	}, obj.Spec.CustomRules)
+	in.Rules = selected.Input.Rules
+	in.Actions = selected.Input.Actions
+	in.Includes = selected.Input.Includes
+	in.Exclusions = selected.Exclusions
+	if err != nil {
+		var re *resolve.Error
+		if errors.As(err, &re) {
+			return in, nil, false, re.Reason, re.Message
 		}
+		return in, nil, false, reasonInvalid, err.Error()
 	}
-	return r.resolveRuleSets(ctx, obj, in, seenID)
+	seenID := map[int]string{}
+	for _, rule := range in.Rules {
+		seenID[rule.Spec.Metadata.ID] = rule.Namespace + "/" + rule.Name
+	}
+	for _, action := range in.Actions {
+		seenID[action.Spec.Metadata.ID] = action.Namespace + "/" + action.Name
+	}
+	in, sets, ok, reason, message := r.resolveRuleSets(ctx, obj, in, seenID)
+	if !ok {
+		return in, sets, false, reason, message
+	}
+	unique, err := compile.DedupeExclusions(in.Exclusions)
+	if err != nil {
+		if unique != nil {
+			in.Exclusions = unique
+		}
+		return in, sets, false, reasonDuplicateID, err.Error()
+	}
+	in.Exclusions = unique
+	return in, sets, true, "", ""
 }
 
 func (r *ProtectionReconciler) resolveRuleSets(ctx context.Context, obj *wafv1alpha1.Protection, in compile.ProtectionInput, seenID map[int]string) (compile.ProtectionInput, []resolve.SetInfo, bool, string, string) {
@@ -344,9 +328,17 @@ func (r *ProtectionReconciler) resolveRuleSets(ctx context.Context, obj *wafv1al
 	}
 	for _, rule := range exp.Input.Rules {
 		key := rule.Namespace + "/" + rule.Name
-		if prev, ok := seenID[rule.Spec.Metadata.ID]; ok && prev != key {
+		if prev, ok := seenID[rule.Spec.Metadata.ID]; ok {
 			return in, exp.Sets, false, reasonDuplicateID, fmt.Sprintf("id %d is used by %s and %s", rule.Spec.Metadata.ID, prev, key)
 		}
+		seenID[rule.Spec.Metadata.ID] = key
+	}
+	for _, action := range exp.Input.Actions {
+		key := action.Namespace + "/" + action.Name
+		if prev, ok := seenID[action.Spec.Metadata.ID]; ok {
+			return in, exp.Sets, false, reasonDuplicateID, fmt.Sprintf("id %d is used by %s and %s", action.Spec.Metadata.ID, prev, key)
+		}
+		seenID[action.Spec.Metadata.ID] = key
 	}
 	choice, err := resolve.SelectCRS(obj.Namespace, in.Spec.CRS, exp.CRS)
 	if err != nil {

@@ -26,5 +26,4 @@ spec:
     # paranoia: 2
     # inboundAnomalyThreshold: 5
     # outboundAnomalyThreshold: 4
-    # removeIds:
-    #   - 920350
+    # Removals and retargets are an Exclusion. See docs/exclusions.md.

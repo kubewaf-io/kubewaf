@@ -101,6 +101,29 @@ func TestImmichPosture(t *testing.T) {
 	}
 }
 
+func TestRangeRemovalAndTargetDigits(t *testing.T) {
+	got := Compute(Input{Spec: wafv1alpha1.ProtectionSpec{
+		PostDirectives: []string{
+			"SecRuleRemoveById 920000-920002",
+			`SecRuleUpdateTargetById 941100 "!ARGS:param2"`,
+		},
+	}})
+	ids := map[int32]bool{}
+	for _, f := range got.Findings {
+		if f.RuleID != nil {
+			ids[*f.RuleID] = true
+		}
+	}
+	for _, id := range []int32{920000, 920001, 920002, 941100} {
+		if !ids[id] {
+			t.Fatalf("missing %d in %+v", id, got.Findings)
+		}
+	}
+	if ids[2] {
+		t.Fatalf("digit inside the target was scored: %+v", got.Findings)
+	}
+}
+
 func TestDefaultsAndClamp(t *testing.T) {
 	got := Compute(Input{Spec: wafv1alpha1.ProtectionSpec{}})
 	// paranoia 1, Blocking, RequestOnly, request body. 20+15+4+8 = 47

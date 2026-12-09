@@ -178,8 +178,10 @@ type ProtectionStatus struct {
 	// +optional
 	Score *ScoreStatus `json:"score,omitempty"`
 	// Findings explain the score. Points are negative for weakenings and positive for posture.
+	// One Exclusion may name 64 rules, so this holds that list plus the posture lines.
+	// The controller truncates to this cap. The score value still counts every finding.
 	// +optional
-	// +kubebuilder:validation:MaxItems=64
+	// +kubebuilder:validation:MaxItems=256
 	Findings []Finding `json:"findings,omitempty"`
 }
 

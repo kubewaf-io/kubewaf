@@ -680,7 +680,9 @@ spec:
                 type: string
               findings:
                 description: Findings explain the score. Points are negative for weakenings
-                  and positive for posture.
+                  and positive for posture. One Exclusion may name 64 rules, so this holds
+                  that list plus the posture lines. The controller truncates to this cap.
+                  The score value still counts every finding.
                 items:
                   description: Finding is one line in the score breakdown.
                   properties:
@@ -705,7 +707,7 @@ spec:
                   - points
                   - reason
                   type: object
-                maxItems: 64
+                maxItems: 256
                 type: array
               gatewayName:
                 type: string

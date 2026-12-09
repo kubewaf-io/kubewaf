@@ -26,7 +26,7 @@ def full_name(image: str) -> str:
 
 def main() -> None:
     image, cluster = sys.argv[1], sys.argv[2]
-    raw = subprocess.check_output(["docker", "save", image])
+    raw = subprocess.check_output(["podman", "save", image])
     src = tarfile.open(fileobj=io.BytesIO(raw))
     names = set(src.getnames())
     out = io.BytesIO()
@@ -72,7 +72,7 @@ def main() -> None:
 
     node = f"{cluster}-control-plane"
     proc = subprocess.run(
-        ["docker", "exec", "-i", node, "ctr", "-n", "k8s.io", "images", "import", "-"],
+        ["podman", "exec", "-i", node, "ctr", "-n", "k8s.io", "images", "import", "-"],
         input=out.getvalue(),
     )
     if proc.returncode != 0:

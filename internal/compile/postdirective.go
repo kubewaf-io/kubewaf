@@ -115,26 +115,90 @@ func validateUpdateByName(line, directive string, args []string) error {
 	return nil
 }
 
+// maxIDSpan is the widest SecRuleRemoveById / SecRuleUpdateTargetById range
+// that is expanded. A whole CRS file fits. A wider span is rejected so a
+// single line cannot allocate an unbounded id set.
+const maxIDSpan = 10000
+
+// ParseRuleIDs returns every rule id in text.
+// dropLastVariable drops a trailing collection:key token, which is the
+// variable list on SecRuleUpdateTargetById and not a rule id.
+// Text before the first ';' is the id list of ctl:ruleRemoveTargetById.
+func ParseRuleIDs(text string, dropLastVariable bool) ([]int, error) {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return nil, fmt.Errorf("missing rule id")
+	}
+	if i := strings.IndexByte(text, ';'); i >= 0 {
+		text = strings.TrimSpace(text[:i])
+		dropLastVariable = false
+	}
+	_, args, err := splitPostDirective("ids " + text)
+	if err != nil {
+		return nil, err
+	}
+	if dropLastVariable && len(args) > 0 && variableToken(unquote(args[len(args)-1])) {
+		args = args[:len(args)-1]
+	}
+	if len(args) == 0 {
+		return nil, fmt.Errorf("missing rule id")
+	}
+	var ids []int
+	for _, arg := range args {
+		part, err := expandID(unquote(arg))
+		if err != nil {
+			return nil, err
+		}
+		ids = append(ids, part...)
+	}
+	return ids, nil
+}
+
+func variableToken(s string) bool {
+	return strings.Contains(s, ":") || strings.HasPrefix(s, "!")
+}
+
+func expandID(token string) ([]int, error) {
+	start, end, ranged := strings.Cut(token, "-")
+	if !ranged {
+		n, err := atoiID(token)
+		if err != nil {
+			return nil, fmt.Errorf("rule id %q is not a number", token)
+		}
+		return []int{n}, nil
+	}
+	s, err1 := atoiID(start)
+	e, err2 := atoiID(end)
+	if err1 != nil || err2 != nil {
+		return nil, fmt.Errorf("rule id range %q is not numeric", token)
+	}
+	if s > e {
+		return nil, fmt.Errorf("invalid range %q", token)
+	}
+	if e-s > maxIDSpan {
+		return nil, fmt.Errorf("rule id range %q is wider than %d", token, maxIDSpan)
+	}
+	out := make([]int, 0, e-s+1)
+	for n := s; n <= e; n++ {
+		out = append(out, n)
+	}
+	return out, nil
+}
+
+func atoiID(s string) (int, error) {
+	if !decimalID(s) {
+		return 0, fmt.Errorf("not a number")
+	}
+	return strconv.Atoi(s)
+}
+
 func requireIDs(args []string) error {
 	if len(args) == 0 {
 		return fmt.Errorf("missing rule id")
 	}
 	for _, arg := range args {
-		arg = unquote(arg)
-		start, end, ok := strings.Cut(arg, "-")
-		if !ok {
-			if !decimalID(arg) {
-				return fmt.Errorf("rule id %q is not a number", arg)
-			}
-			continue
-		}
-		if !decimalID(start) || !decimalID(end) {
-			return fmt.Errorf("rule id range %q is not numeric", arg)
-		}
-		s, _ := strconv.Atoi(start)
-		e, _ := strconv.Atoi(end)
-		if s > e {
-			return fmt.Errorf("invalid range %q", arg)
+		if _, err := expandID(unquote(arg)); err != nil {
+			return err
 		}
 	}
 	return nil

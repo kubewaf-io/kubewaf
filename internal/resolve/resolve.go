@@ -97,11 +97,8 @@ func (r *Resolver) Policy(ctx context.Context, policy *seclangv1alpha1.SecPolicy
 		Group: seclangv1alpha1.GroupName, Kind: "SecPolicy",
 		Namespace: policy.Namespace, Name: policy.Name,
 	}
-	for _, sel := range policy.Spec.Rules {
-		ref := seclangv1alpha1.ObjectRef{Group: seclangv1alpha1.GroupName, Kind: sel.Kind, Name: sel.Name, Selector: sel.Selector}
-		if err := st.expand(ctx, r, self, ref, 0, false); err != nil {
-			return st.in, err
-		}
+	if err := st.selectRules(ctx, r, self, policy.Spec.Rules); err != nil {
+		return st.in, err
 	}
 	for _, ref := range policy.Spec.RuleSetRefs {
 		if ref.Kind != seclangv1alpha1.KindRuleSet {
@@ -131,6 +128,26 @@ type Expansion struct {
 	Sets       []SetInfo
 	CRS        []CRSHit
 	Exclusions []seclangv1alpha1.Exclusion
+}
+
+// Select expands same-namespace customRules or SecPolicy.spec.rules.
+// It is the same walk Expand uses, so id checks and Ready checks are not copied.
+func (r *Resolver) Select(ctx context.Context, from Referrer, sels []seclangv1alpha1.RuleSelector) (Expansion, error) {
+	st := &state{seen: map[string]struct{}{}, seenID: map[int]string{}}
+	err := st.selectRules(ctx, r, from, sels)
+	return Expansion{Input: st.in, Sets: st.sets, CRS: st.crs, Exclusions: st.exclusions}, err
+}
+
+func (s *state) selectRules(ctx context.Context, r *Resolver, from Referrer, sels []seclangv1alpha1.RuleSelector) error {
+	for _, sel := range sels {
+		ref := seclangv1alpha1.ObjectRef{
+			Group: seclangv1alpha1.GroupName, Kind: sel.Kind, Name: sel.Name, Selector: sel.Selector,
+		}
+		if err := s.expand(ctx, r, from, ref, 0, false); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Expand resolves an ordered ref list for a SecPolicy or a Protection.

@@ -66,10 +66,20 @@ func BuildProtection(in ProtectionInput) (Bundle, error) {
 	if err != nil {
 		return Bundle{}, err
 	}
-	lines, err := protectionLines(append(late, in.Spec.PostDirectives...))
+	post, err := postLines(in.Spec.PostDirectives)
 	if err != nil {
 		return Bundle{}, err
 	}
+	ruleLate, err := ruleSetLines(in)
+	if err != nil {
+		return Bundle{}, err
+	}
+	// Generated exclusion lines are not postDirectives. The 64-line cap is the
+	// CRD max on that field. Order still covers ruleset removals, exclusions, and postDirectives.
+	if err := checkExclusionOrder(append(append(append([]string{}, ruleLate...), late...), post...)); err != nil {
+		return Bundle{}, err
+	}
+	lines := append(late, post...)
 	engine := "On"
 	if orString(in.Spec.Mode, "Blocking") == "DetectionOnly" {
 		engine = "DetectionOnly"
@@ -87,10 +97,6 @@ func BuildProtection(in ProtectionInput) (Bundle, error) {
 	)
 	includes = append(includes, in.Includes...)
 	actions := append([]seclangv1alpha1.SecAction{action}, in.Actions...)
-	ruleLate, err := ruleSetLines(in)
-	if err != nil {
-		return Bundle{}, err
-	}
 	return Build(Input{
 		Policy: seclangv1alpha1.SecPolicy{Spec: seclangv1alpha1.SecPolicySpec{
 			TargetRefs:         in.Spec.TargetRefs,
@@ -272,24 +278,31 @@ func paranoiaAction(crs *seclangv1alpha1.CRSSpec) (seclangv1alpha1.SecAction, er
 	return action, nil
 }
 
-// ParseProtection checks the before file and each after-file line.
+// ParseProtection checks the before file and the after file as one configuration.
 // SecRuleRemove* and SecRuleUpdate* are not given to Coraza: those directives
 // look up a CRS rule id, and the webhook and the operator do not load CRS.
+// The remaining lines are one document so a chain and a duplicated rule id
+// are visible to Coraza. One WAF per line hides both.
 func ParseProtection(bundle Bundle) error {
 	if err := ParseFiles(bundle.Before, bundle.Files); err != nil {
 		return err
 	}
 	var exclusions []string
+	var body strings.Builder
 	for _, line := range strings.Split(bundle.After, "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" {
+		trim := strings.TrimSpace(line)
+		if trim == "" {
 			continue
 		}
-		if strings.HasPrefix(line, "SecRuleRemove") || strings.HasPrefix(line, "SecRuleUpdate") {
-			exclusions = append(exclusions, line)
+		if strings.HasPrefix(trim, "SecRuleRemove") || strings.HasPrefix(trim, "SecRuleUpdate") {
+			exclusions = append(exclusions, trim)
 			continue
 		}
-		if err := ParseFiles(line, bundle.Files); err != nil {
+		body.WriteString(line)
+		body.WriteByte('\n')
+	}
+	if strings.TrimSpace(body.String()) != "" {
+		if err := ParseFiles(body.String(), bundle.Files); err != nil {
 			return err
 		}
 	}
@@ -308,14 +321,19 @@ func ProtectionLines(spec wafv1alpha1.ProtectionSpec) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	lines, err := protectionLines(spec.PostDirectives)
+	lines, err := postLines(spec.PostDirectives)
 	if err != nil {
+		return nil, err
+	}
+	if err := checkExclusionOrder(lines); err != nil {
 		return nil, err
 	}
 	return append([]string{text}, lines...), nil
 }
 
-func protectionLines(extra []string) ([]string, error) {
+// postLines checks postDirectives shape. The cap matches the CRD MaxItems.
+// Generated Exclusion lines are not counted here.
+func postLines(extra []string) ([]string, error) {
 	var lines []string
 	for _, line := range extra {
 		if strings.TrimSpace(line) == "" || strings.ContainsAny(line, "\n\r") {
@@ -324,15 +342,16 @@ func protectionLines(extra []string) ([]string, error) {
 		lines = append(lines, line)
 	}
 	if len(lines) > 64 {
-		return nil, fmt.Errorf("protection emits more than 64 exclusion lines; put removals on Exclusion objects")
-	}
-	if err := checkExclusionOrder(lines); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("postDirectives has more than 64 lines")
 	}
 	return lines, nil
 }
 
 func splitExclusions(items []seclangv1alpha1.Exclusion, now time.Time) (early, late []string, err error) {
+	items, err = DedupeExclusions(items)
+	if err != nil {
+		return nil, nil, err
+	}
 	for i := range items {
 		compiled, expired, err := CompileExclusion(&items[i], now)
 		if err != nil {
@@ -348,37 +367,34 @@ func splitExclusions(items []seclangv1alpha1.Exclusion, now time.Time) (early, l
 }
 
 // checkExclusionOrder rejects an update of a rule id that an earlier
-// SecRuleRemoveById already dropped. postDirectives are included.
+// SecRuleRemoveById already dropped, including ranges and id lists.
+// A line that is not a valid id list is left to ParsePostDirective.
 func checkExclusionOrder(lines []string) error {
-	removed := map[string]struct{}{}
+	removed := map[int]struct{}{}
 	for _, line := range lines {
 		line = strings.TrimSpace(line)
-		if id, ok := exclusionID(line, "SecRuleRemoveById"); ok {
-			removed[id] = struct{}{}
-			continue
-		}
-		if id, ok := exclusionID(line, "SecRuleUpdateTargetById"); ok {
-			if _, gone := removed[id]; gone {
-				return fmt.Errorf("SecRuleUpdateTargetById %s follows SecRuleRemoveById %s", id, id)
+		switch {
+		case strings.HasPrefix(line, "SecRuleRemoveById "):
+			ids, err := ParseRuleIDs(strings.TrimPrefix(line, "SecRuleRemoveById "), false)
+			if err != nil {
+				continue
+			}
+			for _, id := range ids {
+				removed[id] = struct{}{}
+			}
+		case strings.HasPrefix(line, "SecRuleUpdateTargetById "):
+			ids, err := ParseRuleIDs(strings.TrimPrefix(line, "SecRuleUpdateTargetById "), true)
+			if err != nil {
+				continue
+			}
+			for _, id := range ids {
+				if _, gone := removed[id]; gone {
+					return fmt.Errorf("SecRuleUpdateTargetById %d follows SecRuleRemoveById %d", id, id)
+				}
 			}
 		}
 	}
 	return nil
-}
-
-func exclusionID(line, directive string) (string, bool) {
-	if !strings.HasPrefix(line, directive+" ") && line != directive {
-		return "", false
-	}
-	rest := strings.TrimSpace(strings.TrimPrefix(line, directive))
-	if rest == "" {
-		return "", false
-	}
-	id, _, _ := strings.Cut(rest, " ")
-	if id == "" || strings.Trim(id, "0123456789") != "" {
-		return "", false
-	}
-	return id, true
 }
 
 func safeToken(s string) bool {
