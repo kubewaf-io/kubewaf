@@ -26,6 +26,12 @@ spec:
     - jsonPath: .spec.mode
       name: Mode
       type: string
+    - jsonPath: .status.score.value
+      name: Score
+      type: integer
+    - jsonPath: .status.score.grade
+      name: Grade
+      type: string
     - jsonPath: .metadata.creationTimestamp
       name: Age
       type: date
@@ -298,6 +304,102 @@ spec:
                 default: false
                 description: ResponseBodyAccess emits SecResponseBodyAccess.
                 type: boolean
+              ruleSetRefs:
+                description: |-
+                  RuleSetRefs selects RuleSet and ClusterRuleSet objects. They are expanded
+                  in order after the CRS include and the built-in pseudo-header exclusion,
+                  and before postDirectives, so a shared preset can hold exclusions.
+                  A RuleSet in another namespace needs a ReferenceGrant in that namespace
+                  whose from is this Protection. ClusterRuleSet needs no grant.
+                items:
+                  description: |-
+                    ObjectRef is one ordered entry in RuleSet.spec.ruleRefs or SecPolicy.spec.ruleSetRefs.
+                    Group and kind are an allow-list. There is no apiVersion or version.
+                    Exactly one of name or selector is set.
+                    A selector is evaluated only in the containing object's own namespace, so it
+                    cannot set namespace and a ClusterRuleSet cannot use one.
+                    Namespace on a named ref defaults to the referrer's namespace. It is required
+                    when a ClusterRuleSet names a namespaced kind, and it must be empty for a
+                    ClusterRuleSet target.
+                  properties:
+                    group:
+                      enum:
+                      - seclang.kubewaf.io
+                      type: string
+                    kind:
+                      enum:
+                      - RuleSet
+                      - ClusterRuleSet
+                      - SecRule
+                      - SecAction
+                      - Include
+                      type: string
+                    name:
+                      description: Name and Selector are mutually exclusive.
+                      maxLength: 253
+                      minLength: 1
+                      pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                      type: string
+                    namespace:
+                      description: |-
+                        Namespace is the target namespace for a named namespaced object.
+                        Empty means the referrer's namespace. ClusterRuleSet targets leave it empty.
+                      maxLength: 63
+                      pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                      type: string
+                    selector:
+                      description: Selector matches labels in the containing object's
+                        namespace only.
+                      properties:
+                        matchExpressions:
+                          description: matchExpressions is a list of label selector
+                            requirements. The requirements are ANDed.
+                          items:
+                            description: |-
+                              A label selector requirement is a selector that contains values, a key, and an operator that
+                              relates the key and values.
+                            properties:
+                              key:
+                                description: key is the label key that the selector
+                                  applies to.
+                                type: string
+                              operator:
+                                description: |-
+                                  operator represents a key's relationship to a set of values.
+                                  Valid operators are In, NotIn, Exists and DoesNotExist.
+                                type: string
+                              values:
+                                description: |-
+                                  values is an array of string values. If the operator is In or NotIn,
+                                  the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                  the values array must be empty. This array is replaced during a strategic
+                                  merge patch.
+                                items:
+                                  type: string
+                                type: array
+                                x-kubernetes-list-type: atomic
+                            required:
+                            - key
+                            - operator
+                            type: object
+                          type: array
+                          x-kubernetes-list-type: atomic
+                        matchLabels:
+                          additionalProperties:
+                            type: string
+                          description: |-
+                            matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                            map is equivalent to an element of matchExpressions, whose key field is "key", the
+                            operator is "In", and the values array contains only "value". The requirements are ANDed.
+                          type: object
+                      type: object
+                      x-kubernetes-map-type: atomic
+                  required:
+                  - group
+                  - kind
+                  type: object
+                maxItems: 16
+                type: array
               targetRefs:
                 description: |-
                   TargetRefs attach to a Gateway or an HTTPRoute in this namespace.
@@ -416,6 +518,35 @@ spec:
                 type: string
               envoyProxyNamespace:
                 type: string
+              findings:
+                description: Findings explain the score. Points are negative for weakenings
+                  and positive for posture.
+                items:
+                  description: Finding is one line in the score breakdown.
+                  properties:
+                    points:
+                      description: Points is added to the score. Negative points are
+                        weakenings.
+                      format: int32
+                      maximum: 100
+                      minimum: -100
+                      type: integer
+                    reason:
+                      maxLength: 512
+                      minLength: 1
+                      type: string
+                    ruleId:
+                      description: RuleID is set when the finding is about one CRS
+                        rule.
+                      format: int32
+                      minimum: 1
+                      type: integer
+                  required:
+                  - points
+                  - reason
+                  type: object
+                maxItems: 64
+                type: array
               gatewayName:
                 type: string
               includesLoaded:
@@ -430,6 +561,31 @@ spec:
               rulesLoaded:
                 format: int32
                 type: integer
+              score:
+                description: Score is the static posture score. Runtime block rates
+                  are not included.
+                properties:
+                  grade:
+                    enum:
+                    - A
+                    - B
+                    - C
+                    - D
+                    - F
+                    type: string
+                  observedGeneration:
+                    format: int64
+                    type: integer
+                  value:
+                    format: int32
+                    maximum: 100
+                    minimum: 0
+                    type: integer
+                required:
+                - grade
+                - observedGeneration
+                - value
+                type: object
               secLangHash:
                 type: string
             type: object
@@ -437,6 +593,16 @@ spec:
         - spec
         type: object
         x-kubernetes-validations:
+        - message: at most 16 ruleSetRefs
+          rule: '!has(self.spec.ruleSetRefs) || size(self.spec.ruleSetRefs) <= 16'
+        - message: ruleSetRefs are RuleSet or ClusterRuleSet, name or selector, selector
+            only in this namespace, ClusterRuleSet has no namespace
+          rule: '!has(self.spec.ruleSetRefs) || self.spec.ruleSetRefs.all(r, r.group
+            == ''seclang.kubewaf.io'' && r.kind in [''RuleSet'', ''ClusterRuleSet'']
+            && ((has(r.name) && size(r.name) > 0 && !has(r.selector)) || ((!has(r.name)
+            || size(r.name) == 0) && has(r.selector))) && (r.kind != ''ClusterRuleSet''
+            || ((!has(r.namespace) || size(r.namespace) == 0) && !has(r.selector)))
+            && (!has(r.selector) || !has(r.namespace) || size(r.namespace) == 0))'
         - message: targetRefs must be a Gateway or HTTPRoute in gateway.networking.k8s.io
           rule: self.spec.targetRefs.all(t, t.group == 'gateway.networking.k8s.io'
             && t.kind in ['Gateway', 'HTTPRoute'])

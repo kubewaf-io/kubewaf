@@ -1,0 +1,272 @@
+# Security team namespace. App teams attach baseline through a ReferenceGrant
+# whose from.kind is Protection. ClusterRuleSet presets need no grant.
+# ClusterProtectionPolicy is not in this sample.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: waf-security
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: buttah-cloud-prod
+---
+apiVersion: seclang.kubewaf.io/v1alpha1
+kind: SecRule
+metadata:
+  name: block-scanners
+  namespace: waf-security
+  labels:
+    kubewaf.io/tier: baseline
+spec:
+  order: 10
+  metadata:
+    id: 910001
+    phase: 1
+    message: scanner user-agent
+  chain:
+    - targets:
+        - name: REQUEST_HEADERS
+          selector: User-Agent
+      operator:
+        name: rx
+        value: '(?i)(sqlmap|nikto|nessus|masscan|zgrab)'
+      actions:
+        disruptive:
+          type: deny
+        data:
+          - type: status
+            value: "403"
+---
+apiVersion: seclang.kubewaf.io/v1alpha1
+kind: SecRule
+metadata:
+  name: block-php-probes
+  namespace: waf-security
+  labels:
+    kubewaf.io/tier: baseline
+spec:
+  order: 20
+  metadata:
+    id: 910002
+    phase: 1
+    message: php/wordpress probe on non-php app
+  chain:
+    - targets:
+        - name: REQUEST_FILENAME
+      operator:
+        name: rx
+        value: '(?i)(\.php$|/wp-(login|admin)|/xmlrpc)'
+      actions:
+        disruptive:
+          type: deny
+        data:
+          - type: status
+            value: "404"
+---
+apiVersion: seclang.kubewaf.io/v1alpha1
+kind: SecAction
+metadata:
+  name: session-a-cookie
+  namespace: waf-security
+spec:
+  metadata:
+    id: 910101
+    phase: 1
+  actions:
+    disruptive:
+      type: pass
+    nonDisruptive:
+      - type: nolog
+      - type: ctl
+        value: ruleRemoveTargetByTag=attack-sqli;REQUEST_COOKIES:Session-A
+---
+apiVersion: seclang.kubewaf.io/v1alpha1
+kind: SecAction
+metadata:
+  name: args-c
+  namespace: waf-security
+spec:
+  metadata:
+    id: 910102
+    phase: 1
+  actions:
+    disruptive:
+      type: pass
+    nonDisruptive:
+      - type: nolog
+      - type: ctl
+        value: ruleRemoveTargetByTag=OWASP_CRS;ARGS:c
+---
+apiVersion: seclang.kubewaf.io/v1alpha1
+kind: SecAction
+metadata:
+  name: range-921230
+  namespace: waf-security
+spec:
+  metadata:
+    id: 910103
+    phase: 1
+  actions:
+    disruptive:
+      type: pass
+    nonDisruptive:
+      - type: nolog
+      - type: ctl
+        value: ruleRemoveById=921230
+---
+apiVersion: seclang.kubewaf.io/v1alpha1
+kind: SecAction
+metadata:
+  name: sqli-chars-942432
+  namespace: waf-security
+spec:
+  metadata:
+    id: 910104
+    phase: 1
+  actions:
+    disruptive:
+      type: pass
+    nonDisruptive:
+      - type: nolog
+      - type: ctl
+        value: ruleRemoveById=942432
+---
+apiVersion: seclang.kubewaf.io/v1alpha1
+kind: SecRule
+metadata:
+  name: oidc-callback-url
+  namespace: waf-security
+spec:
+  metadata:
+    id: 910201
+    phase: 1
+  chain:
+    - targets:
+        - name: REQUEST_FILENAME
+      operator:
+        name: streq
+        value: /api/oauth/callback
+      actions:
+        disruptive:
+          type: pass
+        nonDisruptive:
+          - type: nolog
+          - type: ctl
+            value: ruleRemoveTargetByTag=OWASP_CRS;ARGS:json.url
+---
+apiVersion: seclang.kubewaf.io/v1alpha1
+kind: SecAction
+metadata:
+  name: oidc-iss-code
+  namespace: waf-security
+spec:
+  metadata:
+    id: 910202
+    phase: 1
+  actions:
+    disruptive:
+      type: pass
+    nonDisruptive:
+      - type: nolog
+      - type: ctl
+        value: ruleRemoveTargetByTag=attack-rfi;ARGS:iss
+      - type: ctl
+        value: ruleRemoveTargetByTag=attack-sqli;ARGS:code
+---
+apiVersion: seclang.kubewaf.io/v1alpha1
+kind: RuleSet
+metadata:
+  name: baseline
+  namespace: waf-security
+spec:
+  ruleRefs:
+    - group: seclang.kubewaf.io
+      kind: SecRule
+      selector:
+        matchLabels:
+          kubewaf.io/tier: baseline
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: ReferenceGrant
+metadata:
+  name: buttah-cloud-prod-baseline
+  namespace: waf-security
+spec:
+  from:
+    - group: waf.kubewaf.io
+      kind: Protection
+      namespace: buttah-cloud-prod
+  to:
+    - group: seclang.kubewaf.io
+      kind: RuleSet
+      name: baseline
+---
+apiVersion: seclang.kubewaf.io/v1alpha1
+kind: ClusterRuleSet
+metadata:
+  name: preset-immich
+spec:
+  ruleRefs:
+    - group: seclang.kubewaf.io
+      kind: SecAction
+      name: session-a-cookie
+      namespace: waf-security
+    - group: seclang.kubewaf.io
+      kind: SecAction
+      name: args-c
+      namespace: waf-security
+    - group: seclang.kubewaf.io
+      kind: SecAction
+      name: range-921230
+      namespace: waf-security
+    - group: seclang.kubewaf.io
+      kind: SecAction
+      name: sqli-chars-942432
+      namespace: waf-security
+---
+apiVersion: seclang.kubewaf.io/v1alpha1
+kind: ClusterRuleSet
+metadata:
+  name: preset-oidc-keycloak
+spec:
+  ruleRefs:
+    - group: seclang.kubewaf.io
+      kind: SecRule
+      name: oidc-callback-url
+      namespace: waf-security
+    - group: seclang.kubewaf.io
+      kind: SecAction
+      name: oidc-iss-code
+      namespace: waf-security
+---
+apiVersion: waf.kubewaf.io/v1alpha1
+kind: Protection
+metadata:
+  name: immich
+  namespace: buttah-cloud-prod
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: immich
+  mode: Blocking
+  inspection: Full
+  requestBodyAccess: true
+  responseBodyAccess: true
+  moduleName: composer
+  ruleSetRefs:
+    - group: seclang.kubewaf.io
+      kind: RuleSet
+      name: baseline
+      namespace: waf-security
+    - group: seclang.kubewaf.io
+      kind: ClusterRuleSet
+      name: preset-immich
+    - group: seclang.kubewaf.io
+      kind: ClusterRuleSet
+      name: preset-oidc-keycloak
+  crs:
+    paranoia: 4
+    removeIds:
+      - 920273

@@ -102,6 +102,76 @@ func TestProtectionConflictsWithSecPolicy(t *testing.T) {
 	}
 }
 
+func TestProtectionRuleSetRefs(t *testing.T) {
+	preset := readyRule()
+	preset = preset.DeepCopy()
+	preset.Name = "session-cookie"
+	preset.Spec.Metadata.ID = 910101
+	set := &seclangv1alpha1.RuleSet{
+		ObjectMeta: metav1.ObjectMeta{Name: "baseline", Namespace: "default", Labels: map[string]string{"kubewaf.io/tier": "baseline"}},
+		Spec: seclangv1alpha1.RuleSetSpec{RuleRefs: []seclangv1alpha1.ObjectRef{{
+			Group: seclangv1alpha1.GroupName, Kind: seclangv1alpha1.KindSecRule, Name: "session-cookie",
+		}}},
+	}
+	obj := protection("immich")
+	obj.Spec.CustomRules = nil
+	obj.Spec.RateLimit = nil
+	obj.Spec.CRS = &wafv1alpha1.CRSSpec{Paranoia: 4, RemoveIDs: []int32{920273}}
+	obj.Spec.RuleSetRefs = []seclangv1alpha1.ObjectRef{{
+		Group: seclangv1alpha1.GroupName, Kind: seclangv1alpha1.KindRuleSet, Name: "baseline",
+	}}
+	c := testClient(t, preset, set, platformProxy(), platformGateway())
+	ctx := context.Background()
+	if err := c.Create(ctx, obj); err != nil {
+		t.Fatal(err)
+	}
+	r := newProtectionReconciler(c)
+	if _, err := r.Reconcile(ctx, req("default", "immich")); err != nil {
+		t.Fatal(err)
+	}
+	ext := &egv1a1.EnvoyExtensionPolicy{}
+	if err := c.Get(ctx, types.NamespacedName{Namespace: "default", Name: "kubewaf-p-immich"}, ext); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(ext.Spec.DynamicModule)
+	text := string(raw)
+	pseudo := strings.Index(text, "SecRuleUpdateTargetByTag OWASP_CRS")
+	rule := strings.Index(text, "id:910101")
+	remove := strings.Index(text, "SecRuleRemoveById 920273")
+	if pseudo < 0 || rule < pseudo || remove < rule {
+		t.Fatalf("order pseudo=%d rule=%d remove=%d\n%s", pseudo, rule, remove, text)
+	}
+	got := &wafv1alpha1.Protection{}
+	if err := c.Get(ctx, types.NamespacedName{Namespace: "default", Name: "immich"}, got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Status.Score == nil || got.Status.Score.Value < 1 || got.Status.Score.Grade == "" {
+		t.Fatalf("score %+v", got.Status.Score)
+	}
+	if got.Status.RulesLoaded != 1 {
+		t.Fatalf("rules %d", got.Status.RulesLoaded)
+	}
+
+	missing := obj.DeepCopy()
+	missing.Name = "missing"
+	missing.ResourceVersion = ""
+	missing.UID = ""
+	missing.Spec.RuleSetRefs[0].Name = "absent"
+	if err := c.Create(ctx, missing); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Reconcile(ctx, req("default", "missing")); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Get(ctx, types.NamespacedName{Namespace: "default", Name: "missing"}, got); err != nil {
+		t.Fatal(err)
+	}
+	cond := meta.FindStatusCondition(got.Status.Conditions, conditionRulesResolved)
+	if cond == nil || cond.Reason != reasonNotFound {
+		t.Fatalf("missing ref %+v", cond)
+	}
+}
+
 func newProtectionReconciler(c client.Client) *ProtectionReconciler {
 	return &ProtectionReconciler{Client: c, Registry: newPolicyReconciler(c).Registry, ProxyNamespace: "envoy-gateway-system"}
 }

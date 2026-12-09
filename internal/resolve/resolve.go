@@ -116,22 +116,47 @@ func (r *Resolver) Policy(ctx context.Context, policy *seclangv1alpha1.SecPolicy
 	return st.in, nil
 }
 
+// SetInfo is one RuleSet or ClusterRuleSet visited while expanding refs.
+type SetInfo struct {
+	Kind      string
+	Namespace string
+	Name      string
+	Labels    map[string]string
+}
+
+// Expansion is the compiled objects plus the sets that were opened.
+type Expansion struct {
+	Input compile.Input
+	Sets  []SetInfo
+}
+
+// Expand resolves an ordered ref list for a SecPolicy or a Protection.
+// Top-level refs must be RuleSet or ClusterRuleSet. Nested refs may name rules.
+func (r *Resolver) Expand(ctx context.Context, from Referrer, refs []seclangv1alpha1.ObjectRef) (Expansion, error) {
+	st := &state{seen: map[string]struct{}{}, seenID: map[int]string{}}
+	for _, ref := range refs {
+		if ref.Kind != seclangv1alpha1.KindRuleSet && ref.Kind != seclangv1alpha1.KindClusterRuleSet {
+			return Expansion{}, invalid("ruleSetRefs kind %s is not a RuleSet", ref.Kind)
+		}
+		if err := st.expand(ctx, r, from, ref, 0, true); err != nil {
+			return Expansion{Input: st.in, Sets: st.sets}, err
+		}
+	}
+	return Expansion{Input: st.in, Sets: st.sets}, nil
+}
+
 type state struct {
 	stack  []string
 	seen   map[string]struct{}
 	seenID map[int]string
 	count  int
 	in     compile.Input
+	sets   []SetInfo
 }
 
 func (s *state) expand(ctx context.Context, r *Resolver, from Referrer, ref seclangv1alpha1.ObjectRef, depth int, setOnly bool) error {
 	if err := validateRef(from, ref, setOnly); err != nil {
 		return err
-	}
-	if from.Kind == seclangv1alpha1.KindClusterRuleSet && ref.Kind != seclangv1alpha1.KindClusterRuleSet {
-		return &Error{Reason: ReasonRefNotPermitted, Message: fmt.Sprintf(
-			"ClusterRuleSet %s is not permitted to reference %s %s/%s: ReferenceGrant cannot name a cluster-scoped referrer",
-			from.Name, ref.Kind, ref.Namespace, ref.Name)}
 	}
 	if ref.Selector != nil {
 		return s.expandSelector(ctx, r, from, ref, depth)
@@ -231,6 +256,7 @@ func (s *state) expandOne(ctx context.Context, r *Resolver, kind, namespace, nam
 		if err := get(ctx, r.Client, seclangv1alpha1.KindRuleSet, namespace, name, obj); err != nil {
 			return err
 		}
+		s.sets = append(s.sets, SetInfo{Kind: seclangv1alpha1.KindRuleSet, Namespace: namespace, Name: name, Labels: obj.Labels})
 		s.stack = append(s.stack, id)
 		next := Referrer{Group: seclangv1alpha1.GroupName, Kind: seclangv1alpha1.KindRuleSet, Namespace: namespace, Name: name}
 		for _, child := range obj.Spec.RuleRefs {
@@ -248,6 +274,7 @@ func (s *state) expandOne(ctx context.Context, r *Resolver, kind, namespace, nam
 		if err := get(ctx, r.Client, seclangv1alpha1.KindClusterRuleSet, "", name, obj); err != nil {
 			return err
 		}
+		s.sets = append(s.sets, SetInfo{Kind: seclangv1alpha1.KindClusterRuleSet, Name: name, Labels: obj.Labels})
 		s.stack = append(s.stack, id)
 		next := Referrer{Group: seclangv1alpha1.GroupName, Kind: seclangv1alpha1.KindClusterRuleSet, Name: name}
 		for _, child := range obj.Spec.RuleRefs {
@@ -321,10 +348,11 @@ func (r *Resolver) authorize(ctx context.Context, from Referrer, kind, namespace
 	if kind == seclangv1alpha1.KindClusterRuleSet || namespace == from.Namespace {
 		return nil
 	}
-	if from.Namespace == "" {
-		return &Error{Reason: ReasonRefNotPermitted, Message: fmt.Sprintf(
-			"ClusterRuleSet %s is not permitted to reference %s %s/%s: ReferenceGrant cannot name a cluster-scoped referrer",
-			from.Name, kind, namespace, name)}
+	// A ClusterRuleSet is cluster-admin configuration. It names the target
+	// namespace explicitly. ReferenceGrant.from cannot name a cluster-scoped
+	// referrer, so the named ref is the grant.
+	if from.Kind == seclangv1alpha1.KindClusterRuleSet {
+		return nil
 	}
 	ok, err := r.grantsInstalled(ctx)
 	if err != nil {

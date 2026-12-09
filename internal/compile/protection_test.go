@@ -92,6 +92,39 @@ func TestBuildProtectionOrdersCRSAndExclusions(t *testing.T) {
 	}
 }
 
+func TestRuleSetLinesFollowThePseudoHeader(t *testing.T) {
+	action := seclangv1alpha1.SecAction{Spec: seclangv1alpha1.SecActionSpec{
+		Metadata: seclangv1alpha1.Metadata{ID: 910102, Phase: 1},
+		Actions: &seclangv1alpha1.Actions{
+			Disruptive:    &seclangv1alpha1.DisruptiveAction{Type: seclangv1alpha1.Pass},
+			NonDisruptive: []seclangv1alpha1.NonDisruptiveAction{{Type: seclangv1alpha1.Nolog}, {Type: seclangv1alpha1.Ctl, Value: "ruleRemoveTargetByTag=OWASP_CRS;ARGS:c"}},
+		},
+	}}
+	action.Name = "args-c"
+	bundle, err := BuildProtection(ProtectionInput{
+		Namespace: "buttah-cloud-prod", Name: "immich",
+		Spec: wafv1alpha1.ProtectionSpec{
+			Mode: "Blocking",
+			CRS:  &wafv1alpha1.CRSSpec{Paranoia: 4, RemoveIDs: []int32{920273}},
+			PostDirectives: []string{
+				`SecRuleUpdateTargetByTag attack-sqli "!ARGS:code"`,
+			},
+		},
+		RuleSetActions: []seclangv1alpha1.SecAction{action},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	after := bundle.After
+	pseudo := strings.Index(after, pseudoHeaderExclusion)
+	preset := strings.Index(after, `SecRuleUpdateTargetByTag OWASP_CRS "!ARGS:c"`)
+	remove := strings.Index(after, "SecRuleRemoveById 920273")
+	post := strings.Index(after, `SecRuleUpdateTargetByTag attack-sqli "!ARGS:code"`)
+	if pseudo < 0 || preset < pseudo || remove < preset || post < remove {
+		t.Fatalf("order\n%s", after)
+	}
+}
+
 func TestCustomRuleWithCRSOrderStillFollowsTheInclude(t *testing.T) {
 	rule := seclangv1alpha1.SecRule{Spec: seclangv1alpha1.SecRuleSpec{
 		Order:    10,

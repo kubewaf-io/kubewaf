@@ -18,16 +18,19 @@ package webhook
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
 	seclangv1alpha1 "github.com/kubewaf-io/kubewaf/api/seclang/v1alpha1"
 	wafv1alpha1 "github.com/kubewaf-io/kubewaf/api/waf/v1alpha1"
 	"github.com/kubewaf-io/kubewaf/internal/compile"
+	"github.com/kubewaf-io/kubewaf/internal/resolve"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 )
 
@@ -50,7 +53,7 @@ func SetupV1Alpha1(mgr ctrl.Manager) error {
 		return err
 	}
 	return ctrl.NewWebhookManagedBy(mgr, &wafv1alpha1.Protection{}).
-		WithValidator(&ProtectionV1Alpha1{}).Complete()
+		WithValidator(&ProtectionV1Alpha1{Client: mgr.GetClient()}).Complete()
 }
 
 // +kubebuilder:webhook:path=/validate-seclang-kubewaf-io-v1alpha1-secrule,mutating=false,failurePolicy=fail,sideEffects=None,groups=seclang.kubewaf.io,resources=secrules,verbs=create;update,versions=v1alpha1,name=v1a1secrule.kubewaf.io,admissionReviewVersions=v1
@@ -163,18 +166,49 @@ func admitPolicy(policy *seclangv1alpha1.SecPolicy) error {
 
 // +kubebuilder:webhook:path=/validate-waf-kubewaf-io-v1alpha1-protection,mutating=false,failurePolicy=fail,sideEffects=None,groups=waf.kubewaf.io,resources=protections,verbs=create;update,versions=v1alpha1,name=v1a1protection.kubewaf.io,admissionReviewVersions=v1
 
-type ProtectionV1Alpha1 struct{}
+type ProtectionV1Alpha1 struct {
+	Client client.Client
+}
 
 var _ admission.Validator[*wafv1alpha1.Protection] = &ProtectionV1Alpha1{}
 
-func (v *ProtectionV1Alpha1) ValidateCreate(_ context.Context, obj *wafv1alpha1.Protection) (admission.Warnings, error) {
-	return nil, admitProtection(obj)
+func (v *ProtectionV1Alpha1) ValidateCreate(ctx context.Context, obj *wafv1alpha1.Protection) (admission.Warnings, error) {
+	return nil, v.admit(ctx, obj)
 }
-func (v *ProtectionV1Alpha1) ValidateUpdate(_ context.Context, _, obj *wafv1alpha1.Protection) (admission.Warnings, error) {
-	return nil, admitProtection(obj)
+func (v *ProtectionV1Alpha1) ValidateUpdate(ctx context.Context, _, obj *wafv1alpha1.Protection) (admission.Warnings, error) {
+	return nil, v.admit(ctx, obj)
 }
 func (v *ProtectionV1Alpha1) ValidateDelete(_ context.Context, _ *wafv1alpha1.Protection) (admission.Warnings, error) {
 	return nil, nil
+}
+
+func (v *ProtectionV1Alpha1) admit(ctx context.Context, obj *wafv1alpha1.Protection) error {
+	if err := admitProtection(obj); err != nil {
+		return err
+	}
+	return v.admitRuleSetRefs(ctx, obj)
+}
+
+func (v *ProtectionV1Alpha1) admitRuleSetRefs(ctx context.Context, obj *wafv1alpha1.Protection) error {
+	if v.Client == nil || len(obj.Spec.RuleSetRefs) == 0 {
+		return nil
+	}
+	_, err := resolve.New(v.Client).Expand(ctx, resolve.Referrer{
+		Group: "waf.kubewaf.io", Kind: "Protection", Namespace: obj.Namespace, Name: obj.Name,
+	}, obj.Spec.RuleSetRefs)
+	if err == nil {
+		return nil
+	}
+	var re *resolve.Error
+	if !errors.As(err, &re) {
+		return invalidGroup("waf.kubewaf.io", "Protection", obj.Name, field.NewPath("spec").Child("ruleSetRefs"), err)
+	}
+	// NotReady is a controller condition. Admission still allows the object so
+	// a RuleSet can be applied in the same batch as the Protection.
+	if re.Reason == resolve.ReasonNotReady || re.Reason == resolve.ReasonSelectorEmpty {
+		return nil
+	}
+	return invalidValue("waf.kubewaf.io", "Protection", obj.Name, field.NewPath("spec").Child("ruleSetRefs"), re.Reason, err)
 }
 
 func admitProtection(obj *wafv1alpha1.Protection) error {

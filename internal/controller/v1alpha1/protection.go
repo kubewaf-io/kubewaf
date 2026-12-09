@@ -28,6 +28,8 @@ import (
 	"github.com/kubewaf-io/kubewaf/internal/compile"
 	"github.com/kubewaf-io/kubewaf/internal/provider"
 	"github.com/kubewaf-io/kubewaf/internal/provider/registry"
+	"github.com/kubewaf-io/kubewaf/internal/resolve"
+	"github.com/kubewaf-io/kubewaf/internal/score"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
@@ -52,11 +54,19 @@ type ProtectionReconciler struct {
 	Scheme         *runtime.Scheme
 	Registry       *registry.Registry
 	ProxyNamespace string
+	// WatchReferenceGrants is set when gateway.networking.k8s.io/v1 ReferenceGrant is served.
+	WatchReferenceGrants bool
 }
 
 // +kubebuilder:rbac:groups=waf.kubewaf.io,resources=protections,verbs=get;list;watch;update;patch
 // +kubebuilder:rbac:groups=waf.kubewaf.io,resources=protections/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=waf.kubewaf.io,resources=protections/finalizers,verbs=update
+// +kubebuilder:rbac:groups=seclang.kubewaf.io,resources=secrules,verbs=get;list;watch
+// +kubebuilder:rbac:groups=seclang.kubewaf.io,resources=secactions,verbs=get;list;watch
+// +kubebuilder:rbac:groups=seclang.kubewaf.io,resources=includes,verbs=get;list;watch
+// +kubebuilder:rbac:groups=seclang.kubewaf.io,resources=rulesets,verbs=get;list;watch
+// +kubebuilder:rbac:groups=seclang.kubewaf.io,resources=clusterrulesets,verbs=get;list;watch
+// +kubebuilder:rbac:groups=gateway.networking.k8s.io,resources=referencegrants,verbs=get;list;watch
 // +kubebuilder:rbac:groups=gateway.envoyproxy.io,resources=backendtrafficpolicies,verbs=get;list;watch;create;update;patch;delete
 
 // Reconcile programs one Protection.
@@ -85,6 +95,7 @@ func (r *ProtectionReconciler) remove(ctx context.Context, p provider.Provider, 
 	if err := r.deleteRateLimits(ctx, obj); err != nil {
 		return err
 	}
+	score.Delete(obj.Namespace, obj.Name)
 	if err := p.Delete(ctx, r.Client, obj.Namespace, wafv1alpha1.ObjectName(obj.Name), r.ProxyNamespace); err != nil {
 		return err
 	}
@@ -96,9 +107,16 @@ func (r *ProtectionReconciler) remove(ctx context.Context, p provider.Provider, 
 }
 
 func (r *ProtectionReconciler) reconcile(ctx context.Context, p provider.Provider, obj *wafv1alpha1.Protection) (ctrl.Result, error) {
-	input, resolved, reason, message := r.resolve(ctx, obj)
+	input, sets, resolved, reason, message := r.resolve(ctx, obj)
+	applyScore(obj, input, sets)
 	if !resolved {
 		setCondition(&obj.Status.Conditions, obj.Generation, conditionRulesResolved, metav1.ConditionFalse, reason, message)
+		if reason == resolve.ReasonRefNotPermitted || reason == resolve.ReasonReferenceGrantUnavailable {
+			if err := p.Retract(ctx, r.Client, obj.Namespace, wafv1alpha1.ObjectName(obj.Name)); err != nil {
+				return ctrl.Result{}, err
+			}
+			setCondition(&obj.Status.Conditions, obj.Generation, conditionProgrammed, metav1.ConditionFalse, reason, "extension policy removed because the reference is not permitted")
+		}
 		return ctrl.Result{}, r.writeStatus(ctx, obj)
 	}
 	setCondition(&obj.Status.Conditions, obj.Generation, conditionRulesResolved, metav1.ConditionTrue, reasonReady, "rules are ready")
@@ -166,9 +184,9 @@ func (r *ProtectionReconciler) reconcile(ctx context.Context, p provider.Provide
 		return ctrl.Result{}, err
 	}
 	obj.Status.SecLangHash = bundle.Hash
-	obj.Status.RulesLoaded = int32(len(input.Rules))
-	obj.Status.ActionsLoaded = int32(len(input.Actions))
-	obj.Status.IncludesLoaded = int32(len(input.Includes))
+	obj.Status.RulesLoaded = int32(len(input.Rules) + len(input.RuleSetRules))
+	obj.Status.ActionsLoaded = int32(len(input.Actions) + len(input.RuleSetActions))
+	obj.Status.IncludesLoaded = int32(len(input.Includes) + len(input.RuleSetIncludes))
 	obj.Status.EnvoyExtensionPolicyName = "kubewaf-" + wafv1alpha1.ObjectName(obj.Name)
 	obj.Status.ConfigMapName = compile.ConfigMapName
 	obj.Status.ConfigMapNamespace = r.ProxyNamespace
@@ -187,7 +205,29 @@ func (r *ProtectionReconciler) reconcile(ctx context.Context, p provider.Provide
 	return ctrl.Result{}, r.writeStatus(ctx, obj)
 }
 
-func (r *ProtectionReconciler) resolve(ctx context.Context, obj *wafv1alpha1.Protection) (compile.ProtectionInput, bool, string, string) {
+func applyScore(obj *wafv1alpha1.Protection, in compile.ProtectionInput, sets []resolve.SetInfo) {
+	got := score.Compute(score.Input{
+		Spec:    obj.Spec,
+		Sets:    scoreSets(sets),
+		Rules:   append(append([]seclangv1alpha1.SecRule{}, in.Rules...), in.RuleSetRules...),
+		Actions: append(append([]seclangv1alpha1.SecAction{}, in.Actions...), in.RuleSetActions...),
+	})
+	obj.Status.Score = &wafv1alpha1.ScoreStatus{
+		Value: got.Value, Grade: got.Grade, ObservedGeneration: obj.Generation,
+	}
+	obj.Status.Findings = got.Findings
+	score.Set(obj.Namespace, obj.Name, got.Value)
+}
+
+func scoreSets(sets []resolve.SetInfo) []score.Included {
+	out := make([]score.Included, len(sets))
+	for i, s := range sets {
+		out[i] = score.Included{Kind: s.Kind, Namespace: s.Namespace, Name: s.Name, Labels: s.Labels}
+	}
+	return out
+}
+
+func (r *ProtectionReconciler) resolve(ctx context.Context, obj *wafv1alpha1.Protection) (compile.ProtectionInput, []resolve.SetInfo, bool, string, string) {
 	in := compile.ProtectionInput{Namespace: obj.Namespace, Name: obj.Name, Spec: obj.Spec}
 	seenID := map[int]string{}
 	for _, sel := range obj.Spec.CustomRules {
@@ -195,17 +235,17 @@ func (r *ProtectionReconciler) resolve(ctx context.Context, obj *wafv1alpha1.Pro
 		case "SecRule":
 			rules, ok, reason, message := listRules(ctx, r.Client, obj.Namespace, sel)
 			if !ok {
-				return in, false, reason, message
+				return in, nil, false, reason, message
 			}
 			if len(rules) == 0 && sel.Selector != nil {
-				return in, false, reasonSelectorEmpty, "selector matched no SecRule"
+				return in, nil, false, reasonSelectorEmpty, "selector matched no SecRule"
 			}
 			for _, rule := range rules {
 				if !ready(rule.Status.Conditions) {
-					return in, false, reasonNotReady, fmt.Sprintf("SecRule %s is not Ready", rule.Name)
+					return in, nil, false, reasonNotReady, fmt.Sprintf("SecRule %s is not Ready", rule.Name)
 				}
 				if prev, ok := seenID[rule.Spec.Metadata.ID]; ok && prev != rule.Name {
-					return in, false, reasonDuplicateID, fmt.Sprintf("id %d is used by %s and %s", rule.Spec.Metadata.ID, prev, rule.Name)
+					return in, nil, false, reasonDuplicateID, fmt.Sprintf("id %d is used by %s and %s", rule.Spec.Metadata.ID, prev, rule.Name)
 				}
 				seenID[rule.Spec.Metadata.ID] = rule.Name
 				in.Rules = append(in.Rules, rule)
@@ -213,40 +253,66 @@ func (r *ProtectionReconciler) resolve(ctx context.Context, obj *wafv1alpha1.Pro
 		case "SecAction":
 			actions, ok, reason, message := listActions(ctx, r.Client, obj.Namespace, sel)
 			if !ok {
-				return in, false, reason, message
+				return in, nil, false, reason, message
 			}
 			if len(actions) == 0 && sel.Selector != nil {
-				return in, false, reasonSelectorEmpty, "selector matched no SecAction"
+				return in, nil, false, reasonSelectorEmpty, "selector matched no SecAction"
 			}
 			for _, action := range actions {
 				if !ready(action.Status.Conditions) {
-					return in, false, reasonNotReady, fmt.Sprintf("SecAction %s is not Ready", action.Name)
+					return in, nil, false, reasonNotReady, fmt.Sprintf("SecAction %s is not Ready", action.Name)
 				}
 				in.Actions = append(in.Actions, action)
 			}
 		case "Include":
 			includes, ok, reason, message := listIncludes(ctx, r.Client, obj.Namespace, sel)
 			if !ok {
-				return in, false, reason, message
+				return in, nil, false, reason, message
 			}
 			if len(includes) == 0 && sel.Selector != nil {
-				return in, false, reasonSelectorEmpty, "selector matched no Include"
+				return in, nil, false, reasonSelectorEmpty, "selector matched no Include"
 			}
 			for _, inc := range includes {
 				if !ready(inc.Status.Conditions) {
-					return in, false, reasonNotReady, fmt.Sprintf("Include %s is not Ready", inc.Name)
+					return in, nil, false, reasonNotReady, fmt.Sprintf("Include %s is not Ready", inc.Name)
 				}
 				content, err := includeContent(ctx, r.Client, obj.Namespace, inc)
 				if err != nil {
-					return in, false, reasonNotFound, err.Error()
+					return in, nil, false, reasonNotFound, err.Error()
 				}
 				in.Includes = append(in.Includes, compile.IncludeInput{Include: inc, Content: content})
 			}
 		default:
-			return in, false, reasonInvalid, fmt.Sprintf("unsupported custom rule kind %s", sel.Kind)
+			return in, nil, false, reasonInvalid, fmt.Sprintf("unsupported custom rule kind %s", sel.Kind)
 		}
 	}
-	return in, true, "", ""
+	return r.resolveRuleSets(ctx, obj, in, seenID)
+}
+
+func (r *ProtectionReconciler) resolveRuleSets(ctx context.Context, obj *wafv1alpha1.Protection, in compile.ProtectionInput, seenID map[int]string) (compile.ProtectionInput, []resolve.SetInfo, bool, string, string) {
+	if len(obj.Spec.RuleSetRefs) == 0 {
+		return in, nil, true, "", ""
+	}
+	exp, err := resolve.New(r.Client).Expand(ctx, resolve.Referrer{
+		Group: "waf.kubewaf.io", Kind: "Protection", Namespace: obj.Namespace, Name: obj.Name,
+	}, obj.Spec.RuleSetRefs)
+	if err != nil {
+		var re *resolve.Error
+		if errors.As(err, &re) {
+			return in, exp.Sets, false, re.Reason, re.Message
+		}
+		return in, exp.Sets, false, reasonInvalid, err.Error()
+	}
+	for _, rule := range exp.Input.Rules {
+		key := rule.Namespace + "/" + rule.Name
+		if prev, ok := seenID[rule.Spec.Metadata.ID]; ok && prev != key {
+			return in, exp.Sets, false, reasonDuplicateID, fmt.Sprintf("id %d is used by %s and %s", rule.Spec.Metadata.ID, prev, key)
+		}
+	}
+	in.RuleSetRules = exp.Input.Rules
+	in.RuleSetActions = exp.Input.Actions
+	in.RuleSetIncludes = exp.Input.Includes
+	return in, exp.Sets, true, "", ""
 }
 
 func (r *ProtectionReconciler) dualAttachment(ctx context.Context, obj *wafv1alpha1.Protection) (bool, string, error) {
@@ -391,12 +457,17 @@ func (r *ProtectionReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Watches(&seclangv1alpha1.SecRule{}, handler.EnqueueRequestsFromMapFunc(r.requestsAll)).
 		Watches(&seclangv1alpha1.SecAction{}, handler.EnqueueRequestsFromMapFunc(r.requestsAll)).
 		Watches(&seclangv1alpha1.Include{}, handler.EnqueueRequestsFromMapFunc(r.requestsAll)).
+		Watches(&seclangv1alpha1.RuleSet{}, handler.EnqueueRequestsFromMapFunc(r.requestsAll)).
+		Watches(&seclangv1alpha1.ClusterRuleSet{}, handler.EnqueueRequestsFromMapFunc(r.requestsAll)).
 		Watches(&seclangv1alpha1.SecPolicy{}, handler.EnqueueRequestsFromMapFunc(r.requestsAll)).
 		Watches(&corev1.ConfigMap{}, handler.EnqueueRequestsFromMapFunc(r.requestsForSecLang)).
 		Watches(&gatewayv1.Gateway{}, handler.EnqueueRequestsFromMapFunc(r.requestsAll)).
 		Watches(&gatewayv1.GatewayClass{}, handler.EnqueueRequestsFromMapFunc(r.requestsAll)).
 		Watches(&gatewayv1.HTTPRoute{}, handler.EnqueueRequestsFromMapFunc(r.requestsAll)).
 		Watches(&egv1a1.BackendTrafficPolicy{}, handler.EnqueueRequestsFromMapFunc(r.requestsAll))
+	if r.WatchReferenceGrants {
+		b = b.Watches(&gatewayv1.ReferenceGrant{}, handler.EnqueueRequestsFromMapFunc(r.requestsAll))
+	}
 	if p, ok := r.Registry.Get(provider.NameEnvoyGateway); ok {
 		for _, watched := range p.WatchObjects() {
 			b = b.Watches(watched, handler.EnqueueRequestsFromMapFunc(r.requestsAll))

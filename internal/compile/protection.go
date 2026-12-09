@@ -33,6 +33,11 @@ type ProtectionInput struct {
 	Rules     []seclangv1alpha1.SecRule
 	Actions   []seclangv1alpha1.SecAction
 	Includes  []IncludeInput
+	// RuleSetRules, RuleSetActions, and RuleSetIncludes come from ruleSetRefs.
+	// They are emitted after the pseudo-header exclusion and before postDirectives.
+	RuleSetRules    []seclangv1alpha1.SecRule
+	RuleSetActions  []seclangv1alpha1.SecAction
+	RuleSetIncludes []IncludeInput
 }
 
 // BuildProtection compiles a Protection to the same bundle shape SecPolicy uses.
@@ -63,6 +68,10 @@ func BuildProtection(in ProtectionInput) (Bundle, error) {
 	)
 	includes = append(includes, in.Includes...)
 	actions := append([]seclangv1alpha1.SecAction{action}, in.Actions...)
+	late, err := ruleSetLines(in)
+	if err != nil {
+		return Bundle{}, err
+	}
 	return Build(Input{
 		Policy: seclangv1alpha1.SecPolicy{Spec: seclangv1alpha1.SecPolicySpec{
 			TargetRefs:         in.Spec.TargetRefs,
@@ -79,7 +88,94 @@ func BuildProtection(in ProtectionInput) (Bundle, error) {
 		Actions:     actions,
 		Includes:    includes,
 		SummaryKind: "Protection",
+		Late:        late,
 	}.withIdentity(in.Namespace, wafv1alpha1.ObjectName(in.Name)))
+}
+
+func ruleSetLines(in ProtectionInput) ([]string, error) {
+	var lines []string
+	for i := range in.RuleSetRules {
+		text, err := EmitRule(&in.RuleSetRules[i])
+		if err != nil {
+			return nil, err
+		}
+		lines = append(lines, text)
+	}
+	for i := range in.RuleSetActions {
+		// Unconditional ctl removals become compile-time directives. A phase-1
+		// SecAction placed after the CRS include would run too late to skip a
+		// phase-1 CRS rule such as 921230.
+		if directed := ctlDirectives(&in.RuleSetActions[i]); directed != nil {
+			lines = append(lines, directed...)
+			continue
+		}
+		text, err := EmitAction(&in.RuleSetActions[i])
+		if err != nil {
+			return nil, err
+		}
+		lines = append(lines, text)
+	}
+	for i := range in.RuleSetIncludes {
+		text, err := EmitInclude(&in.RuleSetIncludes[i].Include)
+		if err != nil {
+			return nil, err
+		}
+		lines = append(lines, text)
+	}
+	return lines, nil
+}
+
+// ctlDirectives returns compile-time exclusion lines when the SecAction is only
+// pass, nolog, and ctl:ruleRemove* actions. Conditional SecRules stay as rules.
+func ctlDirectives(action *seclangv1alpha1.SecAction) []string {
+	if action.Spec.Actions == nil || action.Spec.Actions.Disruptive == nil || action.Spec.Actions.Disruptive.Type != seclangv1alpha1.Pass {
+		return nil
+	}
+	var lines []string
+	for _, n := range action.Spec.Actions.NonDisruptive {
+		if n.Type == seclangv1alpha1.Nolog {
+			continue
+		}
+		if n.Type != seclangv1alpha1.Ctl {
+			return nil
+		}
+		line, ok := ctlDirective(n.Value)
+		if !ok {
+			return nil
+		}
+		lines = append(lines, line)
+	}
+	if len(lines) == 0 {
+		return nil
+	}
+	return lines
+}
+
+func ctlDirective(value string) (string, bool) {
+	prefix, rest, ok := strings.Cut(value, "=")
+	if !ok || rest == "" {
+		return "", false
+	}
+	switch prefix {
+	case "ruleRemoveById":
+		return "SecRuleRemoveById " + rest, true
+	case "ruleRemoveByTag":
+		return "SecRuleRemoveByTag " + rest, true
+	case "ruleRemoveTargetByTag":
+		tag, variable, ok := strings.Cut(rest, ";")
+		if !ok || tag == "" || variable == "" {
+			return "", false
+		}
+		return fmt.Sprintf("SecRuleUpdateTargetByTag %s \"!%s\"", tag, variable), true
+	case "ruleRemoveTargetById":
+		id, variable, ok := strings.Cut(rest, ";")
+		if !ok || id == "" || variable == "" {
+			return "", false
+		}
+		return fmt.Sprintf("SecRuleUpdateTargetById %s \"!%s\"", id, variable), true
+	default:
+		return "", false
+	}
 }
 
 func (in Input) withIdentity(namespace, name string) Input {

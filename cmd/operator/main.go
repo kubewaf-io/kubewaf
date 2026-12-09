@@ -117,7 +117,7 @@ func main() {
 	}
 	if err := (&v1alpha1.ProtectionReconciler{
 		Client: mgr.GetClient(), Scheme: mgr.GetScheme(), Registry: reg,
-		ProxyNamespace: proxyNamespace,
+		ProxyNamespace: proxyNamespace, WatchReferenceGrants: grants,
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Protection")
 		os.Exit(1)

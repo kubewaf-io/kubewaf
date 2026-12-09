@@ -211,12 +211,9 @@ func TestClusterRuleSetSemantics(t *testing.T) {
 		Spec:       seclangv1alpha1.RuleSetSpec{RuleRefs: []seclangv1alpha1.ObjectRef{refNamed(seclangv1alpha1.KindSecRule, "block-sqlmap", "security-team")}},
 	}
 	pol := policy("app", refNamed(seclangv1alpha1.KindClusterRuleSet, "leaves", ""))
-	_, err := New(testClient(t, rule, leaf)).Policy(context.Background(), pol)
-	if reason(err) != ReasonRefNotPermitted {
-		t.Fatal(err)
-	}
-	if containsAny(err.Error(), "not found", "exists") {
-		t.Fatal(err)
+	in, err := New(testClient(t, rule, leaf)).Policy(context.Background(), pol)
+	if err != nil || len(in.Rules) != 1 || in.Rules[0].Name != "block-sqlmap" {
+		t.Fatal(err, len(in.Rules))
 	}
 	bogus := leaf.DeepCopy()
 	bogus.Spec.RuleRefs[0].Namespace = ""

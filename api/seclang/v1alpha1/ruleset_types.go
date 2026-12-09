@@ -104,11 +104,10 @@ type RuleSetList struct {
 // ReferenceGrant: the target is not namespaced.
 //
 // A namespaced target (RuleSet, SecRule, SecAction, Include) must set namespace
-// and must not use a selector. ReferenceGrant.from.namespace is required and
-// identifies a namespaced referrer, so no grant can name a ClusterRuleSet
-// without inventing a source namespace. Those refs are refused before the
-// target is read. Share namespaced rules through a namespaced RuleSet and a
-// grant instead.
+// and must not use a selector. A ClusterRuleSet is written by a cluster admin,
+// and ReferenceGrant cannot name a cluster-scoped from, so those named refs are
+// read without a grant. Selectors stay forbidden. A namespaced RuleSet still
+// needs a ReferenceGrant for each cross-namespace hop.
 // +kubebuilder:object:root=true
 // +kubebuilder:resource:path=clusterrulesets,scope=Cluster,shortName=clrs,categories=waf;security
 // +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`

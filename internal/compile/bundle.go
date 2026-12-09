@@ -55,6 +55,10 @@ type Input struct {
 	Data     []DataInput
 	// SummaryKind is Protection or SecPolicy. Empty means SecPolicy.
 	SummaryKind string
+	// Late is SecLang inserted after the pseudo-header exclusion and before
+	// postDirectives. Protection ruleSetRefs land here so a preset can exclude
+	// a CRS target that the exclusion line has already narrowed.
+	Late []string
 }
 
 // Bundle is the provider-neutral result.
@@ -200,6 +204,12 @@ func Build(in Input) (Bundle, error) {
 	}
 	// After the CRS rules exist, and before the caller's own exclusions.
 	after = appendPseudoHeaderExclusion(after)
+	for _, line := range in.Late {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		after = append(after, line)
+	}
 	for _, line := range in.Policy.Spec.PostDirectives {
 		if strings.TrimSpace(line) == "" || strings.ContainsAny(line, "\n\r") {
 			return Bundle{}, fmt.Errorf("postDirectives entries must be single lines")

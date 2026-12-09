@@ -22,7 +22,13 @@ import (
 
 	seclangv1alpha1 "github.com/kubewaf-io/kubewaf/api/seclang/v1alpha1"
 	wafv1alpha1 "github.com/kubewaf-io/kubewaf/api/waf/v1alpha1"
+	"github.com/kubewaf-io/kubewaf/internal/resolve"
+	corev1 "k8s.io/api/core/v1"
+	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
 )
 
@@ -131,4 +137,88 @@ func TestProtectionPostDirectivesDoNotNeedCRS(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "follows SecRuleRemoveById") {
 		t.Fatalf("update after remove: %v", err)
 	}
+}
+
+func TestProtectionRuleSetRefs(t *testing.T) {
+	rule := readyWebhookRule("waf-security", "block-scanners", 910001)
+	set := &seclangv1alpha1.RuleSet{
+		ObjectMeta: metav1.ObjectMeta{Name: "baseline", Namespace: "waf-security"},
+		Spec: seclangv1alpha1.RuleSetSpec{RuleRefs: []seclangv1alpha1.ObjectRef{{
+			Group: seclangv1alpha1.GroupName, Kind: seclangv1alpha1.KindSecRule, Name: "block-scanners",
+		}}},
+	}
+	obj := &wafv1alpha1.Protection{
+		ObjectMeta: metav1.ObjectMeta{Name: "immich", Namespace: "buttah-cloud-prod"},
+		Spec: wafv1alpha1.ProtectionSpec{
+			TargetRefs: []gatewayv1.LocalPolicyTargetReference{{
+				Group: "gateway.networking.k8s.io", Kind: "HTTPRoute", Name: "immich",
+			}},
+			RuleSetRefs: []seclangv1alpha1.ObjectRef{{
+				Group: seclangv1alpha1.GroupName, Kind: seclangv1alpha1.KindRuleSet, Name: "baseline", Namespace: "waf-security",
+			}},
+		},
+	}
+	v := &ProtectionV1Alpha1{Client: webhookClient(t, rule, set)}
+	_, err := v.ValidateCreate(t.Context(), obj)
+	if err == nil || !strings.Contains(err.Error(), resolve.ReasonRefNotPermitted) {
+		t.Fatalf("missing grant: %v", err)
+	}
+	sameNS := obj.DeepCopy()
+	sameNS.Namespace = "waf-security"
+	sameNS.Spec.RuleSetRefs[0].Namespace = ""
+	sameNS.Spec.RuleSetRefs[0].Name = "absent"
+	_, err = v.ValidateCreate(t.Context(), sameNS)
+	if err == nil || !strings.Contains(err.Error(), resolve.ReasonNotFound) {
+		t.Fatalf("missing ref: %v", err)
+	}
+	name := gatewayv1.ObjectName("baseline")
+	grant := &gatewayv1.ReferenceGrant{
+		ObjectMeta: metav1.ObjectMeta{Name: "allow", Namespace: "waf-security"},
+		Spec: gatewayv1.ReferenceGrantSpec{
+			From: []gatewayv1.ReferenceGrantFrom{{
+				Group: "waf.kubewaf.io", Kind: "Protection", Namespace: "buttah-cloud-prod",
+			}},
+			To: []gatewayv1.ReferenceGrantTo{{
+				Group: seclangv1alpha1.GroupName, Kind: seclangv1alpha1.KindRuleSet, Name: &name,
+			}},
+		},
+	}
+	v.Client = webhookClient(t, rule, set, grant)
+	if _, err := v.ValidateCreate(t.Context(), obj); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func readyWebhookRule(namespace, name string, id int) *seclangv1alpha1.SecRule {
+	rule := &seclangv1alpha1.SecRule{
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace},
+		Spec: seclangv1alpha1.SecRuleSpec{
+			Metadata: seclangv1alpha1.Metadata{ID: id, Phase: 1},
+			Chain: []seclangv1alpha1.ChainLink{{
+				Targets:  []seclangv1alpha1.Target{{Name: seclangv1alpha1.REQUEST_URI}},
+				Operator: seclangv1alpha1.Operator{Name: seclangv1alpha1.Rx, Value: "x"},
+				Actions:  &seclangv1alpha1.Actions{Disruptive: &seclangv1alpha1.DisruptiveAction{Type: seclangv1alpha1.Deny}},
+			}},
+		},
+	}
+	apimeta.SetStatusCondition(&rule.Status.Conditions, metav1.Condition{Type: "Ready", Status: metav1.ConditionTrue, Reason: "Compiled"})
+	return rule
+}
+
+func webhookClient(t *testing.T, objs ...client.Object) client.Client {
+	t.Helper()
+	s := runtime.NewScheme()
+	if err := corev1.AddToScheme(s); err != nil {
+		t.Fatal(err)
+	}
+	if err := seclangv1alpha1.AddToScheme(s); err != nil {
+		t.Fatal(err)
+	}
+	if err := wafv1alpha1.AddToScheme(s); err != nil {
+		t.Fatal(err)
+	}
+	if err := gatewayv1.Install(s); err != nil {
+		t.Fatal(err)
+	}
+	return fake.NewClientBuilder().WithScheme(s).WithObjects(objs...).Build()
 }

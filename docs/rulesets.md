@@ -31,9 +31,9 @@ Label selectors are not a substitute for a missing grant.
 
 ## ClusterRuleSet
 
-`ReferenceGrant.from.namespace` is required and names a namespace. A cluster-scoped referrer has none, and this API does not invent one. `ClusterRuleSet` may name other `ClusterRuleSet` objects with no namespace and no grant. A namespaced leaf or `RuleSet` ref must set `namespace`, and it is refused with `RefNotPermitted` before the object is read, even if some grant's `from.kind` is `ClusterRuleSet`.
+`ReferenceGrant.from.namespace` is required and names a namespace. A cluster-scoped referrer has none, so no grant can authorize a `ClusterRuleSet`. A `ClusterRuleSet` may name another `ClusterRuleSet` with no namespace. A namespaced leaf (`SecRule`, `SecAction`, `Include`, or `RuleSet`) must set `namespace` and must not use a selector. The operator reads that named object without a grant: only a cluster admin can write the `ClusterRuleSet`, and the namespace in the ref is the admin's choice.
 
-Share namespaced rules by putting them in a namespaced `RuleSet` and granting the real referrer. A namespaced `RuleSet` or `SecPolicy` may name a `ClusterRuleSet` with no grant, because that target is not in a namespace. That set still cannot pull namespaced objects back out.
+A namespaced `RuleSet`, `SecPolicy`, or `Protection` may name a `ClusterRuleSet` with no grant, because that target is not in a namespace. A cross-namespace hop from a namespaced object still needs a `ReferenceGrant`.
 
 ## Failures
 
