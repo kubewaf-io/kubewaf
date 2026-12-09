@@ -140,10 +140,10 @@ jobs:
           sudo mv ./kind /usr/local/bin/kind
       - uses: azure/setup-helm@v4
         with:
-          version: v3.15.3
+          version: v3.22.2
       - uses: azure/setup-kubectl@v4
         with:
-          version: v1.32.0
+          version: v1.37.4
       - name: Run EG provider e2e (path-b wasm, no Path A FTW)
         env:
           E2E_PROVIDER: envoy-gateway
@@ -181,10 +181,10 @@ jobs:
           sudo mv ./kind /usr/local/bin/kind
       - uses: azure/setup-helm@v4
         with:
-          version: v3.15.3
+          version: v3.22.2
       - uses: azure/setup-kubectl@v4
         with:
-          version: v1.32.0
+          version: v1.37.4
       - name: Run EG Path B FTW
         env:
           E2E_PROVIDER: envoy-gateway
@@ -228,10 +228,10 @@ jobs:
           sudo mv ./kind /usr/local/bin/kind
       - uses: azure/setup-helm@v4
         with:
-          version: v3.15.3
+          version: v3.22.2
       - uses: azure/setup-kubectl@v4
         with:
-          version: v1.32.0
+          version: v1.37.4
       - name: Run Istio e2e
         env:
           E2E_PROVIDER: istio
@@ -268,10 +268,10 @@ jobs:
           sudo mv ./kind /usr/local/bin/kind
       - uses: azure/setup-helm@v4
         with:
-          version: v3.15.3
+          version: v3.22.2
       - uses: azure/setup-kubectl@v4
         with:
-          version: v1.32.0
+          version: v1.37.4
       - name: Run Cilium e2e
         env:
           E2E_PROVIDER: cilium

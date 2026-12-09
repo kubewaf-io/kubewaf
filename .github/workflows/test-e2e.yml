@@ -40,12 +40,12 @@ jobs:
       - name: Install Helm
         uses: azure/setup-helm@v4
         with:
-          version: v3.15.3
+          version: v3.22.2
 
       - name: Install kubectl
         uses: azure/setup-kubectl@v4
         with:
-          version: v1.32.0
+          version: v1.37.4
 
       - name: Unit tests (quick sanity before e2e)
         run: |
