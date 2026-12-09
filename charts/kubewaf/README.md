@@ -1,216 +1,80 @@
-# kubeWAF Helm Chart
+# kubewaf
 
-**Kubernetes-native Web Application Firewall Operator**
+This chart installs the `seclang.kubewaf.io/v1alpha1` operator (`cmd/operator`). It is a clean replacement for the 0.1.x chart, not an upgrade of it.
 
-This chart deploys the kubeWAF operator, which enables you to manage ModSecurity-compatible WAF rules using native Kubernetes Custom Resources (`SecRule`, `RuleSet`, `WAF`, etc.).
+`secrules.seclang.kubewaf.io` and `secactions.seclang.kubewaf.io` cannot serve v1beta1 and v1alpha1 without a conversion webhook. This release does not ship one. The 0.1.x chart and this chart must not be installed together.
 
-## Quick Install
+## Hard upgrade
+
+1. Uninstall the 0.1.x release: `helm uninstall kubewaf -n kubewaf-system`.
+2. Delete the v1beta1 CRDs: `secrules`, `secactions`, `secruleidpools`, `phraselists`, `iplists` in `seclang.kubewaf.io`, and `wafs`, `rulesets` in `waf.kubewaf.io`.
+3. Delete any objects of those kinds. They are not converted.
+4. Install this chart. The platform team applies `config/samples/envoygateway/platform-envoyproxy.yaml` and points the Gateway `spec.infrastructure.parametersRef` at that `EnvoyProxy` before this chart is expected to program filters.
+
+Upgrading an install of this chart does not update CRDs. Apply them before the new operator starts:
 
 ```bash
-helm repo add kubewaf https://kubewaf-io.github.io/charts
-helm repo update
-
-helm install kubewaf kubewaf/kubewaf \
-  --namespace kubewaf-system \
-  --create-namespace
+helm show crds oci://ghcr.io/kubewaf-io/charts/kubewaf --version 0.2.0-beta.1 \
+  | kubectl apply --server-side --force-conflicts -f -
 ```
 
-## Full Documentation
+The image repository is `ghcr.io/kubewaf-io/kubewaf`. An empty `image.tag` uses `Chart.appVersion` (`0.2.0-beta.1`). Preview builds use chart `0.0.0-<12-char sha>` and image tag `sha-<12-char sha>`.
 
-Please see the official documentation site:
+This chart does not set a Composer image, an init-container command, or a module delivery method. Those belong to the platform `EnvoyProxy`. The image must be built with the Coraza tag `coraza.disabled_operators.inspectFile`. Coraza v3.8.1 honors that tag on `inspectFile` and has no build tag for `setenv`, so the kubeWAF API reject is the control for `setenv`. The Tetrate `built-on-envoy` composer image does not document the tag. Ask Tetrate to add it, or publish a composer image under `ghcr.io/kubewaf-io` and pin it on the platform `EnvoyProxy`. CI checks the tag with `go test -tags coraza.disabled_operators.inspectFile`. That test does not load the image Envoy runs.
 
-- [Installation Guide](https://kubewaf.io/getting-started/installation/)
-- [Quick Start](https://kubewaf.io/getting-started/quickstart/)
-- [Observability & Metrics](https://kubewaf.io/guides/observability/) — Managed path is Envoy OTLP (`kubewaf_otel`) into VictoriaMetrics. DIY scrape of Envoy `/stats` is not the product API. `profile=full` converts access-log records to `waf.eval` traces in VictoriaTraces.
-- [Helm Values Reference](https://kubewaf.io/) (values are documented via Artifact Hub schema)
+Values that exist: `image`, `replicaCount`, `proxyNamespace` (default `envoy-gateway-system`), `proxyRBAC.enabled` (default `false`), `podSecurityContext`, `securityContext`, `webhooks.enabled`, `leaderElection.enabled`, `metrics.enabled`, `metrics.clientNamespace`, `exclusion.protectedRules`, `score.enabled`.
+
+The Deployment runs `/operator` from `cmd/operator`. It does not listen on 18001, 18002, or 5005.
+
+Rules are inline in the EnvoyExtensionPolicy `directives` list, so a rule edit is an xDS update and does not need a ConfigMap mount. `@pmFromFile` and `@ipMatchFromFile` bodies are still written to ConfigMap `kubewaf-seclang` in `proxyNamespace`, and that is the only reason to mount it. `Programmed` follows the EnvoyExtensionPolicy status. The chart does not grant `pods/log` and does not run a projection agent.
+
+The operator Deployment meets the restricted Pod Security profile by default (`runAsNonRoot`, `seccompProfile: RuntimeDefault`, `allowPrivilegeEscalation: false`, `capabilities.drop: [ALL]`, `readOnlyRootFilesystem: true`). `/tmp` is an emptyDir so the process can write temporary files. Override `podSecurityContext` and `securityContext` to change that.
+
+`spec.logging.level` is `Normal` or `Debug`. `Normal` emits `SecDebugLogLevel 0`, which hides CRS collection-miss warnings. A phase-5 rule, id 980100, logs one JSON block summary (`schema` `v2`, including per-paranoia scores and matched rule ids). `spec.logging.matchedValues` is off by default; set it to also log matched bytes. See `docs/troubleshooting-blocks.md`.
+
+`proxyRBAC.enabled` is false. The chart then installs into any namespace, including one on a cluster that has no `envoy-gateway-system`. The Role it would create grants `configmaps` get, list, watch, create, update, patch, and delete in `proxyNamespace` only. `internal/provider/envoygateway/provider.go` `writeConfigMap` uses those verbs when a bundle has data files; a bundle with no files does not create the ConfigMap. Cluster-wide configmap access stays get, list, and watch. Turn `proxyRBAC.enabled` on after Envoy Gateway has created `proxyNamespace` and a policy uses `@pmFromFile` or `@ipMatchFromFile`.
+
+The CRDs are `SecRule` and `SecAction` (`seclang.kubewaf.io/v1alpha1`) and `Include` (short name `inc`), `RuleSet` (`rs`), `CRS` (`crsc`), `Exclusion` (`excl`), and `WAFPolicy` (`wafp`) in `waf.kubewaf.io/v1alpha1`. There is no `SecLangPolicy`, `ClusterRuleSet`, or `ClusterWAFPolicy`. There is no conversion webhook. Delete objects that used the previous apiVersions and apply them again. `SecRule` and `SecAction` keep `seclang.kubewaf.io/v1alpha1`.
+
+`WAFPolicy` is the only attachment and always includes the embedded CRS. Paranoia and the other CRS 4.25 setup fields are a `CRS` object reached through `ruleSetRefs`. Precedence is a `CRS` named by a RuleSet in the WAFPolicy namespace, then a `CRS` named by a RuleSet in another namespace. Two objects at the winning level are `CRSConflict`. A replaced object is a `CRSOverridden` finding. With no `CRS` object, paranoia is 1 and the other setup fields stay at the CRS defaults. Removals are `Exclusion` objects. `exclusion.protectedRules` lists rule ids or ranges an Exclusion cannot remove. A sample is `config/samples/waf/wafpolicy-edge.yaml`. The extension policy name is `kubewaf-p-<name>`. A `rateLimit` entry creates a local Envoy Gateway `BackendTrafficPolicy` named `kubewaf-ratelimit-<wafpolicy>-<name>`. Two WAFPolicies cannot target the same Gateway or HTTPRoute.
+
+A spec change is compiled and written into that policy's inline `directives`. Envoy Gateway pushes the policy over xDS. The operator does not speak xDS.
+
+`score.enabled` (default false) serves `POST /v1/score` on `score.port` (8090) when set. The Service name is `<fullname>-score`. The body is a WAFPolicy, `{"object": ...}`, `{"request.object": ...}`, or an AdmissionReview. The response is `{value, grade, findings}`. An unresolvable ref is HTTP 200 with an `error` field. Callers send a bearer token for a subject that can get WAFPolicies in the object namespace. The chart serves the port with TLS when the listener is on. The NetworkPolicy is always rendered. Health probes come from the release namespace, the webhook from `webhooks.clientNamespace`, metrics only from `metrics.clientNamespace` when that is set, and the score port from `score.clientNamespace` (default `kyverno`) when the listener is on. See `docs/score.md`.
 
 ## Values
 
-The table below is generated from `values.schema.json`. The most important ones are shown here for convenience.
-
-The following Values are available for this chart.
-
-### Global Values
-
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
-| global.jobs.kubectl.affinity | object | `{}` | Set affinity rules |
-| global.jobs.kubectl.annotations | object | `{}` | Annotations to add to the job. |
-| global.jobs.kubectl.image.pullPolicy | string | `"IfNotPresent"` | Set the image pull policy of the helm chart job |
-| global.jobs.kubectl.image.registry | string | `"docker.io"` | Set the image repository of the helm chart job |
-| global.jobs.kubectl.image.repository | string | `"clastix/kubectl"` | Set the image repository of the helm chart job |
-| global.jobs.kubectl.image.tag | string | `""` | Set the image tag of the helm chart job |
-| global.jobs.kubectl.labels | object | `{}` | Labels to add to the job. |
-| global.jobs.kubectl.nodeSelector | object | `{}` | Set the node selector |
-| global.jobs.kubectl.podAnnotations | object | `{}` | Annotations to add to the job pod |
-| global.jobs.kubectl.podLabels | object | `{}` | Labels to add to the job pod |
-| global.jobs.kubectl.podSecurityContext | object | `{"enabled":true,"seccompProfile":{"type":"RuntimeDefault"}}` | Security context for the job pods. |
-| global.jobs.kubectl.priorityClassName | string | `""` | Set a pod priorityClassName |
-| global.jobs.kubectl.resources | object | `{}` | Job resources |
-| global.jobs.kubectl.restartPolicy | string | `"Never"` | Set the restartPolicy |
-| global.jobs.kubectl.securityContext | object | `{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"enabled":true,"readOnlyRootFilesystem":true,"runAsGroup":1002,"runAsNonRoot":true,"runAsUser":1002}` | Security context for the job containers. |
-| global.jobs.kubectl.tolerations | list | `[]` | Set list of tolerations |
-| global.jobs.kubectl.topologySpreadConstraints | list | `[]` | Set Topology Spread Constraints |
-| global.jobs.kubectl.ttlSecondsAfterFinished | int | `60` | Sets the ttl in seconds after a finished certgen job is deleted. Set to -1 to never delete. |
-
-### CustomResourceDefinition Lifecycle
-
-| Key | Type | Default | Description |
-|-----|------|---------|-------------|
-| crds.annnotations | object | `{}` | Extra Annotations for CRDs |
-| crds.inline | bool | `false` |  |
-| crds.install | bool | `true` | Install the CustomResourceDefinitions (This also manages the lifecycle of the CRDs for update operations) |
-| crds.keep | bool | `false` | Keep the annotations if deleted |
-| crds.labels | object | `{}` | Extra Labels for CRDs |
-
-### General Parameters
-
-| Key | Type | Default | Description |
-|-----|------|---------|-------------|
-| affinity | object | `{}` | Set affinity rules |
-| args.extraArgs | list | `[]` | A list of extra arguments to add |
-| args.logLevel | int | `4` | Log Level |
-| args.pprof | bool | `false` | Enable Profiling |
-| dataplane.ecds.port | int | `18001` | Container / Service port for the ECDS gRPC server |
-| dataplane.ecds.serviceHost | string | `""` | DNS name Envoy uses for the ECDS cluster (defaults to release service FQDN) |
-| dataplane.extensionServer.port | int | `5005` | Container / Service port for the Envoy Gateway Extension Server |
-| dataplane.wasmMountPath | string | `"/wasm"` | Mount path for shared wasm volume |
-| dataplane.wasmServe.port | int | `18002` | Container / Service port for multi-module wasm HTTP |
-| dataplane.wasmVolume | string | `nil` | Optional volume mounting wasm binaries under wasmMountPath |
-| env | list | `[{"name":"KUBE_FEATURE_WatchListClient","value":"false"}]` | Environment variables |
+| affinity | object | `{}` |  |
+| exclusion.protectedRules | list | `["949110","959100","980000-980999","901000-901999"]` | Rule ids or ranges an Exclusion cannot remove. Entries are N or N-M. |
 | fullnameOverride | string | `""` |  |
-| image.pullPolicy | string | `"IfNotPresent"` | Set the image pull policy. |
-| image.registry | string | `"ghcr.io"` | Set the image registry |
-| image.repository | string | `"kubewaf-io/kubewaf"` | Set the image repository |
-| image.tag | string | `""` | Overrides the image tag whose default is the chart appVersion. |
-| imagePullSecrets | list | `[]` | Configuration for `imagePullSecrets` so that you can use a private images registry. |
-| leaderElection.enabled | bool | `true` | Enable leader election (required when replicaCount > 1) |
-| livenessProbe | object | `{"httpGet":{"path":"/healthz","port":10080}}` | Configure the liveness probe using Deployment probe spec |
+| image.pullPolicy | string | `"IfNotPresent"` |  |
+| image.repository | string | `"ghcr.io/kubewaf-io/kubewaf"` |  |
+| image.tag | string | `""` |  |
+| imagePullSecrets | list | `[]` |  |
+| leaderElection.enabled | bool | `true` |  |
+| metrics.clientNamespace | string | `""` | Namespace allowed to scrape :8080. Empty leaves the port closed. |
+| metrics.enabled | bool | `true` |  |
 | nameOverride | string | `""` |  |
-| nodeSelector | object | `{}` | Set the node selector |
-| observability.managed.alerts.enabled | bool | `true` |  |
-| observability.managed.ciliumNetworkPolicy.enabled | bool | `false` |  |
-| observability.managed.ciliumNetworkPolicy.nodeCIDRs | list | `[]` |  |
-| observability.managed.collector.enabled | bool | `true` |  |
-| observability.managed.collector.image.pullPolicy | string | `"IfNotPresent"` |  |
-| observability.managed.collector.image.registry | string | `"docker.io"` |  |
-| observability.managed.collector.image.repository | string | `"otel/opentelemetry-collector-contrib"` |  |
-| observability.managed.collector.image.tag | string | `"0.128.0"` |  |
-| observability.managed.collector.resources.limits.cpu | string | `"500m"` |  |
-| observability.managed.collector.resources.limits.memory | string | `"512Mi"` |  |
-| observability.managed.collector.resources.requests.cpu | string | `"50m"` |  |
-| observability.managed.collector.resources.requests.memory | string | `"128Mi"` |  |
-| observability.managed.enabled | bool | `false` | Enable the managed OTLP plane (Collector + metrics backend) |
-| observability.managed.grafana.enabled | bool | `false` |  |
-| observability.managed.injectConfigured | bool | `false` | Set true after applying the Envoy/Istio bootstrap fragment (cluster + sink + tags). |
-| observability.managed.networkPolicy.enabled | bool | `true` |  |
-| observability.managed.otlp.endpoint | string | `""` | Empty = in-cluster {{ fullname }}-otel-collector:4317 |
-| observability.managed.otlp.protocol | string | `"grpc"` | Envoy sink / access logger protocol |
-| observability.managed.profile | string | `"lite"` | lite = metrics only; full = metrics + security traces |
-| observability.managed.prometheusRemoteWrite.enabled | bool | `false` | Prometheus remote_write (not OTLP). Use victoriaMetrics.endpoint for OTLP ingest. |
-| observability.managed.prometheusRemoteWrite.endpoint | string | `""` |  |
-| observability.managed.traces.includeMatchDataDefault | bool | `false` |  |
-| observability.managed.traces.redact | bool | `true` |  |
-| observability.managed.traces.sampleDisruptive | string | `"1.0"` |  |
-| observability.managed.traces.sampleNonDisruptive | string | `"0.25"` |  |
-| observability.managed.victoriaMetrics.enabled | bool | `true` | In-cluster single-node VM (required for lite/full unless endpoint or remote_write is set) |
-| observability.managed.victoriaMetrics.endpoint | string | `""` | External VM / vmagent OTLP metrics ingest. Empty uses in-cluster VM when enabled. |
-| observability.managed.victoriaMetrics.image.pullPolicy | string | `"IfNotPresent"` |  |
-| observability.managed.victoriaMetrics.image.registry | string | `"docker.io"` |  |
-| observability.managed.victoriaMetrics.image.repository | string | `"victoriametrics/victoria-metrics"` |  |
-| observability.managed.victoriaMetrics.image.tag | string | `"v1.117.1"` |  |
-| observability.managed.victoriaMetrics.resources.limits.cpu | string | `"1"` |  |
-| observability.managed.victoriaMetrics.resources.limits.memory | string | `"1Gi"` |  |
-| observability.managed.victoriaMetrics.resources.requests.cpu | string | `"50m"` |  |
-| observability.managed.victoriaMetrics.resources.requests.memory | string | `"128Mi"` |  |
-| observability.managed.victoriaMetrics.retentionPeriod | string | `"14d"` |  |
-| observability.managed.victoriaTraces.enabled | bool | `false` |  |
-| observability.managed.victoriaTraces.endpoint | string | `""` |  |
-| observability.managed.victoriaTraces.image.pullPolicy | string | `"IfNotPresent"` |  |
-| observability.managed.victoriaTraces.image.registry | string | `"docker.io"` |  |
-| observability.managed.victoriaTraces.image.repository | string | `"victoriametrics/victoria-traces"` |  |
-| observability.managed.victoriaTraces.image.tag | string | `"v0.4.0"` |  |
-| observability.managed.victoriaTraces.resources.limits.cpu | string | `"1"` |  |
-| observability.managed.victoriaTraces.resources.limits.memory | string | `"1Gi"` |  |
-| observability.managed.victoriaTraces.resources.requests.cpu | string | `"50m"` |  |
-| observability.managed.victoriaTraces.resources.requests.memory | string | `"128Mi"` |  |
-| podAnnotations | object | `{}` | Annotations to add to pod |
-| podDisruptionBudget.enabled | bool | `true` | Create a PDB |
-| podDisruptionBudget.minAvailable | int | `1` | Minimum available pods during voluntary disruptions |
-| podLabels | object | `{}` | Annotations to add to pod |
-| podSecurityContext | object | `{"enabled":true,"seccompProfile":{"type":"RuntimeDefault"}}` | Set the securityContext |
-| priorityClassName | string | `""` | Set the priority class name |
-| probeTestServer.auth.tokenSecretName | string | `""` | Shared bearer Secret name (empty = {{ fullname }}-probe-eval-token) |
-| probeTestServer.concurrency.globalMaxInFlight | int | `16` |  |
-| probeTestServer.concurrency.maxConcurrentCompiles | int | `4` |  |
-| probeTestServer.enabled | bool | `false` | Deploy go-coraza Test HTTP Server (required only when subresourceApi.probes.enabled) |
-| probeTestServer.image.pullPolicy | string | `"IfNotPresent"` |  |
-| probeTestServer.image.registry | string | `""` |  |
-| probeTestServer.image.repository | string | `"kubewaf-io/kubewaf-probe-test-server"` |  |
-| probeTestServer.image.tag | string | `""` |  |
-| probeTestServer.networkPolicy | object | `{"enabled":true}` | Create NetworkPolicy allowing only Subresource API pods |
-| probeTestServer.podAnnotations | object | `{}` |  |
-| probeTestServer.podLabels | object | `{}` |  |
-| probeTestServer.replicaCount | int | `1` | Replica count (compile cache is per-pod if enabled later) |
-| probeTestServer.resources.limits.cpu | string | `"2"` |  |
-| probeTestServer.resources.limits.memory | string | `"1Gi"` |  |
-| probeTestServer.resources.requests.cpu | string | `"100m"` |  |
-| probeTestServer.resources.requests.memory | string | `"256Mi"` |  |
-| probeTestServer.service.port | int | `8080` |  |
-| readinessProbe | object | `{"httpGet":{"path":"/readyz","port":10080}}` | Configure the readiness probe using Deployment probe spec |
-| replicaCount | int | `2` | Amount of replicas (use >=2 with leader election for HA) |
-| resources | object | `{}` | Set the resource requests/limits |
-| securityContext | object | `{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"enabled":true,"readOnlyRootFilesystem":true,"runAsNonRoot":true,"runAsUser":1000}` | Set the securityContext for the container |
-| serviceAccount.annotations | object | `{}` | Annotations to add to the service account. |
-| serviceAccount.create | bool | `true` | Specifies whether a service account should be created. |
-| serviceAccount.name | string | `""` | The name of the service account to use. |
-| subresourceApi | object | `{"concurrency":{"globalMaxInFlight":32,"perNamespace":4},"directives":{"enabled":false},"enabled":false,"image":{"pullPolicy":"IfNotPresent","registry":"","repository":"kubewaf-io/kubewaf-subresource-api","tag":""},"networkPolicy":{"enabled":true},"podAnnotations":{},"podLabels":{},"probes":{"enabled":true},"query":{"enabled":true},"replicaCount":1,"resources":{"limits":{"cpu":"1","memory":"512Mi"},"requests":{"cpu":"50m","memory":"128Mi"}},"service":{"port":443},"testServer":{"connectTimeoutSeconds":2,"tokenSecretName":"","url":""}}` | ------------------------------------------------------------------------- |
-| subresourceApi.concurrency.globalMaxInFlight | int | `32` | Process-wide max concurrent probes |
-| subresourceApi.concurrency.perNamespace | int | `4` | Max in-flight probes per namespace |
-| subresourceApi.directives.enabled | bool | `false` | Register GET …/wafs/{name}/directives (no Test Server) |
-| subresourceApi.enabled | bool | `false` | Deploy the Subresource API Server + APIService |
-| subresourceApi.image.pullPolicy | string | `"IfNotPresent"` | Image pull policy |
-| subresourceApi.image.registry | string | `""` | Image registry (empty inherits image.registry) |
-| subresourceApi.image.repository | string | `"kubewaf-io/kubewaf-subresource-api"` | Image repository for cmd/subresource-api |
-| subresourceApi.image.tag | string | `""` | Image tag (empty inherits image.tag / Chart.AppVersion) |
-| subresourceApi.networkPolicy | object | `{"enabled":true}` | Create NetworkPolicy (defense-in-depth; kind often permissive) |
-| subresourceApi.podAnnotations | object | `{}` | Optional pod annotations |
-| subresourceApi.podLabels | object | `{}` | Optional pod labels |
-| subresourceApi.probes.enabled | bool | `true` | Register /probes (requires probeTestServer.enabled) |
-| subresourceApi.query.enabled | bool | `true` | Register GET …/metrics, /traces, /clustermetrics (operator-side VM/VT proxy) |
-| subresourceApi.replicaCount | int | `1` | Replica count |
-| subresourceApi.resources | object | `{"limits":{"cpu":"1","memory":"512Mi"},"requests":{"cpu":"50m","memory":"128Mi"}}` | Resources for Subresource API pods |
-| subresourceApi.service.port | int | `443` | Service port exposed to apiserver (APIService) |
-| subresourceApi.testServer.tokenSecretName | string | `""` | Shared bearer Secret name (empty = {{ fullname }}-probe-eval-token) |
-| subresourceApi.testServer.url | string | `""` | URL of Test HTTP Server (cluster DNS) leave empty to use http://{{ fullname }}-probe-test-server:port |
-| tolerations | list | `[]` | Set list of tolerations |
-| topologySpreadConstraints | list | `[]` | Set topology spread constraints |
-| volumeMounts | list | `[{"mountPath":"/tmp","name":"tmpfs-vol"}]` | VolumeMounts |
-| volumes | list | `[{"emptyDir":{"medium":"Memory","sizeLimit":"50Mi"},"name":"tmpfs-vol"}]` | Volumes |
+| nodeSelector | object | `{}` |  |
+| podAnnotations | object | `{}` |  |
+| podLabels | object | `{}` |  |
+| podSecurityContext | object | `{"fsGroup":65532,"runAsGroup":65532,"runAsNonRoot":true,"runAsUser":65532,"seccompProfile":{"type":"RuntimeDefault"}}` | Pod securityContext. Defaults meet Pod Security restricted. |
+| proxyNamespace | string | `"envoy-gateway-system"` | Namespace where the platform runs Envoy. Data-file bodies, when a policy uses them, are written to ConfigMap kubewaf-seclang here. This chart does not create the namespace and does not choose a Composer image. That image must be built with coraza.disabled_operators.inspectFile. Coraza v3.8.1 has no build tag for setenv; the API reject is the control for it. |
+| proxyRBAC.enabled | bool | `false` | Create the proxy-namespace Role and RoleBinding. Enable only after proxyNamespace exists and a policy uses @pmFromFile or @ipMatchFromFile. |
+| replicaCount | int | `1` |  |
+| resources.limits.cpu | string | `"1"` |  |
+| resources.limits.memory | string | `"512Mi"` |  |
+| resources.requests.cpu | string | `"100m"` |  |
+| resources.requests.memory | string | `"128Mi"` |  |
+| score | object | `{"clientNamespace":"kyverno","enabled":false,"port":8090}` | POST /v1/score for a Kyverno apiCall. Off unless enabled. The Service is <fullname>-score. |
+| score.clientNamespace | string | `"kyverno"` | Namespace allowed to call the score port. Kubernetes labels this automatically. |
+| score.port | int | `8090` | Container and Service port. |
+| securityContext | object | `{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"readOnlyRootFilesystem":true}` | Container securityContext. Defaults meet Pod Security restricted. |
+| serviceAccount.create | bool | `true` |  |
+| serviceAccount.name | string | `""` |  |
+| tolerations | list | `[]` |  |
+| webhooks.clientNamespace | string | `"kube-system"` | Namespace allowed to call the webhook port. Empty leaves it closed. |
 | webhooks.enabled | bool | `true` |  |
-| webhooks.failurePolicy | string | `"Fail"` | Fail or Ignore when the webhook is unreachable |
-
-### Monitoring Parameters
-
-| Key | Type | Default | Description |
-|-----|------|---------|-------------|
-| monitoring.enabled | bool | `false` | Enable Monitoring of the Operator |
-| monitoring.rules.annotations | object | `{}` | Assign additional Annotations |
-| monitoring.rules.enabled | bool | `false` | Enable deployment of PrometheusRules |
-| monitoring.rules.groups | list | `[]` | Prometheus Groups for the rule.   You can also enable the built-in WAF alerts below. |
-| monitoring.rules.labels | object | `{}` | Assign additional labels |
-| monitoring.rules.namespace | string | `""` | Install the rules into a different Namespace, as the monitoring stack one (default: the release one) |
-| monitoring.rules.wafAlerts | object | `{"enabled":false}` | Enable the recommended WAF data-plane + operator alerts and recording rules.   When true, a solid set of alerts for modsecurity_proxy_wasm_* and kubewaf_* metrics is included. |
-| monitoring.serviceMonitor.annotations | object | `{}` | Assign additional Annotations |
-| monitoring.serviceMonitor.enabled | bool | `true` | Enable ServiceMonitor |
-| monitoring.serviceMonitor.endpoint.interval | string | `"15s"` | Set the scrape interval for the endpoint of the serviceMonitor |
-| monitoring.serviceMonitor.endpoint.metricRelabelings | list | `[]` | Set metricRelabelings for the endpoint of the serviceMonitor |
-| monitoring.serviceMonitor.endpoint.relabelings | list | `[]` | Set relabelings for the endpoint of the serviceMonitor |
-| monitoring.serviceMonitor.endpoint.scrapeTimeout | string | `""` | Set the scrape timeout for the endpoint of the serviceMonitor |
-| monitoring.serviceMonitor.jobLabel | string | `"app.kubernetes.io/name"` | Prometheus Joblabel |
-| monitoring.serviceMonitor.labels | object | `{}` | Assign additional labels according to Prometheus' serviceMonitorSelector matching labels |
-| monitoring.serviceMonitor.matchLabels | object | `{}` | Change matching labels |
-| monitoring.serviceMonitor.namespace | string | `""` | Install the ServiceMonitor into a different Namespace, as the monitoring stack one (default: the release one) |
-| monitoring.serviceMonitor.serviceAccount.name | string | `""` |  |
-| monitoring.serviceMonitor.serviceAccount.namespace | string | `""` |  |
-| monitoring.serviceMonitor.targetLabels | list | `[]` | Set targetLabels for the serviceMonitor |
+| webhooks.failurePolicy | string | `"Fail"` |  |

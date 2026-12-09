@@ -1,0 +1,216 @@
+/*
+Copyright 2025 Buzz-IT GmbH.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package webhook
+
+import (
+	"strings"
+	"testing"
+
+	seclangv1alpha1 "github.com/kubewaf-io/kubewaf/api/seclang/v1alpha1"
+	wafv1alpha1 "github.com/kubewaf-io/kubewaf/api/waf/v1alpha1"
+	"github.com/kubewaf-io/kubewaf/internal/resolve"
+	corev1 "k8s.io/api/core/v1"
+	apimeta "k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
+)
+
+func TestV1Alpha1SecRuleParse(t *testing.T) {
+	v := &SecRuleV1Alpha1{}
+	ok := &seclangv1alpha1.SecRule{
+		ObjectMeta: metav1.ObjectMeta{Name: "block-sqlmap"},
+		Spec: seclangv1alpha1.SecRuleSpec{
+			Metadata: seclangv1alpha1.Metadata{ID: 100001, Phase: 1, Message: "scanner"},
+			Chain: []seclangv1alpha1.ChainLink{{
+				Targets:  []seclangv1alpha1.Target{{Name: seclangv1alpha1.REQUEST_HEADERS, Selector: "User-Agent"}},
+				Operator: seclangv1alpha1.Operator{Name: seclangv1alpha1.Rx, Value: "(?i)sqlmap"},
+				Actions: &seclangv1alpha1.Actions{
+					Disruptive: &seclangv1alpha1.DisruptiveAction{Type: seclangv1alpha1.Deny},
+					Data:       []seclangv1alpha1.DataAction{{Type: seclangv1alpha1.Status, Value: "403"}},
+				},
+			}},
+		},
+	}
+	if _, err := v.ValidateCreate(t.Context(), ok); err != nil {
+		t.Fatal(err)
+	}
+	bad := ok.DeepCopy()
+	bad.Spec.Chain[0].Operator.Value = "("
+	if _, err := v.ValidateCreate(t.Context(), bad); err == nil {
+		t.Fatal("broken regex should fail Coraza parse")
+	}
+}
+
+func TestV1Alpha1IncludeAndPolicy(t *testing.T) {
+	inc := &wafv1alpha1.Include{
+		ObjectMeta: metav1.ObjectMeta{Name: "crs-setup"},
+		Spec:       wafv1alpha1.IncludeSpec{VirtualPath: "@crs-setup.conf"},
+	}
+	if _, err := (&IncludeV1Alpha1{}).ValidateCreate(t.Context(), inc); err != nil {
+		t.Fatal(err)
+	}
+	glob := inc.DeepCopy()
+	glob.Spec.VirtualPath = "@owasp_crs/*.conf"
+	if _, err := (&IncludeV1Alpha1{}).ValidateCreate(t.Context(), glob); err != nil {
+		t.Fatal(err)
+	}
+	both := inc.DeepCopy()
+	both.Spec.ConfigMapRef = &wafv1alpha1.ConfigMapKeyRef{Name: "c", Key: "a.conf"}
+	if _, err := (&IncludeV1Alpha1{}).ValidateCreate(t.Context(), both); err == nil {
+		t.Fatal("two sources")
+	}
+}
+
+func TestIncludeWebhookReadsConfigMap(t *testing.T) {
+	inc := &wafv1alpha1.Include{
+		ObjectMeta: metav1.ObjectMeta{Name: "extra", Namespace: "default"},
+		Spec:       wafv1alpha1.IncludeSpec{ConfigMapRef: &wafv1alpha1.ConfigMapKeyRef{Name: "rules", Key: "extra.conf"}},
+	}
+	cm := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "rules", Namespace: "default"}, Data: map[string]string{
+		"extra.conf": "SecRule ARGS \"@inspectFile /bin/true\" \"id:9,phase:1,pass,nolog\"\n",
+	}}
+	v := &IncludeV1Alpha1{Client: webhookClient(t, cm)}
+	if _, err := v.ValidateCreate(t.Context(), inc); err == nil {
+		t.Fatal("disallowed configmap body was admitted")
+	}
+	cm.Data["extra.conf"] = "SecRule ARGS \"@rx sqlmap\" \"id:9,phase:1,deny,nolog\"\n"
+	v = &IncludeV1Alpha1{Client: webhookClient(t, cm)}
+	if _, err := v.ValidateCreate(t.Context(), inc); err != nil {
+		t.Fatal(err)
+	}
+	missing := inc.DeepCopy()
+	missing.Spec.ConfigMapRef.Name = "absent"
+	if _, err := v.ValidateCreate(t.Context(), missing); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestWAFPolicyRuleSetRefs(t *testing.T) {
+	rule := readyWebhookRule("waf-security", "block-scanners", 910001)
+	set := &wafv1alpha1.RuleSet{
+		ObjectMeta: metav1.ObjectMeta{Name: "baseline", Namespace: "waf-security"},
+		Spec: wafv1alpha1.RuleSetSpec{RuleRefs: []wafv1alpha1.ObjectRef{{
+			Group: seclangv1alpha1.GroupName, Kind: seclangv1alpha1.KindSecRule, Name: "block-scanners",
+		}}},
+	}
+	obj := &wafv1alpha1.WAFPolicy{
+		ObjectMeta: metav1.ObjectMeta{Name: "immich", Namespace: "buttah-cloud-prod"},
+		Spec: wafv1alpha1.WAFPolicySpec{
+			TargetRefs: []gatewayv1.LocalPolicyTargetReference{{
+				Group: "gateway.networking.k8s.io", Kind: "HTTPRoute", Name: "immich",
+			}},
+			RuleSetRefs: []wafv1alpha1.ObjectRef{{
+				Group: wafv1alpha1.GroupName, Kind: wafv1alpha1.KindRuleSet, Name: "baseline", Namespace: "waf-security",
+			}},
+		},
+	}
+	v := &WAFPolicyV1Alpha1{Client: webhookClient(t, rule, set)}
+	_, err := v.ValidateCreate(t.Context(), obj)
+	if err == nil || !strings.Contains(err.Error(), resolve.ReasonRefNotPermitted) {
+		t.Fatalf("missing grant: %v", err)
+	}
+	sameNS := obj.DeepCopy()
+	sameNS.Namespace = "waf-security"
+	sameNS.Spec.RuleSetRefs[0].Namespace = ""
+	sameNS.Spec.RuleSetRefs[0].Name = "absent"
+	_, err = v.ValidateCreate(t.Context(), sameNS)
+	if err == nil || !strings.Contains(err.Error(), resolve.ReasonNotFound) {
+		t.Fatalf("missing ref: %v", err)
+	}
+	name := gatewayv1.ObjectName("baseline")
+	grant := &gatewayv1.ReferenceGrant{
+		ObjectMeta: metav1.ObjectMeta{Name: "allow", Namespace: "waf-security"},
+		Spec: gatewayv1.ReferenceGrantSpec{
+			From: []gatewayv1.ReferenceGrantFrom{{
+				Group: "waf.kubewaf.io", Kind: "WAFPolicy", Namespace: "buttah-cloud-prod",
+			}},
+			To: []gatewayv1.ReferenceGrantTo{{
+				Group: wafv1alpha1.GroupName, Kind: wafv1alpha1.KindRuleSet, Name: &name,
+			}},
+		},
+	}
+	v.Client = webhookClient(t, rule, set, grant)
+	if _, err := v.ValidateCreate(t.Context(), obj); err != nil {
+		t.Fatal(err)
+	}
+
+	crs := &wafv1alpha1.CRS{
+		ObjectMeta: metav1.ObjectMeta{Name: "crs-pl4-media", Namespace: "waf-security"},
+		Spec:       wafv1alpha1.CRSSpec{Paranoia: 4},
+	}
+	withCRS := set.DeepCopy()
+	withCRS.Spec.RuleRefs = append(withCRS.Spec.RuleRefs, wafv1alpha1.ObjectRef{
+		Group: wafv1alpha1.GroupName, Kind: wafv1alpha1.KindCRS, Name: "crs-pl4-media",
+	})
+	both := obj.DeepCopy()
+	both.Namespace = "waf-security"
+	both.Spec.RuleSetRefs[0].Namespace = ""
+	v.Client = webhookClient(t, rule, withCRS, crs)
+	if _, err := v.ValidateCreate(t.Context(), both); err != nil {
+		t.Fatalf("one CRS object: %v", err)
+	}
+	second := crs.DeepCopy()
+	second.Name = "other"
+	withTwo := withCRS.DeepCopy()
+	withTwo.Spec.RuleRefs = append(withTwo.Spec.RuleRefs, wafv1alpha1.ObjectRef{
+		Group: wafv1alpha1.GroupName, Kind: wafv1alpha1.KindCRS, Name: "other",
+	})
+	tie := both.DeepCopy()
+	tie.Name = "tie"
+	v.Client = webhookClient(t, rule, withTwo, crs, second)
+	_, err = v.ValidateCreate(t.Context(), tie)
+	if err == nil || !strings.Contains(err.Error(), resolve.ReasonCRSConflict) {
+		t.Fatalf("two CRS objects at one level: %v", err)
+	}
+}
+
+func readyWebhookRule(namespace, name string, id int) *seclangv1alpha1.SecRule {
+	rule := &seclangv1alpha1.SecRule{
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace},
+		Spec: seclangv1alpha1.SecRuleSpec{
+			Metadata: seclangv1alpha1.Metadata{ID: id, Phase: 1},
+			Chain: []seclangv1alpha1.ChainLink{{
+				Targets:  []seclangv1alpha1.Target{{Name: seclangv1alpha1.REQUEST_URI}},
+				Operator: seclangv1alpha1.Operator{Name: seclangv1alpha1.Rx, Value: "x"},
+				Actions:  &seclangv1alpha1.Actions{Disruptive: &seclangv1alpha1.DisruptiveAction{Type: seclangv1alpha1.Deny}},
+			}},
+		},
+	}
+	apimeta.SetStatusCondition(&rule.Status.Conditions, metav1.Condition{Type: "Ready", Status: metav1.ConditionTrue, Reason: "Compiled"})
+	return rule
+}
+
+func webhookClient(t *testing.T, objs ...client.Object) client.Client {
+	t.Helper()
+	s := runtime.NewScheme()
+	if err := corev1.AddToScheme(s); err != nil {
+		t.Fatal(err)
+	}
+	if err := seclangv1alpha1.AddToScheme(s); err != nil {
+		t.Fatal(err)
+	}
+	if err := wafv1alpha1.AddToScheme(s); err != nil {
+		t.Fatal(err)
+	}
+	if err := gatewayv1.Install(s); err != nil {
+		t.Fatal(err)
+	}
+	return fake.NewClientBuilder().WithScheme(s).WithObjects(objs...).Build()
+}

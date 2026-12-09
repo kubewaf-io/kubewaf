@@ -1,0 +1,31 @@
+# WAFPolicy compiles to a SecLang bundle and writes EnvoyExtensionPolicy kubewaf-p-edge.
+# Paranoia is a SecAction id 900991 after Include @crs-setup.conf.
+# Id 900990 is already inside that file, so repeating it is rejected.
+# It always includes the embedded CRS. Custom rules are optional.
+# The platform EnvoyProxy in config/samples/envoygateway/platform-envoyproxy.yaml
+# must already register composer. Data files are the only reason to mount kubewaf-seclang.
+apiVersion: waf.kubewaf.io/v1alpha1
+kind: WAFPolicy
+metadata:
+  name: edge
+  namespace: default
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: eg
+  mode: Blocking
+  inspection: RequestOnly
+  # Paranoia and the other CRS setup fields live on a CRS object named by a RuleSet.
+  # Removals and target updates are Exclusion objects. See docs/exclusions.md.
+  customRules:
+    - kind: SecRule
+      name: block-sqlmap
+  rateLimit:
+    - name: login
+      targetRef:
+        group: gateway.networking.k8s.io
+        kind: HTTPRoute
+        name: login
+      requests: 10
+      unit: Second

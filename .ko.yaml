@@ -1,17 +1,11 @@
+# renovate: datasource=docker depName=cgr.dev/chainguard/static versioning=docker
+defaultBaseImage: cgr.dev/chainguard/static:latest@sha256:9616212efb30553fb3426d2ce6dc82ff0c0199b209052683a76401331b654b80
 defaultPlatforms:
 - linux/arm64
 - linux/amd64
 - linux/arm
 builds:
 - id: kubewaf
-  main: ./cmd/
-  ldflags:
-  - '{{ if index .Env "LD_FLAGS" }}{{ .Env.LD_FLAGS }}{{ end }}'
-- id: kubewaf-subresource-api
-  main: ./cmd/subresource-api
-  ldflags:
-  - '{{ if index .Env "LD_FLAGS" }}{{ .Env.LD_FLAGS }}{{ end }}'
-- id: kubewaf-probe-test-server
-  main: ./cmd/probe-test-server
+  main: ./cmd/operator
   ldflags:
   - '{{ if index .Env "LD_FLAGS" }}{{ .Env.LD_FLAGS }}{{ end }}'

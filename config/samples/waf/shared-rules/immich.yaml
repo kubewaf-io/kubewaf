@@ -1,0 +1,272 @@
+# Platform namespace. App teams attach the baseline RuleSet through a
+# ReferenceGrant whose from.kind is WAFPolicy. The baseline CRS is paranoia 2.
+# An app namespace overrides it with its own CRS; that object wins because its
+# RuleSet is in the WAFPolicy's namespace.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: waf-system
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: buttah-cloud-prod
+  labels:
+    projectcapsule.dev/tenant: buttah-cloud
+---
+apiVersion: seclang.kubewaf.io/v1alpha1
+kind: SecRule
+metadata:
+  name: block-scanners
+  namespace: waf-system
+  labels:
+    kubewaf.io/tier: baseline
+spec:
+  order: 10
+  metadata:
+    id: 910001
+    phase: 1
+    message: scanner user-agent
+  chain:
+    - targets:
+        - name: REQUEST_HEADERS
+          selector: User-Agent
+      operator:
+        name: rx
+        value: '(?i)(sqlmap|nikto|nessus|masscan|zgrab)'
+      actions:
+        disruptive:
+          type: deny
+        data:
+          - type: status
+            value: "403"
+---
+apiVersion: seclang.kubewaf.io/v1alpha1
+kind: SecRule
+metadata:
+  name: block-php-probes
+  namespace: waf-system
+  labels:
+    kubewaf.io/tier: baseline
+spec:
+  order: 20
+  metadata:
+    id: 910002
+    phase: 1
+    message: php/wordpress probe on non-php app
+  chain:
+    - targets:
+        - name: REQUEST_FILENAME
+      operator:
+        name: rx
+        value: '(?i)(\.php$|/wp-(login|admin)|/xmlrpc)'
+      actions:
+        disruptive:
+          type: deny
+        data:
+          - type: status
+            value: "404"
+---
+apiVersion: waf.kubewaf.io/v1alpha1
+kind: Exclusion
+metadata:
+  name: session-a-cookie
+  namespace: waf-system
+  labels:
+    kubewaf.io/tier: baseline
+spec:
+  reason: Envoy Gateway session cookie Session-A is a base64 protobuf, not SQLi
+  rules:
+    tags: [attack-sqli]
+  targets: ["REQUEST_COOKIES:Session-A"]
+---
+apiVersion: waf.kubewaf.io/v1alpha1
+kind: CRS
+metadata:
+  name: baseline-crs
+  namespace: waf-system
+spec:
+  paranoia: 2
+---
+apiVersion: waf.kubewaf.io/v1alpha1
+kind: RuleSet
+metadata:
+  name: baseline
+  namespace: waf-system
+  labels:
+    kubewaf.io/tier: baseline
+spec:
+  ruleRefs:
+    - group: seclang.kubewaf.io
+      kind: SecRule
+      selector:
+        matchLabels:
+          kubewaf.io/tier: baseline
+    - group: waf.kubewaf.io
+      kind: Exclusion
+      selector:
+        matchLabels:
+          kubewaf.io/tier: baseline
+    - group: waf.kubewaf.io
+      kind: CRS
+      name: baseline-crs
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: ReferenceGrant
+metadata:
+  name: buttah-cloud-prod-baseline
+  namespace: waf-system
+spec:
+  from:
+    - group: waf.kubewaf.io
+      kind: WAFPolicy
+      namespace: buttah-cloud-prod
+  to:
+    - group: waf.kubewaf.io
+      kind: RuleSet
+      name: baseline
+---
+apiVersion: waf.kubewaf.io/v1alpha1
+kind: CRS
+metadata:
+  name: immich-crs
+  namespace: buttah-cloud-prod
+spec:
+  paranoia: 4
+---
+apiVersion: waf.kubewaf.io/v1alpha1
+kind: Exclusion
+metadata:
+  name: args-c
+  namespace: buttah-cloud-prod
+  labels:
+    app.kubernetes.io/name: immich
+spec:
+  reason: Immich thumbnail cache key ARGS:c is not an attack
+  rules:
+    tags: [OWASP_CRS]
+  targets: ["ARGS:c"]
+---
+apiVersion: waf.kubewaf.io/v1alpha1
+kind: Exclusion
+metadata:
+  name: range-921230
+  namespace: buttah-cloud-prod
+  labels:
+    app.kubernetes.io/name: immich
+spec:
+  reason: Video playback sends Range; 921230 is PL3 and flags every Range header
+  rules:
+    ids: [921230]
+---
+apiVersion: waf.kubewaf.io/v1alpha1
+kind: Exclusion
+metadata:
+  name: sqli-chars-942432
+  namespace: buttah-cloud-prod
+  labels:
+    app.kubernetes.io/name: immich
+spec:
+  reason: PL4 arg character count flags ordinary Immich query values
+  rules:
+    ids: [942432]
+---
+apiVersion: waf.kubewaf.io/v1alpha1
+kind: Exclusion
+metadata:
+  name: strict-chars-920273
+  namespace: buttah-cloud-prod
+  labels:
+    app.kubernetes.io/name: immich
+spec:
+  reason: PL4 strict byte range flags Immich API payloads; global because the rule inspects every argument
+  rules:
+    ids: [920273]
+---
+apiVersion: waf.kubewaf.io/v1alpha1
+kind: Exclusion
+metadata:
+  name: oidc-callback-url
+  namespace: buttah-cloud-prod
+  labels:
+    app.kubernetes.io/name: immich
+spec:
+  reason: Keycloak callback puts the redirect in ARGS:json.url
+  rules:
+    tags: [OWASP_CRS]
+  match:
+    paths:
+      - exact: /api/oauth/callback
+  targets: ["ARGS:json.url"]
+---
+apiVersion: waf.kubewaf.io/v1alpha1
+kind: Exclusion
+metadata:
+  name: oidc-iss
+  namespace: buttah-cloud-prod
+  labels:
+    app.kubernetes.io/name: immich
+spec:
+  reason: OIDC issuer parameter is not remote file inclusion
+  rules:
+    tags: [attack-rfi]
+  match:
+    paths:
+      - exact: /api/oauth/callback
+  targets: ["ARGS:iss"]
+---
+apiVersion: waf.kubewaf.io/v1alpha1
+kind: Exclusion
+metadata:
+  name: oidc-code
+  namespace: buttah-cloud-prod
+  labels:
+    app.kubernetes.io/name: immich
+spec:
+  reason: OAuth authorization code is not SQLi
+  rules:
+    tags: [attack-sqli]
+  match:
+    paths:
+      - exact: /api/oauth/callback
+  targets: ["ARGS:code"]
+---
+apiVersion: waf.kubewaf.io/v1alpha1
+kind: RuleSet
+metadata:
+  name: immich
+  namespace: buttah-cloud-prod
+spec:
+  ruleRefs:
+    - group: waf.kubewaf.io
+      kind: CRS
+      name: immich-crs
+    - group: waf.kubewaf.io
+      kind: Exclusion
+      selector:
+        matchLabels:
+          app.kubernetes.io/name: immich
+---
+apiVersion: waf.kubewaf.io/v1alpha1
+kind: WAFPolicy
+metadata:
+  name: immich
+  namespace: buttah-cloud-prod
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: immich
+  mode: Blocking
+  inspection: Full
+  requestBodyAccess: true
+  responseBodyAccess: true
+  moduleName: composer
+  ruleSetRefs:
+    - group: waf.kubewaf.io
+      kind: RuleSet
+      name: baseline
+      namespace: waf-system
+    - group: waf.kubewaf.io
+      kind: RuleSet
+      name: immich

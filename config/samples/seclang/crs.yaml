@@ -1,0 +1,83 @@
+# Full OWASP CRS on the quickstart HTTPRoute. hack/local-e2e.sh --crs applies this file.
+# WAFPolicy embeds @crs-setup.conf and @owasp_crs, so this policy does not select
+# the Include objects below. Selecting them as well would load the same rule ids twice.
+# Do not also apply config/samples/waf/crs.yaml to HTTPRoute backend.
+apiVersion: waf.kubewaf.io/v1alpha1
+kind: Include
+metadata:
+  name: crs-setup
+  namespace: default
+spec:
+  order: 20
+  placement: BeforeCRS
+  virtualPath: "@crs-setup.conf"
+---
+apiVersion: waf.kubewaf.io/v1alpha1
+kind: Include
+metadata:
+  name: owasp-crs
+  namespace: default
+spec:
+  order: 10
+  placement: AfterCRS
+  virtualPath: "@owasp_crs/*.conf"
+---
+apiVersion: seclang.kubewaf.io/v1alpha1
+kind: SecAction
+metadata:
+  name: crs-paranoia
+  namespace: default
+spec:
+  order: 30
+  placement: BeforeCRS
+  metadata:
+    id: 900991
+    phase: 1
+  actions:
+    disruptive:
+      type: pass
+    nonDisruptive:
+      - type: nolog
+      - type: setvar
+        value: tx.blocking_paranoia_level=1
+      - type: setvar
+        value: tx.detection_paranoia_level=1
+      # - type: setvar
+      #   value: tx.inbound_anomaly_score_threshold=5
+      # - type: setvar
+      #   value: tx.outbound_anomaly_score_threshold=4
+---
+apiVersion: waf.kubewaf.io/v1alpha1
+kind: RuleSet
+metadata:
+  name: owasp-crs
+  namespace: default
+spec:
+  ruleRefs:
+    - group: waf.kubewaf.io
+      kind: Include
+      name: crs-setup
+    - group: waf.kubewaf.io
+      kind: Include
+      name: owasp-crs
+    - group: seclang.kubewaf.io
+      kind: SecAction
+      name: crs-paranoia
+    # - group: seclang.kubewaf.io
+    #   kind: SecAction
+    #   name: paranoia-2
+---
+apiVersion: waf.kubewaf.io/v1alpha1
+kind: WAFPolicy
+metadata:
+  name: crs-embedded
+  namespace: default
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: backend
+  mode: Blocking
+  inspection: RequestOnly
+  requestBodyAccess: true
+  responseBodyAccess: false

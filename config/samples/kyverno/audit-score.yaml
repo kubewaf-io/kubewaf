@@ -1,0 +1,29 @@
+# Audit reads status.score after the controller has reconciled.
+# It reports WAFPolicies that have drifted below 60. It does not deny admission.
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: kubewaf-score-audit
+spec:
+  validationFailureAction: Audit
+  background: true
+  rules:
+    - name: stored-score-at-least-60
+      match:
+        any:
+          - resources:
+              kinds:
+                - waf.kubewaf.io/v1alpha1/WAFPolicy
+      preconditions:
+        all:
+          - key: "{{ request.object.status.score.value || '' }}"
+            operator: NotEquals
+            value: ""
+      validate:
+        message: "status.score.value is below 60. Enforce only sees admission; this Audit policy catches later drift."
+        deny:
+          conditions:
+            all:
+              - key: "{{ request.object.status.score.value }}"
+                operator: LessThan
+                value: 60

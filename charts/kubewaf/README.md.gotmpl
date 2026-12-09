@@ -1,72 +1,49 @@
-# kubeWAF Helm Chart
+{{ template "chart.header" . }}
 
-**Kubernetes-native Web Application Firewall Operator**
+This chart installs the `seclang.kubewaf.io/v1alpha1` operator (`cmd/operator`). It is a clean replacement for the 0.1.x chart, not an upgrade of it.
 
-This chart deploys the kubeWAF operator, which enables you to manage ModSecurity-compatible WAF rules using native Kubernetes Custom Resources (`SecRule`, `RuleSet`, `WAF`, etc.).
+`secrules.seclang.kubewaf.io` and `secactions.seclang.kubewaf.io` cannot serve v1beta1 and v1alpha1 without a conversion webhook. This release does not ship one. The 0.1.x chart and this chart must not be installed together.
 
-## Quick Install
+## Hard upgrade
+
+1. Uninstall the 0.1.x release: `helm uninstall kubewaf -n kubewaf-system`.
+2. Delete the v1beta1 CRDs: `secrules`, `secactions`, `secruleidpools`, `phraselists`, `iplists` in `seclang.kubewaf.io`, and `wafs`, `rulesets` in `waf.kubewaf.io`.
+3. Delete any objects of those kinds. They are not converted.
+4. Install this chart. The platform team applies `config/samples/envoygateway/platform-envoyproxy.yaml` and points the Gateway `spec.infrastructure.parametersRef` at that `EnvoyProxy` before this chart is expected to program filters.
+
+Upgrading an install of this chart does not update CRDs. Apply them before the new operator starts:
 
 ```bash
-helm repo add kubewaf https://kubewaf-io.github.io/charts
-helm repo update
-
-helm install kubewaf kubewaf/kubewaf \
-  --namespace kubewaf-system \
-  --create-namespace
+helm show crds oci://ghcr.io/kubewaf-io/charts/kubewaf --version 0.2.0-beta.1 \
+  | kubectl apply --server-side --force-conflicts -f -
 ```
 
-## Full Documentation
+The image repository is `ghcr.io/kubewaf-io/kubewaf`. An empty `image.tag` uses `Chart.appVersion` (`0.2.0-beta.1`). Preview builds use chart `0.0.0-<12-char sha>` and image tag `sha-<12-char sha>`.
 
-Please see the official documentation site:
+This chart does not set a Composer image, an init-container command, or a module delivery method. Those belong to the platform `EnvoyProxy`. The image must be built with the Coraza tag `coraza.disabled_operators.inspectFile`. Coraza v3.8.1 honors that tag on `inspectFile` and has no build tag for `setenv`, so the kubeWAF API reject is the control for `setenv`. The Tetrate `built-on-envoy` composer image does not document the tag. Ask Tetrate to add it, or publish a composer image under `ghcr.io/kubewaf-io` and pin it on the platform `EnvoyProxy`. CI checks the tag with `go test -tags coraza.disabled_operators.inspectFile`. That test does not load the image Envoy runs.
 
-- [Installation Guide](https://kubewaf.io/getting-started/installation/)
-- [Quick Start](https://kubewaf.io/getting-started/quickstart/)
-- [Observability & Metrics](https://kubewaf.io/guides/observability/) — Managed path is Envoy OTLP (`kubewaf_otel`) into VictoriaMetrics. DIY scrape of Envoy `/stats` is not the product API. `profile=full` converts access-log records to `waf.eval` traces in VictoriaTraces.
-- [Helm Values Reference](https://kubewaf.io/) (values are documented via Artifact Hub schema)
+Values that exist: `image`, `replicaCount`, `proxyNamespace` (default `envoy-gateway-system`), `proxyRBAC.enabled` (default `false`), `podSecurityContext`, `securityContext`, `webhooks.enabled`, `leaderElection.enabled`, `metrics.enabled`, `metrics.clientNamespace`, `exclusion.protectedRules`, `score.enabled`.
 
-## Values
+The Deployment runs `/operator` from `cmd/operator`. It does not listen on 18001, 18002, or 5005.
 
-The table below is generated from `values.schema.json`. The most important ones are shown here for convenience.
+Rules are inline in the EnvoyExtensionPolicy `directives` list, so a rule edit is an xDS update and does not need a ConfigMap mount. `@pmFromFile` and `@ipMatchFromFile` bodies are still written to ConfigMap `kubewaf-seclang` in `proxyNamespace`, and that is the only reason to mount it. `Programmed` follows the EnvoyExtensionPolicy status. The chart does not grant `pods/log` and does not run a projection agent.
 
-The following Values are available for this chart.
+The operator Deployment meets the restricted Pod Security profile by default (`runAsNonRoot`, `seccompProfile: RuntimeDefault`, `allowPrivilegeEscalation: false`, `capabilities.drop: [ALL]`, `readOnlyRootFilesystem: true`). `/tmp` is an emptyDir so the process can write temporary files. Override `podSecurityContext` and `securityContext` to change that.
 
-### Global Values
+`spec.logging.level` is `Normal` or `Debug`. `Normal` emits `SecDebugLogLevel 0`, which hides CRS collection-miss warnings. A phase-5 rule, id 980100, logs one JSON block summary (`schema` `v2`, including per-paranoia scores and matched rule ids). `spec.logging.matchedValues` is off by default; set it to also log matched bytes. See `docs/troubleshooting-blocks.md`.
 
-| Key | Type | Default | Description |
-|-----|------|---------|-------------|
-{{- range .Values }}
-  {{- if (hasPrefix "global" .Key)  }}
-| {{ .Key }} | {{ .Type }} | {{ if .Default }}{{ .Default }}{{ else }}{{ .AutoDefault }}{{ end }} | {{ if .Description }}{{ .Description }}{{ else }}{{ .AutoDescription }}{{ end }} |
-  {{- end }}
-{{- end }}
+`proxyRBAC.enabled` is false. The chart then installs into any namespace, including one on a cluster that has no `envoy-gateway-system`. The Role it would create grants `configmaps` get, list, watch, create, update, patch, and delete in `proxyNamespace` only. `internal/provider/envoygateway/provider.go` `writeConfigMap` uses those verbs when a bundle has data files; a bundle with no files does not create the ConfigMap. Cluster-wide configmap access stays get, list, and watch. Turn `proxyRBAC.enabled` on after Envoy Gateway has created `proxyNamespace` and a policy uses `@pmFromFile` or `@ipMatchFromFile`.
 
+The CRDs are `SecRule` and `SecAction` (`seclang.kubewaf.io/v1alpha1`) and `Include` (short name `inc`), `RuleSet` (`rs`), `CRS` (`crsc`), `Exclusion` (`excl`), and `WAFPolicy` (`wafp`) in `waf.kubewaf.io/v1alpha1`. There is no `SecLangPolicy`, `ClusterRuleSet`, or `ClusterWAFPolicy`. There is no conversion webhook. Delete objects that used the previous apiVersions and apply them again. `SecRule` and `SecAction` keep `seclang.kubewaf.io/v1alpha1`.
 
-### CustomResourceDefinition Lifecycle
+`WAFPolicy` is the only attachment and always includes the embedded CRS. Paranoia and the other CRS 4.25 setup fields are a `CRS` object reached through `ruleSetRefs`. Precedence is a `CRS` named by a RuleSet in the WAFPolicy namespace, then a `CRS` named by a RuleSet in another namespace. Two objects at the winning level are `CRSConflict`. A replaced object is a `CRSOverridden` finding. With no `CRS` object, paranoia is 1 and the other setup fields stay at the CRS defaults. Removals are `Exclusion` objects. `exclusion.protectedRules` lists rule ids or ranges an Exclusion cannot remove. A sample is `config/samples/waf/wafpolicy-edge.yaml`. The extension policy name is `kubewaf-p-<name>`. A `rateLimit` entry creates a local Envoy Gateway `BackendTrafficPolicy` named `kubewaf-ratelimit-<wafpolicy>-<name>`. Two WAFPolicies cannot target the same Gateway or HTTPRoute.
 
-| Key | Type | Default | Description |
-|-----|------|---------|-------------|
-{{- range .Values }}
-  {{- if (hasPrefix "crds" .Key)  }}
-| {{ .Key }} | {{ .Type }} | {{ if .Default }}{{ .Default }}{{ else }}{{ .AutoDefault }}{{ end }} | {{ if .Description }}{{ .Description }}{{ else }}{{ .AutoDescription }}{{ end }} |
-  {{- end }}
-{{- end }}
+A spec change is compiled and written into that policy's inline `directives`. Envoy Gateway pushes the policy over xDS. The operator does not speak xDS.
 
-### General Parameters
+`score.enabled` (default false) serves `POST /v1/score` on `score.port` (8090) when set. The Service name is `<fullname>-score`. The body is a WAFPolicy, `{"object": ...}`, `{"request.object": ...}`, or an AdmissionReview. The response is `{value, grade, findings}`. An unresolvable ref is HTTP 200 with an `error` field. Callers send a bearer token for a subject that can get WAFPolicies in the object namespace. The chart serves the port with TLS when the listener is on. The NetworkPolicy is always rendered. Health probes come from the release namespace, the webhook from `webhooks.clientNamespace`, metrics only from `metrics.clientNamespace` when that is set, and the score port from `score.clientNamespace` (default `kyverno`) when the listener is on. See `docs/score.md`.
 
-| Key | Type | Default | Description |
-|-----|------|---------|-------------|
-{{- range .Values }}
-  {{- if not (or (hasPrefix "monitoring" .Key) (hasPrefix "proxy" .Key) (hasPrefix "global" .Key) (hasPrefix "crds" .Key) (hasPrefix "serviceMonitor" .Key))  }}
-| {{ .Key }} | {{ .Type }} | {{ if .Default }}{{ .Default }}{{ else }}{{ .AutoDefault }}{{ end }} | {{ if .Description }}{{ .Description }}{{ else }}{{ .AutoDescription }}{{ end }} |
-  {{- end }}
-{{- end }}
+{{ template "chart.requirementsSection" . }}
 
-### Monitoring Parameters
+{{ template "chart.valuesSection" . }}
 
-| Key | Type | Default | Description |
-|-----|------|---------|-------------|
-{{- range .Values }}
-  {{- if hasPrefix "monitoring" .Key }}
-| {{ .Key }} | {{ .Type }} | {{ if .Default }}{{ .Default }}{{ else }}{{ .AutoDefault }}{{ end }} | {{ if .Description }}{{ .Description }}{{ else }}{{ .AutoDescription }}{{ end }} |
-  {{- end }}
-{{- end }}
+{{ template "helm-docs.versionFooter" . }}
