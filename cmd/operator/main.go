@@ -125,17 +125,9 @@ func main() {
 		setupLog.Error(err, "Exclusion")
 		os.Exit(1)
 	}
-	grants, err := v1alpha1.ReferenceGrantV1Served(mgr.GetConfig())
-	if err != nil {
-		setupLog.Error(err, "ReferenceGrant discovery")
-		os.Exit(1)
-	}
-	if !grants {
-		setupLog.Info("gateway.networking.k8s.io/v1 referencegrants is not served; cross-namespace RuleSet refs stay denied")
-	}
 	if err := (&v1alpha1.WAFPolicyReconciler{
 		Client: mgr.GetClient(), Scheme: mgr.GetScheme(), Registry: reg,
-		ProxyNamespace: proxyNamespace, WatchReferenceGrants: grants,
+		ProxyNamespace: proxyNamespace,
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "WAFPolicy")
 		os.Exit(1)

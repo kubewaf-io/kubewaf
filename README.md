@@ -19,7 +19,7 @@ Docs: [https://kubewaf.io/docs/overview](https://kubewaf.io/docs/overview).
 
 `SecRule` (`sr`) and `SecAction` (`sa`) are `seclang.kubewaf.io/v1alpha1`.
 
-A name in another namespace needs a Gateway API `ReferenceGrant` (`gateway.networking.k8s.io/v1`) in the target namespace.
+A name in another namespace is allowed when that object's `spec.allowedNamespaces` permits the referrer's namespace. `from` is `Same` (the default), `All`, or `Selector`.
 
 `POST /v1/score` stays off until `score.enabled` is set. Kyverno can call it to require a minimum score. The operator exports metrics, and the proxy logs block decisions.
 

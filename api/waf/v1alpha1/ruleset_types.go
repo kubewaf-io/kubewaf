@@ -60,12 +60,13 @@ type ObjectRef struct {
 	Namespace string `json:"namespace,omitempty"`
 }
 
-// RuleSet is an ordered list of rule references in one namespace.
+// RuleSet is an ordered list of rule references.
 // References compose: a base set, a java set that includes base, and a
 // java-frontend set that includes java. Each hop is resolved on its own.
-// A cross-namespace name requires a gateway.networking.k8s.io/v1 ReferenceGrant
-// in the target namespace whose from matches this RuleSet. The operator does
-// not install that CRD.
+// Another namespace may reference this RuleSet only when spec.allowedNamespaces
+// permits that namespace. SecRule and SecAction names stay in the referrer's
+// namespace. A CRS, Include, or Exclusion in another namespace is permitted
+// by that object's own allowedNamespaces.
 // +kubebuilder:object:root=true
 // +kubebuilder:resource:path=rulesets,scope=Namespaced,shortName=rs,categories=waf;security
 // +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`
@@ -79,8 +80,16 @@ type RuleSet struct {
 	Spec RuleSetSpec `json:"spec"`
 }
 
-// RuleSetSpec is the ordered reference list.
+// RuleSetSpec is the ordered reference list and who may reference it.
 type RuleSetSpec struct {
+	// AllowedNamespaces selects namespaces that may reference this RuleSet.
+	// Same, the default, allows only this object's namespace. All allows every
+	// namespace. Selector allows namespaces whose labels match selector.
+	// The RuleSet's own namespace is always allowed.
+	// +optional
+	// +kubebuilder:default={from: Same}
+	AllowedNamespaces AllowedNamespaces `json:"allowedNamespaces,omitempty"`
+
 	// RuleRefs are expanded in order. Selector matches are ordered by name.
 	// +kubebuilder:validation:MinItems=1
 	// +kubebuilder:validation:MaxItems=64

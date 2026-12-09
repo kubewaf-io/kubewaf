@@ -29,10 +29,8 @@ import (
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
-	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
 )
 
 func TestNamedRefAndNamespaceDefault(t *testing.T) {
@@ -104,10 +102,10 @@ func TestCycleAndCrossNamespaceCycle(t *testing.T) {
 	}
 	a := ruleSet("ns-a", "a", refNamed(wafv1alpha1.KindRuleSet, "b", "ns-b"))
 	b := ruleSet("ns-b", "b", refNamed(wafv1alpha1.KindRuleSet, "a", "ns-a"))
-	grantA := grant("ns-a", "ns-b", wafv1alpha1.KindRuleSet, "a")
-	grantB := grant("ns-b", "ns-a", wafv1alpha1.KindRuleSet, "b")
+	a.Spec.AllowedNamespaces.From = wafv1alpha1.NamespacesFromAll
+	b.Spec.AllowedNamespaces.From = wafv1alpha1.NamespacesFromAll
 	pol := policy("ns-a", refNamed(wafv1alpha1.KindRuleSet, "a", ""))
-	_, err = New(testClient(t, a, b, grantA, grantB)).Policy(context.Background(), pol.ns, pol.name, pol.rules, pol.refs)
+	_, err = New(testClient(t, a, b)).Policy(context.Background(), pol.ns, pol.name, pol.rules, pol.refs)
 	if reason(err) != ReasonCycle {
 		t.Fatal(err)
 	}
@@ -133,13 +131,13 @@ func TestDuplicateObjectAndID(t *testing.T) {
 	}
 }
 
-func TestCrossNamespaceGrant(t *testing.T) {
+func TestCrossNamespaceAllowedNamespaces(t *testing.T) {
 	rule := readyRule("security-team", "block-sqlmap", 910001)
 	set := ruleSet("security-team", "scanners", refNamed(seclangv1alpha1.KindSecRule, "block-sqlmap", ""))
 	missing := policy("feature-team", refNamed(wafv1alpha1.KindRuleSet, "scanners", "security-team"))
 	c := testClient(t, rule, set)
 	_, denied := missing.resolve(c)
-	if reason(denied) != ReasonRefNotPermitted {
+	if reason(denied) != ReasonRefNotPermitted || !contains(denied.Error(), "RuleSet security-team/scanners") {
 		t.Fatal(denied)
 	}
 	absent := missing
@@ -147,45 +145,35 @@ func TestCrossNamespaceGrant(t *testing.T) {
 	refs[0].Name = "does-not-exist"
 	absent.refs = refs
 	_, hidden := absent.resolve(c)
-	if reason(hidden) != ReasonRefNotPermitted || hidden.Error() != denied.Error() && false {
+	if reason(hidden) != ReasonNotFound || !contains(hidden.Error(), "does-not-exist") {
 		t.Fatal(hidden)
 	}
-	if hidden.Error() == denied.Error() {
-		t.Fatal("distinct names must stay distinct, but neither message may report existence")
-	}
-	for _, msg := range []string{denied.Error(), hidden.Error()} {
-		if containsAny(msg, "not found", "exists", "Exist") {
-			t.Fatalf("leaked existence: %s", msg)
-		}
-	}
-	okGrant := grant("security-team", "feature-team", "WAFPolicy", "scanners")
-	in, err := New(testClient(t, rule, set, okGrant)).Policy(context.Background(), missing.ns, missing.name, missing.rules, missing.refs)
+	opened := set.DeepCopy()
+	opened.Spec.AllowedNamespaces.From = wafv1alpha1.NamespacesFromAll
+	in, err := New(testClient(t, rule, opened)).Policy(context.Background(), missing.ns, missing.name, missing.rules, missing.refs)
 	if err != nil || len(in.Rules) != 1 {
 		t.Fatal(err, len(in.Rules))
 	}
-	wrongNS := grant("security-team", "other", "WAFPolicy", "scanners")
-	wrongKind := grant("security-team", "feature-team", wafv1alpha1.KindRuleSet, "scanners")
-	wrongName := grant("security-team", "feature-team", "WAFPolicy", "other")
-	for _, g := range []*gatewayv1.ReferenceGrant{wrongNS, wrongKind, wrongName} {
-		_, err = New(testClient(t, rule, set, g)).Policy(context.Background(), missing.ns, missing.name, missing.rules, missing.refs)
-		if reason(err) != ReasonRefNotPermitted {
-			t.Fatalf("grant %+v: %v", g.Spec, err)
-		}
-	}
-}
-
-func TestNestedEdgeNeedsItsOwnGrant(t *testing.T) {
-	rule := readyRule("leaf-ns", "block-sqlmap", 1)
-	inner := ruleSet("leaf-ns", "inner", refNamed(seclangv1alpha1.KindSecRule, "block-sqlmap", ""))
-	outer := ruleSet("security-team", "scanners", refNamed(wafv1alpha1.KindRuleSet, "inner", "leaf-ns"))
-	pol := policy("feature-team", refNamed(wafv1alpha1.KindRuleSet, "scanners", "security-team"))
-	policyGrant := grant("security-team", "feature-team", "WAFPolicy", "scanners")
-	_, err := New(testClient(t, rule, inner, outer, policyGrant)).Policy(context.Background(), pol.ns, pol.name, pol.rules, pol.refs)
+	sameOnly := set.DeepCopy()
+	sameOnly.Spec.AllowedNamespaces.From = wafv1alpha1.NamespacesFromSame
+	_, err = New(testClient(t, rule, sameOnly)).Policy(context.Background(), missing.ns, missing.name, missing.rules, missing.refs)
 	if reason(err) != ReasonRefNotPermitted {
 		t.Fatal(err)
 	}
-	setGrant := grant("leaf-ns", "security-team", wafv1alpha1.KindRuleSet, "inner")
-	in, err := New(testClient(t, rule, inner, outer, policyGrant, setGrant)).Policy(context.Background(), pol.ns, pol.name, pol.rules, pol.refs)
+}
+
+func TestNestedEdgeUsesTheTargetAllowedNamespaces(t *testing.T) {
+	rule := readyRule("leaf-ns", "block-sqlmap", 1)
+	inner := ruleSet("leaf-ns", "inner", refNamed(seclangv1alpha1.KindSecRule, "block-sqlmap", ""))
+	outer := ruleSet("security-team", "scanners", refNamed(wafv1alpha1.KindRuleSet, "inner", "leaf-ns"))
+	outer.Spec.AllowedNamespaces.From = wafv1alpha1.NamespacesFromAll
+	pol := policy("feature-team", refNamed(wafv1alpha1.KindRuleSet, "scanners", "security-team"))
+	_, err := New(testClient(t, rule, inner, outer)).Policy(context.Background(), pol.ns, pol.name, pol.rules, pol.refs)
+	if reason(err) != ReasonRefNotPermitted || !contains(err.Error(), "RuleSet leaf-ns/inner") {
+		t.Fatal(err)
+	}
+	inner.Spec.AllowedNamespaces.From = wafv1alpha1.NamespacesFromAll
+	in, err := New(testClient(t, rule, inner, outer)).Policy(context.Background(), pol.ns, pol.name, pol.rules, pol.refs)
 	if err != nil || len(in.Rules) != 1 {
 		t.Fatal(err)
 	}
@@ -197,19 +185,8 @@ func TestRuleSetNamesCRSInTheSameNamespace(t *testing.T) {
 		Spec:       wafv1alpha1.CRSSpec{Paranoia: 4},
 	}
 	preset := ruleSet("waf-security", "preset-immich", refNamed(wafv1alpha1.KindCRS, "crs-pl4-media", ""))
-	name := gatewayv1.ObjectName("preset-immich")
-	allow := &gatewayv1.ReferenceGrant{
-		ObjectMeta: metav1.ObjectMeta{Name: "allow-immich", Namespace: "waf-security"},
-		Spec: gatewayv1.ReferenceGrantSpec{
-			From: []gatewayv1.ReferenceGrantFrom{{
-				Group: "waf.kubewaf.io", Kind: "WAFPolicy", Namespace: "buttah-cloud-prod",
-			}},
-			To: []gatewayv1.ReferenceGrantTo{{
-				Group: wafv1alpha1.GroupName, Kind: wafv1alpha1.KindRuleSet, Name: &name,
-			}},
-		},
-	}
-	exp, err := New(testClient(t, obj, preset, allow)).Expand(context.Background(), Referrer{
+	preset.Spec.AllowedNamespaces.From = wafv1alpha1.NamespacesFromAll
+	exp, err := New(testClient(t, obj, preset)).Expand(context.Background(), Referrer{
 		Group: "waf.kubewaf.io", Kind: "WAFPolicy", Namespace: "buttah-cloud-prod", Name: "immich",
 	}, []wafv1alpha1.ObjectRef{refNamed(wafv1alpha1.KindRuleSet, "preset-immich", "waf-security")})
 	if err != nil || len(exp.CRS) != 1 || exp.CRS[0].Object.Spec.Paranoia != 4 || exp.CRS[0].RuleSetNamespace != "waf-security" {
@@ -221,20 +198,14 @@ func TestRuleSetNamesCRSInTheSameNamespace(t *testing.T) {
 	}
 }
 
-func TestReferenceGrantCRDAbsent(t *testing.T) {
-	rule := readyRule("default", "local", 1)
-	remote := readyRule("other", "remote", 2)
-	local := ruleSet("default", "local", refNamed(seclangv1alpha1.KindSecRule, "local", ""))
-	pol := policy("default", refNamed(wafv1alpha1.KindRuleSet, "local", ""))
-	pol.refs = append(pol.refs, refNamed(wafv1alpha1.KindRuleSet, "remote", "other"))
-	c := noGrantCRD{Client: testClient(t, rule, remote, local)}
-	_, err := pol.resolve(c)
-	if reason(err) != ReasonReferenceGrantUnavailable {
-		t.Fatal(err)
-	}
-	same := policy("default", refNamed(wafv1alpha1.KindRuleSet, "local", ""))
-	in, err := same.resolve(c)
-	if err != nil || len(in.Rules) != 1 {
+func TestCrossNamespaceSecRuleStaysInTheReferrerNamespace(t *testing.T) {
+	rule := readyRule("other", "remote", 2)
+	set := ruleSet("default", "local", refNamed(seclangv1alpha1.KindSecRule, "remote", "other"))
+	set.Spec.AllowedNamespaces.From = wafv1alpha1.NamespacesFromAll
+	_, err := New(testClient(t, rule, set)).Policy(context.Background(), "default", "edge", nil, []wafv1alpha1.ObjectRef{
+		refNamed(wafv1alpha1.KindRuleSet, "local", ""),
+	})
+	if reason(err) != ReasonRefNotPermitted || !contains(err.Error(), "SecRule other/remote") {
 		t.Fatal(err)
 	}
 }
@@ -247,15 +218,6 @@ func TestClusterRuleSetKindIsRejected(t *testing.T) {
 	if reason(err) != ReasonInvalidRef {
 		t.Fatal(err)
 	}
-}
-
-type noGrantCRD struct{ client.Client }
-
-func (n noGrantCRD) List(ctx context.Context, list client.ObjectList, opts ...client.ListOption) error {
-	if _, ok := list.(*gatewayv1.ReferenceGrantList); ok {
-		return &apimeta.NoKindMatchError{GroupKind: schema.GroupKind{Group: gatewayv1.GroupName, Kind: "ReferenceGrant"}}
-	}
-	return n.Client.List(ctx, list, opts...)
 }
 
 func readyRule(namespace, name string, id int) *seclangv1alpha1.SecRule {
@@ -304,21 +266,6 @@ func (p testPol) resolve(c client.Client) (compile.Input, error) {
 	return New(c).Policy(context.Background(), p.ns, p.name, p.rules, p.refs)
 }
 
-func grant(targetNS, fromNS, fromKind, toName string) *gatewayv1.ReferenceGrant {
-	name := gatewayv1.ObjectName(toName)
-	return &gatewayv1.ReferenceGrant{
-		ObjectMeta: metav1.ObjectMeta{Name: fromNS + "-" + toName, Namespace: targetNS},
-		Spec: gatewayv1.ReferenceGrantSpec{
-			From: []gatewayv1.ReferenceGrantFrom{{
-				Group: wafv1alpha1.GroupName, Kind: gatewayv1.Kind(fromKind), Namespace: gatewayv1.Namespace(fromNS),
-			}},
-			To: []gatewayv1.ReferenceGrantTo{{
-				Group: wafv1alpha1.GroupName, Kind: wafv1alpha1.KindRuleSet, Name: &name,
-			}},
-		},
-	}
-}
-
 func testClient(t *testing.T, objs ...client.Object) client.Client {
 	t.Helper()
 	s := runtime.NewScheme()
@@ -329,9 +276,6 @@ func testClient(t *testing.T, objs ...client.Object) client.Client {
 		t.Fatal(err)
 	}
 	if err := wafv1alpha1.AddToScheme(s); err != nil {
-		t.Fatal(err)
-	}
-	if err := gatewayv1.Install(s); err != nil {
 		t.Fatal(err)
 	}
 	return fake.NewClientBuilder().WithScheme(s).WithObjects(objs...).Build()
@@ -351,15 +295,6 @@ func names(rules []seclangv1alpha1.SecRule) []string {
 		out = append(out, rule.Name)
 	}
 	return out
-}
-
-func containsAny(s string, parts ...string) bool {
-	for _, part := range parts {
-		if len(part) > 0 && len(s) >= len(part) && (s == part || len(s) > 0 && contains(s, part)) {
-			return true
-		}
-	}
-	return false
 }
 
 func contains(s, part string) bool {

@@ -4,68 +4,24 @@ A security team can own rules in one namespace. App teams attach them from a WAF
 
 ## Who owns what
 
-`waf-system` holds the baseline `SecRule` objects, the baseline `Exclusion` objects, a `CRS` at paranoia 2, and a `RuleSet` named `baseline`. Each consuming namespace needs a `ReferenceGrant` in `waf-system`:
+`waf-system` holds the baseline `SecRule` objects, the baseline `Exclusion` objects, a `CRS` at paranoia 2, and a `RuleSet` named `baseline`. The RuleSet allows the namespaces that may attach it:
 
 ```yaml
-apiVersion: gateway.networking.k8s.io/v1
-kind: ReferenceGrant
-metadata:
-  name: buttah-cloud-prod-baseline
-  namespace: waf-system
 spec:
-  from:
-    - group: waf.kubewaf.io
-      kind: WAFPolicy
-      namespace: buttah-cloud-prod
-  to:
-    - group: waf.kubewaf.io
-      kind: RuleSet
-      name: baseline
+  allowedNamespaces:
+    from: Selector
+    selector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: In
+          values: [buttah-cloud-prod]
 ```
 
-The grant's `from.kind` is `WAFPolicy` and `from.group` is `waf.kubewaf.io`. `to.group` for a `RuleSet` is `waf.kubewaf.io`.
+`kubernetes.io/metadata.name` is set by the API server and cannot be spoofed. A ReferenceGrant whose `from` listed `team-a` and `team-b` is this selector with those two names. In a multi-tenant cluster, do not select on a label the tenant can set. Capsule's `capsule.clastix.io/tenant`, or a label Capsule or Kyverno forbids, is the other safe choice.
 
-The app namespace holds its own `CRS`, `Exclusion` objects, and a `RuleSet` that names them. That hop is same-namespace, so it needs no grant. The WAFPolicy in `buttah-cloud-prod` names `baseline` in `waf-system` and `immich` in its own namespace. The grant's `to` list is only `baseline`.
+The app namespace holds its own `CRS`, `Exclusion` objects, and a `RuleSet` that names them. That hop is same-namespace, so `allowedNamespaces` stays `Same`. The WAFPolicy in `buttah-cloud-prod` names `baseline` in `waf-system` and `immich` in its own namespace.
 
-Kyverno can create that grant for every tenant namespace. One ReferenceGrant per namespace keeps `from.namespace` exact. `generateExisting` covers namespaces that already exist.
-
-```yaml
-apiVersion: kyverno.io/v1
-kind: ClusterPolicy
-metadata:
-  name: kubewaf-tenant-referencegrant
-spec:
-  generateExisting: true
-  rules:
-    - name: grant-wafpolicy-to-baseline
-      match:
-        any:
-          - resources:
-              kinds:
-                - Namespace
-              selector:
-                matchExpressions:
-                  - key: projectcapsule.dev/tenant
-                    operator: Exists
-      generate:
-        apiVersion: gateway.networking.k8s.io/v1
-        kind: ReferenceGrant
-        name: "{{ request.object.metadata.name }}-baseline"
-        namespace: waf-system
-        synchronize: true
-        data:
-          spec:
-            from:
-              - group: waf.kubewaf.io
-                kind: WAFPolicy
-                namespace: "{{ request.object.metadata.name }}"
-            to:
-              - group: waf.kubewaf.io
-                kind: RuleSet
-                name: baseline
-```
-
-Appending `from` entries onto one shared grant is the other shape. A per-namespace grant is easier to delete when the tenant namespace goes away (`synchronize: true`).
+Kyverno does not copy grants. `config/samples/kyverno/enforce-score.yaml` calls `POST /v1/score`, which uses the same `Permit` check as the controller. A RuleSet this namespace may not use sets `error`, and the sample denies that request. The deny message stays non-empty.
 
 ## Shared CRS settings
 
@@ -74,7 +30,7 @@ Appending `from` entries onto one shared grant is the other shape. A per-namespa
 Precedence, highest first:
 
 1. A `CRS` reached through a `RuleSet` in the WAFPolicy's own namespace.
-2. A `CRS` reached through a `RuleSet` in another namespace (that hop needs a ReferenceGrant).
+2. A `CRS` reached through a `RuleSet` in another namespace. The RuleSet's `allowedNamespaces` must permit the WAFPolicy namespace. When the CRS object itself is in a third namespace, that CRS object's `allowedNamespaces` must permit the RuleSet's namespace.
 
 The RuleSet that names the `CRS` decides the level. The namespace of the `CRS` object does not. The winner replaces every lower source entirely: fields are not merged, and only the winner's setvars are emitted before `Include @owasp_crs`. `CRSConflict` is reserved for two `CRS` objects that tie at the highest present level. No `CRS` object means paranoia 1 and the CRS defaults.
 
@@ -97,9 +53,9 @@ Presets belong in step 4, so they can exclude a CRS target after the pseudo-head
 
 An unconditional `SecAction` whose only `ctl` actions are `ruleRemoveById`, `ruleRemoveByTag`, `ruleRemoveTargetById`, or `ruleRemoveTargetByTag` is emitted as the matching `SecRuleRemove*` or `SecRuleUpdateTarget*` directive. That runs when the config is compiled, so it still skips a phase-1 CRS rule such as 921230. A `SecRule` that matches `REQUEST_FILENAME` and then runs `ctl` stays a rule: the exclusion applies only on that path, and only to rules in a later phase.
 
-A missing target sets `RulesResolved` to `NotFound`. A cross-namespace `RuleSet` with no matching grant sets `RefNotPermitted`. The extension policy is removed when the grant is the problem. `ReferenceGrant` is watched when the cluster serves `gateway.networking.k8s.io/v1`.
+A missing target sets `RulesResolved` to `NotFound`. A cross-namespace `RuleSet` whose `allowedNamespaces` does not permit the WAFPolicy namespace sets `RefNotPermitted` and names the RuleSet. The extension policy is removed. Namespace label changes and `allowedNamespaces` changes both requeue the policies that consume the set.
 
-`config/samples/waf/shared-rules/` is that layout. `waf-system` holds `block-scanners`, `block-php-probes`, `session-a-cookie` (label `kubewaf.io/tier: baseline`), `baseline-crs` at paranoia 2, RuleSet `baseline`, and the ReferenceGrant. `buttah-cloud-prod` holds `immich-crs` at paranoia 4, the Immich and OIDC exclusions (label `app.kubernetes.io/name: immich`), RuleSet `immich`, and WAFPolicy `immich`. Rule 941120 and rule 920274 are not excluded. The pseudo-header exclusion already keeps `:path` out of CRS. Matched exclusions are emitted before `Include @owasp_crs` so they also cover phase-1 rules.
+`config/samples/waf/shared-rules/` is that layout. `waf-system` holds `block-scanners`, `block-php-probes`, `session-a-cookie` (label `kubewaf.io/tier: baseline`), `baseline-crs` at paranoia 2, and RuleSet `baseline` with `allowedNamespaces` selecting `buttah-cloud-prod`. `buttah-cloud-prod` holds `immich-crs` at paranoia 4, the Immich and OIDC exclusions (label `app.kubernetes.io/name: immich`), RuleSet `immich`, and WAFPolicy `immich`. Rule 941120 and rule 920274 are not excluded. The pseudo-header exclusion already keeps `:path` out of CRS. Matched exclusions are emitted before `Include @owasp_crs` so they also cover phase-1 rules.
 
 ## Score
 

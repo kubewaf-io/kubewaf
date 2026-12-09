@@ -84,8 +84,8 @@ type WAFPolicySpec struct {
 	// RuleSetRefs selects RuleSet objects. They are expanded in order after the
 	// CRS include and the built-in pseudo-header exclusion, so a shared preset
 	// can hold exclusions. CRS setup comes from a CRS object named by one of
-	// these sets. A RuleSet in another namespace needs a ReferenceGrant in that
-	// namespace whose from is this WAFPolicy.
+	// these sets. A RuleSet in another namespace is allowed when that RuleSet's
+	// allowedNamespaces permits this namespace.
 	// +optional
 	// +kubebuilder:validation:MaxItems=16
 	RuleSetRefs []ObjectRef `json:"ruleSetRefs,omitempty"`

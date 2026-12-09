@@ -4,12 +4,10 @@
 #   kubectl create namespace feature-team
 #   an HTTPRoute named app in feature-team, parented by a Gateway in that namespace
 #   the platform EnvoyProxy and composer module on that Gateway
-#   Gateway API ReferenceGrant v1 already installed by the platform (this file does not install the CRD)
-#
-# The three SecRules and the RuleSet live in security-team. The ReferenceGrant
-# in security-team allows a WAFPolicy in feature-team to name RuleSet scanners.
-# A nested RuleSet in another namespace would need its own grant for kind RuleSet,
-# not this WAFPolicy grant.
+# The three SecRules and the RuleSet live in security-team. allowedNamespaces
+# selects feature-team by kubernetes.io/metadata.name, which the API server sets.
+# A nested RuleSet in another namespace needs its own allowedNamespaces. A
+# cross-namespace SecRule name is refused; share the RuleSet instead.
 apiVersion: seclang.kubewaf.io/v1alpha1
 kind: SecRule
 metadata:
@@ -91,6 +89,13 @@ metadata:
   name: scanners
   namespace: security-team
 spec:
+  allowedNamespaces:
+    from: Selector
+    selector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: In
+          values: [feature-team]
   ruleRefs:
     - group: seclang.kubewaf.io
       kind: SecRule
@@ -101,21 +106,6 @@ spec:
     - group: seclang.kubewaf.io
       kind: SecRule
       name: block-nessus
----
-apiVersion: gateway.networking.k8s.io/v1
-kind: ReferenceGrant
-metadata:
-  name: feature-team-scanners
-  namespace: security-team
-spec:
-  from:
-    - group: waf.kubewaf.io
-      kind: WAFPolicy
-      namespace: feature-team
-  to:
-    - group: waf.kubewaf.io
-      kind: RuleSet
-      name: scanners
 ---
 apiVersion: waf.kubewaf.io/v1alpha1
 kind: WAFPolicy

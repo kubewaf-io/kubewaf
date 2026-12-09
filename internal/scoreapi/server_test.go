@@ -26,12 +26,12 @@ import (
 
 	seclangv1alpha1 "github.com/kubewaf-io/kubewaf/api/seclang/v1alpha1"
 	wafv1alpha1 "github.com/kubewaf-io/kubewaf/api/waf/v1alpha1"
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	ctrlmetrics "sigs.k8s.io/controller-runtime/pkg/metrics"
-	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
 )
 
 func TestEmptyWAFPolicyScores47(t *testing.T) {
@@ -112,27 +112,18 @@ func TestBaselineRuleSetScores100(t *testing.T) {
 	}
 }
 
-func TestCrossNamespaceRuleSetUsesTheGrant(t *testing.T) {
+func TestCrossNamespaceRuleSetUsesAllowedNamespaces(t *testing.T) {
 	set := &wafv1alpha1.RuleSet{
 		ObjectMeta: metav1.ObjectMeta{Name: "baseline", Namespace: "security"},
-	}
-	name := gatewayv1.ObjectName("baseline")
-	grant := &gatewayv1.ReferenceGrant{
-		ObjectMeta: metav1.ObjectMeta{Name: "allow", Namespace: "security"},
-		Spec: gatewayv1.ReferenceGrantSpec{
-			From: []gatewayv1.ReferenceGrantFrom{{
-				Group: "waf.kubewaf.io", Kind: "WAFPolicy", Namespace: "app",
-			}},
-			To: []gatewayv1.ReferenceGrantTo{{
-				Group: "waf.kubewaf.io", Kind: "RuleSet", Name: &name,
-			}},
+		Spec: wafv1alpha1.RuleSetSpec{
+			AllowedNamespaces: wafv1alpha1.AllowedNamespaces{From: wafv1alpha1.NamespacesFromAll},
 		},
 	}
 	refs := []wafv1alpha1.ObjectRef{{
 		Group: wafv1alpha1.GroupName, Kind: wafv1alpha1.KindRuleSet, Name: "baseline", Namespace: "security",
 	}}
 	body := wafpolicyBody(t, refs)
-	srv := &Server{Client: testClient(t, set, grant), RequireAuth: true, Gate: stubGate{user: "alice"}}
+	srv := &Server{Client: testClient(t, set), RequireAuth: true, Gate: stubGate{user: "alice"}}
 	req := httptest.NewRequest(http.MethodPost, "/v1/score", strings.NewReader(body))
 	req.Header.Set("Authorization", "Bearer caller")
 	rec := httptest.NewRecorder()
@@ -142,9 +133,11 @@ func TestCrossNamespaceRuleSetUsesTheGrant(t *testing.T) {
 		t.Fatal(err)
 	}
 	if rec.Code != http.StatusOK || out.Error != "" || out.Value == nil {
-		t.Fatalf("with grant: %d %s", rec.Code, rec.Body.String())
+		t.Fatalf("allowed: %d %s", rec.Code, rec.Body.String())
 	}
-	denied := &Server{Client: testClient(t, set), RequireAuth: true, Gate: stubGate{user: "alice"}}
+	closed := set.DeepCopy()
+	closed.Spec.AllowedNamespaces = wafv1alpha1.AllowedNamespaces{From: wafv1alpha1.NamespacesFromSame}
+	denied := &Server{Client: testClient(t, closed), RequireAuth: true, Gate: stubGate{user: "alice"}}
 	req = httptest.NewRequest(http.MethodPost, "/v1/score", strings.NewReader(body))
 	req.Header.Set("Authorization", "Bearer caller")
 	rec = httptest.NewRecorder()
@@ -153,8 +146,27 @@ func TestCrossNamespaceRuleSetUsesTheGrant(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
 		t.Fatal(err)
 	}
-	if rec.Code != http.StatusOK || out.Error == "" || out.Value != nil {
-		t.Fatalf("without grant: %d %s", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusOK || out.Value != nil || !strings.Contains(out.Error, "RefNotPermitted") || !strings.Contains(out.Error, "RuleSet security/baseline") {
+		t.Fatalf("denied: %d %s", rec.Code, rec.Body.String())
+	}
+
+	selected := set.DeepCopy()
+	selected.Spec.AllowedNamespaces = wafv1alpha1.AllowedNamespaces{
+		From:     wafv1alpha1.NamespacesFromSelector,
+		Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"team": "app"}},
+	}
+	ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "app", Labels: map[string]string{"team": "app"}}}
+	match := &Server{Client: testClient(t, selected, ns), RequireAuth: true, Gate: stubGate{user: "alice"}}
+	req = httptest.NewRequest(http.MethodPost, "/v1/score", strings.NewReader(body))
+	req.Header.Set("Authorization", "Bearer caller")
+	rec = httptest.NewRecorder()
+	match.ServeHTTP(rec, req)
+	out = response{}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if rec.Code != http.StatusOK || out.Error != "" || out.Value == nil {
+		t.Fatalf("selector: %d %s", rec.Code, rec.Body.String())
 	}
 }
 
@@ -194,13 +206,13 @@ func newServer(t *testing.T) *Server {
 func testClient(t *testing.T, objs ...client.Object) client.Client {
 	t.Helper()
 	scheme := runtime.NewScheme()
+	if err := corev1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
 	if err := seclangv1alpha1.AddToScheme(scheme); err != nil {
 		t.Fatal(err)
 	}
 	if err := wafv1alpha1.AddToScheme(scheme); err != nil {
-		t.Fatal(err)
-	}
-	if err := gatewayv1.Install(scheme); err != nil {
 		t.Fatal(err)
 	}
 	return fake.NewClientBuilder().WithScheme(scheme).WithObjects(objs...).Build()

@@ -12,23 +12,40 @@ Sets compose. `java-frontend` can name `java`, and `java` can name `base`. The r
 
 A selector runs only in the namespace of the object that holds it. It cannot set `namespace`.
 
-An empty `namespace` on a named ref means the referrer's namespace. A cross-namespace name needs a ReferenceGrant.
+An empty `namespace` on a named ref means the referrer's namespace.
 
-## ReferenceGrant
+## allowedNamespaces
 
-Cross-namespace names need a `gateway.networking.k8s.io/v1` `ReferenceGrant` in the **target** namespace. The operator does not install or ship that CRD. Gateway API has served `ReferenceGrant` as v1 since 1.5. This module is `sigs.k8s.io/gateway-api` v1.6.1, whose v1 type matches a 1.7 CRD that serves v1 and stores v1beta1. A cluster that only serves v1beta1 is treated as having no grant API.
+`spec.allowedNamespaces` selects which namespaces may reference the object. It follows Gateway API Listener `allowedRoutes.namespaces`.
 
-The grant is checked on the direct edge:
+```yaml
+spec:
+  allowedNamespaces:
+    from: Same # Same (default) | All | Selector
+    selector: {} # required when from is Selector, rejected otherwise
+```
 
-- `from.group`, `from.kind`, and `from.namespace` must be the referrer. A `WAFPolicy` grant does not authorize a nested `RuleSet` to `RuleSet` hop.
-- `to.group` and `to.kind` must be the target. `to.name` is that object, or empty for every name of that kind.
+`Same` allows only the object's own namespace. `All` allows every namespace. `Selector` allows namespaces whose labels match `selector`. The object's own namespace is always allowed. `selector` is required when `from` is `Selector` and must be omitted otherwise. The CRD defaults `from` to `Same` and rejects the other shapes.
 
-The target is read only after the grant matches. `RefNotPermitted` does not say whether the object exists. Same-namespace refs do not consult grants.
+A `WAFPolicy` in namespace X may use `RuleSet` R in namespace Y when X is Y, `from` is `All`, or `from` is `Selector` and X's Namespace labels match. Anything else sets `RulesResolved` to False, reason `RefNotPermitted`, with a message that names the RuleSet. A missing object is `NotFound`.
 
-If discovery does not serve `referencegrants` at v1, the operator still starts, same-namespace refs still resolve, and cross-namespace refs are `ReferenceGrantUnavailable`. Grant create and delete are watched only when that resource is served at startup. Installing the CRD later needs an operator restart before the watch exists. Removing a grant retracts the extension policy.
+The check is per hop. A `WAFPolicy` that is allowed to use a `RuleSet` does not authorize that `RuleSet` to name an object in a third namespace. `RuleSet`, `CRS`, `Include`, and `Exclusion` each carry `allowedNamespaces`, and the target's field is what permits the hop. `SecRule` and `SecAction` have no field: a cross-namespace name of those kinds is `RefNotPermitted`. Share those objects by sharing the `RuleSet` that names them in their own namespace.
 
-Label selectors are not a substitute for a missing grant.
+The controller watches `RuleSet` objects, so a changed `allowedNamespaces` requeues policies that consume them. It also watches Namespaces. A label added or removed requeues WAFPolicies, which grants access when the selector starts to match and revokes it when the selector stops.
+
+In a multi-tenant cluster (for example Capsule), tenants may be able to set labels on their own namespaces. Select on labels tenants cannot set, such as `kubernetes.io/metadata.name`, Capsule's `capsule.clastix.io/tenant`, or labels forbidden via Capsule or Kyverno. `kubernetes.io/metadata.name` is set by the API server and cannot be spoofed. A `ReferenceGrant` that named namespaces `team-a` and `team-b` becomes:
+
+```yaml
+spec:
+  allowedNamespaces:
+    from: Selector
+    selector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: In
+          values: [team-a, team-b]
+```
 
 ## Failures
 
-The walk is deterministic. A cycle, a second inclusion of the same object, a duplicate rule id, an empty selector, a depth above 8, or more than 128 expanded objects fails the policy. `RulesResolved` is False and nothing from that pass is programmed. An authorization failure also deletes the extension policy already written for that `WAFPolicy`.
+The walk is deterministic. A cycle, a second inclusion of the same object, a duplicate rule id, an empty selector, a depth above 8, or more than 128 expanded objects fails the policy. `RulesResolved` is False and nothing from that pass is programmed. `RefNotPermitted` also deletes the extension policy already written for that `WAFPolicy`.
