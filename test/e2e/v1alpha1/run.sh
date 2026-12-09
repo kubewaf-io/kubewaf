@@ -301,6 +301,7 @@ for _ in $(seq 1 30); do
   sleep 5
 done
 [[ "$DET" == "200" ]] || die "want DetectionOnly sqlmap 200, got $DET"
+# Envoy writes the error log after the response. Poll until the line shows up.
 logged=false
 for _ in $(seq 1 20); do
   probe -H 'User-Agent: sqlmap/1.0' >/dev/null || true
