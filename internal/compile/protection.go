@@ -41,6 +41,18 @@ type ProtectionInput struct {
 	RuleSetIncludes []IncludeInput
 	// Exclusions come from ruleSetRefs and same-namespace customRules.
 	Exclusions []seclangv1alpha1.Exclusion
+	// CRSWinner is "spec.crs" or "namespace/name" after precedence.
+	// CRSOverridden are the CRS objects that winner replaced. Their setvars
+	// are not emitted; Spec.CRS is already the winner.
+	CRSWinner     string
+	CRSOverridden []CRSNote
+}
+
+// CRSNote names a CRS object that lost precedence.
+type CRSNote struct {
+	Namespace string
+	Name      string
+	Paranoia  int32
 }
 
 // BuildProtection compiles a Protection to the same bundle shape SecPolicy uses.

@@ -38,33 +38,37 @@ import (
 // Removal columns are CRITICAL, ERROR, WARNING, NOTICE.
 // A lower paranoia level costs more, because those rules are the floor.
 // An unknown CRS id costs UnknownRemoval.
+// Replacing a CRS with a lower paranoia level costs ParanoiaDecrease once
+// per overridden object. An override that does not lower paranoia costs nothing.
 var Weights = struct {
-	Paranoia       [5]int
-	Blocking       int
-	DetectionOnly  int
-	Full           int
-	RequestOnly    int
-	RequestBody    int
-	ResponseBody   int
-	Baseline       int
-	TagExclusion   int
-	IDExclusion    int
-	PathExclusion  int
-	UnknownRemoval int
-	Removal        [5][4]int
+	Paranoia         [5]int
+	Blocking         int
+	DetectionOnly    int
+	Full             int
+	RequestOnly      int
+	RequestBody      int
+	ResponseBody     int
+	Baseline         int
+	TagExclusion     int
+	IDExclusion      int
+	PathExclusion    int
+	UnknownRemoval   int
+	ParanoiaDecrease int
+	Removal          [5][4]int
 }{
-	Paranoia:       [5]int{0, 10, 20, 30, 40},
-	Blocking:       8,
-	DetectionOnly:  2,
-	Full:           6,
-	RequestOnly:    2,
-	RequestBody:    3,
-	ResponseBody:   3,
-	Baseline:       10,
-	TagExclusion:   5,
-	IDExclusion:    2,
-	PathExclusion:  1,
-	UnknownRemoval: 3,
+	Paranoia:         [5]int{0, 10, 20, 30, 40},
+	Blocking:         8,
+	DetectionOnly:    2,
+	Full:             6,
+	RequestOnly:      2,
+	RequestBody:      3,
+	ResponseBody:     3,
+	Baseline:         10,
+	TagExclusion:     5,
+	IDExclusion:      2,
+	PathExclusion:    1,
+	UnknownRemoval:   3,
+	ParanoiaDecrease: 2,
 	Removal: [5][4]int{
 		{},
 		{8, 7, 5, 4},
@@ -109,6 +113,19 @@ type Input struct {
 	Rules      []seclangv1alpha1.SecRule
 	Actions    []seclangv1alpha1.SecAction
 	Exclusions []seclangv1alpha1.Exclusion
+	// CRSWinner is "spec.crs" or "namespace/name". Overridden are CRS objects
+	// that winner replaced. A decrease in paranoia costs Weights.ParanoiaDecrease
+	// per overridden object. An override that does not lower paranoia is an
+	// info finding and costs nothing.
+	CRSWinner  string
+	Overridden []OverriddenCRS
+}
+
+// OverriddenCRS is a CRS object replaced by a higher-precedence source.
+type OverriddenCRS struct {
+	Namespace string
+	Name      string
+	Paranoia  int32
 }
 
 // Result is the clamped score and the findings that explain it.
@@ -137,6 +154,7 @@ func Compute(in Input) Result {
 		level = 1
 	}
 	add(Weights.Paranoia[level], "paranoia "+strconv.Itoa(int(level)), nil)
+	findings = append(findings, crsOverrideFindings(in, level)...)
 
 	mode := in.Spec.Mode
 	if mode == "" {
@@ -191,6 +209,31 @@ func Compute(in Input) Result {
 		sum = 100
 	}
 	return Result{Value: int32(sum), Grade: grade(int32(sum)), Findings: findings}
+}
+
+func crsOverrideFindings(in Input, level int32) []wafv1alpha1.Finding {
+	if in.CRSWinner == "" || len(in.Overridden) == 0 {
+		return nil
+	}
+	var out []wafv1alpha1.Finding
+	for _, o := range in.Overridden {
+		name := o.Namespace + "/" + o.Name
+		out = append(out, wafv1alpha1.Finding{
+			Points: 0,
+			Reason: "CRSOverridden " + name + " by " + in.CRSWinner,
+		})
+		over := o.Paranoia
+		if over == 0 {
+			over = 1
+		}
+		if level < over {
+			out = append(out, wafv1alpha1.Finding{
+				Points: int32(-Weights.ParanoiaDecrease),
+				Reason: "CRS paranoia decreased versus " + name,
+			})
+		}
+	}
+	return out
 }
 
 func exclusionFindings(obj *seclangv1alpha1.Exclusion, seen map[int]struct{}) []wafv1alpha1.Finding {

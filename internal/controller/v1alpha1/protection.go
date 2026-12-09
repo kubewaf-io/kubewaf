@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	egv1a1 "github.com/envoyproxy/gateway/api/v1alpha1"
@@ -122,7 +123,11 @@ func (r *ProtectionReconciler) reconcile(ctx context.Context, p provider.Provide
 		}
 		return r.finish(ctx, obj, requeue)
 	}
-	setCondition(&obj.Status.Conditions, obj.Generation, conditionRulesResolved, metav1.ConditionTrue, reasonReady, "rules are ready")
+	ready := "rules are ready"
+	if msg := crsReadyMessage(input); msg != "" {
+		ready = msg
+	}
+	setCondition(&obj.Status.Conditions, obj.Generation, conditionRulesResolved, metav1.ConditionTrue, reasonReady, ready)
 
 	conflict, message, err := r.dualAttachment(ctx, obj)
 	if err != nil {
@@ -215,12 +220,33 @@ func applyScore(obj *wafv1alpha1.Protection, in compile.ProtectionInput, sets []
 		Rules:      append(append([]seclangv1alpha1.SecRule{}, in.Rules...), in.RuleSetRules...),
 		Actions:    append(append([]seclangv1alpha1.SecAction{}, in.Actions...), in.RuleSetActions...),
 		Exclusions: in.Exclusions,
+		CRSWinner:  in.CRSWinner,
+		Overridden: scoreOverrides(in.CRSOverridden),
 	})
 	obj.Status.Score = &wafv1alpha1.ScoreStatus{
 		Value: got.Value, Grade: got.Grade, ObservedGeneration: obj.Generation,
 	}
 	obj.Status.Findings = got.Findings
 	score.Set(obj.Namespace, obj.Name, got.Value)
+}
+
+func crsReadyMessage(in compile.ProtectionInput) string {
+	if in.CRSWinner == "" || len(in.CRSOverridden) == 0 {
+		return ""
+	}
+	names := make([]string, len(in.CRSOverridden))
+	for i, o := range in.CRSOverridden {
+		names[i] = o.Namespace + "/" + o.Name
+	}
+	return "rules are ready; " + in.CRSWinner + " overrode " + strings.Join(names, ", ")
+}
+
+func scoreOverrides(notes []compile.CRSNote) []score.OverriddenCRS {
+	out := make([]score.OverriddenCRS, len(notes))
+	for i, n := range notes {
+		out[i] = score.OverriddenCRS{Namespace: n.Namespace, Name: n.Name, Paranoia: n.Paranoia}
+	}
+	return out
 }
 
 func scoreSets(sets []resolve.SetInfo) []score.Included {
@@ -322,7 +348,7 @@ func (r *ProtectionReconciler) resolveRuleSets(ctx context.Context, obj *wafv1al
 			return in, exp.Sets, false, reasonDuplicateID, fmt.Sprintf("id %d is used by %s and %s", rule.Spec.Metadata.ID, prev, key)
 		}
 	}
-	effective, err := resolve.OneCRS(in.Spec.CRS, exp.CRS)
+	choice, err := resolve.SelectCRS(obj.Namespace, in.Spec.CRS, exp.CRS)
 	if err != nil {
 		var re *resolve.Error
 		if errors.As(err, &re) {
@@ -330,12 +356,25 @@ func (r *ProtectionReconciler) resolveRuleSets(ctx context.Context, obj *wafv1al
 		}
 		return in, exp.Sets, false, reasonInvalid, err.Error()
 	}
-	in.Spec.CRS = effective
+	in = applyCRSChoice(in, choice)
 	in.RuleSetRules = exp.Input.Rules
 	in.RuleSetActions = exp.Input.Actions
 	in.RuleSetIncludes = exp.Input.Includes
 	in.Exclusions = append(in.Exclusions, exp.Exclusions...)
 	return in, exp.Sets, true, "", ""
+}
+
+func applyCRSChoice(in compile.ProtectionInput, choice resolve.CRSChoice) compile.ProtectionInput {
+	in.Spec.CRS = choice.Spec
+	in.CRSWinner = choice.Winner
+	for _, hit := range choice.Overridden {
+		in.CRSOverridden = append(in.CRSOverridden, compile.CRSNote{
+			Namespace: hit.Object.Namespace,
+			Name:      hit.Object.Name,
+			Paranoia:  hit.Object.Spec.Paranoia,
+		})
+	}
+	return in
 }
 
 func (r *ProtectionReconciler) dualAttachment(ctx context.Context, obj *wafv1alpha1.Protection) (bool, string, error) {

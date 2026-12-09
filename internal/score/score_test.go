@@ -91,6 +91,44 @@ func TestDefaultsAndClamp(t *testing.T) {
 	}
 }
 
+func TestCRSOverrideFindings(t *testing.T) {
+	higher := Compute(Input{
+		Spec:      wafv1alpha1.ProtectionSpec{CRS: &seclangv1alpha1.CRSSpec{Paranoia: 4}},
+		CRSWinner: "buttah-cloud-prod/immich-crs",
+		Overridden: []OverriddenCRS{{
+			Namespace: "waf-system", Name: "baseline-crs", Paranoia: 2,
+		}},
+	})
+	if !hasReason(higher, "CRSOverridden waf-system/baseline-crs by buttah-cloud-prod/immich-crs") {
+		t.Fatalf("%+v", higher.Findings)
+	}
+	if hasReason(higher, "CRS paranoia decreased versus waf-system/baseline-crs") {
+		t.Fatalf("raising paranoia was penalized: %+v", higher.Findings)
+	}
+	lower := Compute(Input{
+		Spec:      wafv1alpha1.ProtectionSpec{CRS: &seclangv1alpha1.CRSSpec{Paranoia: 2}},
+		CRSWinner: "spec.crs",
+		Overridden: []OverriddenCRS{{
+			Namespace: "waf-system", Name: "baseline-crs", Paranoia: 4,
+		}},
+	})
+	if pointsFor(lower, "CRS paranoia decreased versus waf-system/baseline-crs") != int32(-Weights.ParanoiaDecrease) {
+		t.Fatalf("%+v", lower.Findings)
+	}
+	if pointsFor(lower, "CRSOverridden waf-system/baseline-crs by spec.crs") != 0 || !hasReason(lower, "CRSOverridden waf-system/baseline-crs by spec.crs") {
+		t.Fatalf("%+v", lower.Findings)
+	}
+}
+
+func hasReason(got Result, reason string) bool {
+	for _, f := range got.Findings {
+		if f.Reason == reason {
+			return true
+		}
+	}
+	return false
+}
+
 func ctlAction(id int, value string) seclangv1alpha1.SecAction {
 	return seclangv1alpha1.SecAction{Spec: seclangv1alpha1.SecActionSpec{
 		Metadata: seclangv1alpha1.Metadata{ID: id, Phase: 1},

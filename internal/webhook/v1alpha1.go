@@ -224,7 +224,7 @@ func (v *ProtectionV1Alpha1) admitRuleSetRefs(ctx context.Context, obj *wafv1alp
 		Group: "waf.kubewaf.io", Kind: "Protection", Namespace: obj.Namespace, Name: obj.Name,
 	}, obj.Spec.RuleSetRefs)
 	if err == nil {
-		if _, crsErr := resolve.OneCRS(obj.Spec.CRS, exp.CRS); crsErr != nil {
+		if _, crsErr := resolve.SelectCRS(obj.Namespace, obj.Spec.CRS, exp.CRS); crsErr != nil {
 			return invalidValue("waf.kubewaf.io", "Protection", obj.Name, field.NewPath("spec").Child("crs"), resolve.ReasonCRSConflict, crsErr)
 		}
 		return nil

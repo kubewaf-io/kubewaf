@@ -207,20 +207,12 @@ func TestRuleSetNamesCRSInTheSameNamespace(t *testing.T) {
 	exp, err := New(testClient(t, obj, preset, allow)).Expand(context.Background(), Referrer{
 		Group: "waf.kubewaf.io", Kind: "Protection", Namespace: "buttah-cloud-prod", Name: "immich",
 	}, []seclangv1alpha1.ObjectRef{refNamed(seclangv1alpha1.KindRuleSet, "preset-immich", "waf-security")})
-	if err != nil || len(exp.CRS) != 1 || exp.CRS[0].Spec.Paranoia != 4 {
-		t.Fatal(err, len(exp.CRS))
+	if err != nil || len(exp.CRS) != 1 || exp.CRS[0].Object.Spec.Paranoia != 4 || exp.CRS[0].RuleSetNamespace != "waf-security" {
+		t.Fatal(err, exp.CRS)
 	}
-	got, err := OneCRS(nil, exp.CRS)
-	if err != nil || got == nil || got.Paranoia != 4 {
+	got, err := SelectCRS("buttah-cloud-prod", nil, exp.CRS)
+	if err != nil || got.Spec == nil || got.Spec.Paranoia != 4 || got.Winner != "waf-security/crs-pl4-media" {
 		t.Fatal(err, got)
-	}
-	if _, err := OneCRS(&seclangv1alpha1.CRSSpec{Paranoia: 1}, exp.CRS); reason(err) != ReasonCRSConflict {
-		t.Fatal(err)
-	}
-	second := obj.DeepCopy()
-	second.Name = "other"
-	if _, err := OneCRS(nil, []seclangv1alpha1.CRS{*obj, *second}); reason(err) != ReasonCRSConflict {
-		t.Fatal(err)
 	}
 }
 

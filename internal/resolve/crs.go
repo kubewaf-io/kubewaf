@@ -17,35 +17,82 @@ limitations under the License.
 package resolve
 
 import (
-	"fmt"
+	"slices"
 	"strings"
 
 	seclangv1alpha1 "github.com/kubewaf-io/kubewaf/api/seclang/v1alpha1"
 )
 
-// OneCRS returns the single CRS setup for a Protection.
-// Inline spec.crs and resolved CRS objects do not combine. Two resolved
-// objects are a conflict. Removals on the inline object are not added to a
-// referenced CRS.
-func OneCRS(inline *seclangv1alpha1.CRSSpec, found []seclangv1alpha1.CRS) (*seclangv1alpha1.CRSSpec, error) {
-	if inline != nil && len(found) > 0 {
-		return nil, &Error{Reason: ReasonCRSConflict, Message: fmt.Sprintf(
-			"spec.crs and CRS %s both set CRS settings", crsNames(found))}
-	}
-	if len(found) > 1 {
-		return nil, &Error{Reason: ReasonCRSConflict, Message: "more than one CRS object: " + crsNames(found)}
-	}
-	if len(found) == 1 {
-		spec := found[0].Spec
-		return &spec, nil
-	}
-	return inline, nil
+// CRSHit is a CRS object and the RuleSet that named it.
+// Precedence uses the RuleSet namespace, not the CRS object's namespace.
+type CRSHit struct {
+	Object           seclangv1alpha1.CRS
+	RuleSetNamespace string
+	RuleSetName      string
 }
 
-func crsNames(found []seclangv1alpha1.CRS) string {
-	parts := make([]string, len(found))
-	for i, obj := range found {
-		parts[i] = obj.Namespace + "/" + obj.Name
+// CRSChoice is the winning CRS setup. Lower sources are replaced entirely.
+type CRSChoice struct {
+	// Spec is a copy of the winner. Nil when the Protection has no CRS source.
+	Spec *seclangv1alpha1.CRSSpec
+	// Winner is "spec.crs" or "namespace/name". Empty when Spec is nil.
+	Winner string
+	// Overridden are the CRS objects the winner replaced.
+	Overridden []CRSHit
+}
+
+const (
+	crsLevelRemote = 0
+	crsLevelLocal  = 1
+)
+
+// SelectCRS picks one CRS source for a Protection.
+// Precedence, highest first: inline spec.crs, a CRS reached through a RuleSet
+// in the Protection namespace, a CRS reached through a RuleSet in another
+// namespace. The winner replaces lower sources entirely. CRSConflict is
+// returned only when two CRS objects tie at the highest present level.
+func SelectCRS(protectionNamespace string, inline *seclangv1alpha1.CRSSpec, found []CRSHit) (CRSChoice, error) {
+	if inline != nil {
+		spec := *inline
+		return CRSChoice{Spec: &spec, Winner: "spec.crs", Overridden: found}, nil
 	}
+	best := crsLevelRemote - 1
+	var winners, rest []CRSHit
+	for _, hit := range found {
+		level := crsLevelRemote
+		if protectionNamespace != "" && hit.RuleSetNamespace == protectionNamespace {
+			level = crsLevelLocal
+		}
+		switch {
+		case level > best:
+			rest = append(rest, winners...)
+			winners = []CRSHit{hit}
+			best = level
+		case level == best:
+			winners = append(winners, hit)
+		default:
+			rest = append(rest, hit)
+		}
+	}
+	if len(winners) == 0 {
+		return CRSChoice{}, nil
+	}
+	if len(winners) > 1 {
+		return CRSChoice{}, &Error{Reason: ReasonCRSConflict, Message: "CRS objects tie: " + hitNames(winners)}
+	}
+	spec := winners[0].Object.Spec
+	return CRSChoice{
+		Spec:       &spec,
+		Winner:     winners[0].Object.Namespace + "/" + winners[0].Object.Name,
+		Overridden: rest,
+	}, nil
+}
+
+func hitNames(found []CRSHit) string {
+	parts := make([]string, len(found))
+	for i, hit := range found {
+		parts[i] = hit.Object.Namespace + "/" + hit.Object.Name
+	}
+	slices.Sort(parts)
 	return strings.Join(parts, ", ")
 }

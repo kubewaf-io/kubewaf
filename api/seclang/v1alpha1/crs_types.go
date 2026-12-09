@@ -18,11 +18,14 @@ package v1alpha1
 
 import metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-// CRS is a reusable CRS setup. A RuleSet names it, and a
-// Protection that resolves exactly one CRS uses these settings instead of
-// spec.crs. Setvars are emitted before Include @owasp_crs. Removals and
-// target updates are emitted after that include, wherever the object sits
-// in the RuleSet.
+// CRS is a reusable CRS setup. A RuleSet names it. When several sources set
+// CRS tuning for one Protection, the highest precedence wins and replaces
+// the others entirely. Precedence is inline Protection.spec.crs, then a CRS
+// reached through a RuleSet in the Protection's namespace, then a CRS reached
+// through a RuleSet in another namespace. The RuleSet that names the CRS
+// decides that level, not the namespace of the CRS object. Two CRS objects
+// at the winning level are a conflict. Only the winner's setvars are emitted
+// before Include @owasp_crs.
 // +kubebuilder:object:root=true
 // +kubebuilder:resource:path=crs,scope=Namespaced,shortName=crsc,categories=waf;security
 // +kubebuilder:printcolumn:name="Paranoia",type=integer,JSONPath=`.spec.paranoia`

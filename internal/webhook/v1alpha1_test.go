@@ -201,9 +201,22 @@ func TestProtectionRuleSetRefs(t *testing.T) {
 	both.Spec.RuleSetRefs[0].Namespace = ""
 	both.Spec.CRS = &seclangv1alpha1.CRSSpec{Paranoia: 1}
 	v.Client = webhookClient(t, rule, withCRS, crs)
-	_, err = v.ValidateCreate(t.Context(), both)
+	if _, err := v.ValidateCreate(t.Context(), both); err != nil {
+		t.Fatalf("inline wins over a CRS object: %v", err)
+	}
+	second := crs.DeepCopy()
+	second.Name = "other"
+	withTwo := withCRS.DeepCopy()
+	withTwo.Spec.RuleRefs = append(withTwo.Spec.RuleRefs, seclangv1alpha1.ObjectRef{
+		Group: seclangv1alpha1.GroupName, Kind: seclangv1alpha1.KindCRS, Name: "other",
+	})
+	tie := both.DeepCopy()
+	tie.Name = "tie"
+	tie.Spec.CRS = nil
+	v.Client = webhookClient(t, rule, withTwo, crs, second)
+	_, err = v.ValidateCreate(t.Context(), tie)
 	if err == nil || !strings.Contains(err.Error(), resolve.ReasonCRSConflict) {
-		t.Fatalf("inline and CRS object: %v", err)
+		t.Fatalf("two CRS objects at one level: %v", err)
 	}
 }
 

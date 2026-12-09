@@ -78,8 +78,11 @@ type ProtectionSpec struct {
 	ResponseBodyAccess *bool `json:"responseBodyAccess,omitempty"`
 
 	// CRS tunes the embedded ruleset. The two CRS includes are always emitted.
-	// A Protection that does not want CRS is a SecPolicy. This inline object
-	// and a CRS object reached through ruleSetRefs are mutually exclusive.
+	// A Protection that does not want CRS is a SecPolicy.
+	// Precedence, highest first: this inline object, a CRS reached through a
+	// RuleSet in this namespace, a CRS reached through a RuleSet in another
+	// namespace. The winner replaces lower sources entirely. Two CRS objects
+	// that tie at the highest present level are rejected as CRSConflict.
 	// +optional
 	CRS *seclangv1alpha1.CRSSpec `json:"crs,omitempty"`
 

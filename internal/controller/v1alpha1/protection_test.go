@@ -25,7 +25,6 @@ import (
 	egv1a1 "github.com/envoyproxy/gateway/api/v1alpha1"
 	seclangv1alpha1 "github.com/kubewaf-io/kubewaf/api/seclang/v1alpha1"
 	wafv1alpha1 "github.com/kubewaf-io/kubewaf/api/waf/v1alpha1"
-	"github.com/kubewaf-io/kubewaf/internal/resolve"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -181,10 +180,10 @@ func TestProtectionRuleSetRefs(t *testing.T) {
 	}
 }
 
-func TestProtectionCRSObjectReplacesInline(t *testing.T) {
+func TestProtectionCRSPrecedence(t *testing.T) {
 	crs := &seclangv1alpha1.CRS{
 		ObjectMeta: metav1.ObjectMeta{Name: "crs-pl4-media", Namespace: "default"},
-		Spec: seclangv1alpha1.CRSSpec{Paranoia: 4},
+		Spec:       seclangv1alpha1.CRSSpec{Paranoia: 4},
 	}
 	set := &seclangv1alpha1.RuleSet{
 		ObjectMeta: metav1.ObjectMeta{Name: "media", Namespace: "default"},
@@ -243,9 +242,21 @@ func TestProtectionCRSObjectReplacesInline(t *testing.T) {
 		t.Fatal(err)
 	}
 	cond := meta.FindStatusCondition(got.Status.Conditions, conditionRulesResolved)
-	if cond == nil || cond.Reason != resolve.ReasonCRSConflict {
-		t.Fatalf("conflict %+v", cond)
+	if cond == nil || cond.Status != metav1.ConditionTrue || !strings.Contains(cond.Message, "spec.crs overrode default/crs-pl4-media") {
+		t.Fatalf("override message %+v", cond)
 	}
+	if !findingReason(got, "CRSOverridden default/crs-pl4-media by spec.crs") {
+		t.Fatalf("findings %+v", got.Status.Findings)
+	}
+}
+
+func findingReason(obj *wafv1alpha1.Protection, reason string) bool {
+	for _, f := range obj.Status.Findings {
+		if f.Reason == reason {
+			return true
+		}
+	}
+	return false
 }
 
 func newProtectionReconciler(c client.Client) *ProtectionReconciler {

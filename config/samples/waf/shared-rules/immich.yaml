@@ -1,21 +1,24 @@
-# Security team namespace. App teams attach RuleSets through a ReferenceGrant
-# whose from.kind is Protection. Presets in this namespace need no grant to
-# name CRS and Exclusion objects here.
+# Platform namespace. App teams attach the baseline RuleSet through a
+# ReferenceGrant whose from.kind is Protection. The baseline CRS is paranoia 2.
+# An app namespace overrides it with its own CRS; that object wins because its
+# RuleSet is in the Protection's namespace.
 apiVersion: v1
 kind: Namespace
 metadata:
-  name: waf-security
+  name: waf-system
 ---
 apiVersion: v1
 kind: Namespace
 metadata:
   name: buttah-cloud-prod
+  labels:
+    projectcapsule.dev/tenant: buttah-cloud
 ---
 apiVersion: seclang.kubewaf.io/v1alpha1
 kind: SecRule
 metadata:
   name: block-scanners
-  namespace: waf-security
+  namespace: waf-system
   labels:
     kubewaf.io/tier: baseline
 spec:
@@ -42,7 +45,7 @@ apiVersion: seclang.kubewaf.io/v1alpha1
 kind: SecRule
 metadata:
   name: block-php-probes
-  namespace: waf-security
+  namespace: waf-system
   labels:
     kubewaf.io/tier: baseline
 spec:
@@ -68,7 +71,9 @@ apiVersion: seclang.kubewaf.io/v1alpha1
 kind: Exclusion
 metadata:
   name: session-a-cookie
-  namespace: waf-security
+  namespace: waf-system
+  labels:
+    kubewaf.io/tier: baseline
 spec:
   reason: Envoy Gateway session cookie Session-A is a base64 protobuf, not SQLi
   rules:
@@ -76,10 +81,66 @@ spec:
   targets: ["REQUEST_COOKIES:Session-A"]
 ---
 apiVersion: seclang.kubewaf.io/v1alpha1
+kind: CRS
+metadata:
+  name: baseline-crs
+  namespace: waf-system
+spec:
+  paranoia: 2
+---
+apiVersion: seclang.kubewaf.io/v1alpha1
+kind: RuleSet
+metadata:
+  name: baseline
+  namespace: waf-system
+  labels:
+    kubewaf.io/tier: baseline
+spec:
+  ruleRefs:
+    - group: seclang.kubewaf.io
+      kind: SecRule
+      selector:
+        matchLabels:
+          kubewaf.io/tier: baseline
+    - group: seclang.kubewaf.io
+      kind: Exclusion
+      selector:
+        matchLabels:
+          kubewaf.io/tier: baseline
+    - group: seclang.kubewaf.io
+      kind: CRS
+      name: baseline-crs
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: ReferenceGrant
+metadata:
+  name: buttah-cloud-prod-baseline
+  namespace: waf-system
+spec:
+  from:
+    - group: waf.kubewaf.io
+      kind: Protection
+      namespace: buttah-cloud-prod
+  to:
+    - group: seclang.kubewaf.io
+      kind: RuleSet
+      name: baseline
+---
+apiVersion: seclang.kubewaf.io/v1alpha1
+kind: CRS
+metadata:
+  name: immich-crs
+  namespace: buttah-cloud-prod
+spec:
+  paranoia: 4
+---
+apiVersion: seclang.kubewaf.io/v1alpha1
 kind: Exclusion
 metadata:
   name: args-c
-  namespace: waf-security
+  namespace: buttah-cloud-prod
+  labels:
+    app.kubernetes.io/name: immich
 spec:
   reason: Immich thumbnail cache key ARGS:c is not an attack
   rules:
@@ -90,7 +151,9 @@ apiVersion: seclang.kubewaf.io/v1alpha1
 kind: Exclusion
 metadata:
   name: range-921230
-  namespace: waf-security
+  namespace: buttah-cloud-prod
+  labels:
+    app.kubernetes.io/name: immich
 spec:
   reason: Video playback sends Range; 921230 is PL3 and flags every Range header
   rules:
@@ -100,7 +163,9 @@ apiVersion: seclang.kubewaf.io/v1alpha1
 kind: Exclusion
 metadata:
   name: sqli-chars-942432
-  namespace: waf-security
+  namespace: buttah-cloud-prod
+  labels:
+    app.kubernetes.io/name: immich
 spec:
   reason: PL4 arg character count flags ordinary Immich query values
   rules:
@@ -110,7 +175,9 @@ apiVersion: seclang.kubewaf.io/v1alpha1
 kind: Exclusion
 metadata:
   name: strict-chars-920273
-  namespace: waf-security
+  namespace: buttah-cloud-prod
+  labels:
+    app.kubernetes.io/name: immich
 spec:
   reason: PL4 strict byte range flags Immich API payloads; global because the rule inspects every argument
   rules:
@@ -120,7 +187,9 @@ apiVersion: seclang.kubewaf.io/v1alpha1
 kind: Exclusion
 metadata:
   name: oidc-callback-url
-  namespace: waf-security
+  namespace: buttah-cloud-prod
+  labels:
+    app.kubernetes.io/name: immich
 spec:
   reason: Keycloak callback puts the redirect in ARGS:json.url
   rules:
@@ -134,7 +203,9 @@ apiVersion: seclang.kubewaf.io/v1alpha1
 kind: Exclusion
 metadata:
   name: oidc-iss
-  namespace: waf-security
+  namespace: buttah-cloud-prod
+  labels:
+    app.kubernetes.io/name: immich
 spec:
   reason: OIDC issuer parameter is not remote file inclusion
   rules:
@@ -148,7 +219,9 @@ apiVersion: seclang.kubewaf.io/v1alpha1
 kind: Exclusion
 metadata:
   name: oidc-code
-  namespace: waf-security
+  namespace: buttah-cloud-prod
+  labels:
+    app.kubernetes.io/name: immich
 spec:
   reason: OAuth authorization code is not SQLi
   rules:
@@ -161,87 +234,18 @@ spec:
 apiVersion: seclang.kubewaf.io/v1alpha1
 kind: RuleSet
 metadata:
-  name: baseline
-  namespace: waf-security
-spec:
-  ruleRefs:
-    - group: seclang.kubewaf.io
-      kind: SecRule
-      selector:
-        matchLabels:
-          kubewaf.io/tier: baseline
----
-apiVersion: gateway.networking.k8s.io/v1
-kind: ReferenceGrant
-metadata:
-  name: buttah-cloud-prod-baseline
-  namespace: waf-security
-spec:
-  from:
-    - group: waf.kubewaf.io
-      kind: Protection
-      namespace: buttah-cloud-prod
-  to:
-    - group: seclang.kubewaf.io
-      kind: RuleSet
-      name: baseline
-    - group: seclang.kubewaf.io
-      kind: RuleSet
-      name: preset-immich
-    - group: seclang.kubewaf.io
-      kind: RuleSet
-      name: preset-oidc-keycloak
----
-apiVersion: seclang.kubewaf.io/v1alpha1
-kind: CRS
-metadata:
-  name: crs-pl4-media
-  namespace: waf-security
-spec:
-  paranoia: 4
----
-apiVersion: seclang.kubewaf.io/v1alpha1
-kind: RuleSet
-metadata:
-  name: preset-immich
-  namespace: waf-security
+  name: immich
+  namespace: buttah-cloud-prod
 spec:
   ruleRefs:
     - group: seclang.kubewaf.io
       kind: CRS
-      name: crs-pl4-media
+      name: immich-crs
     - group: seclang.kubewaf.io
       kind: Exclusion
-      name: session-a-cookie
-    - group: seclang.kubewaf.io
-      kind: Exclusion
-      name: args-c
-    - group: seclang.kubewaf.io
-      kind: Exclusion
-      name: range-921230
-    - group: seclang.kubewaf.io
-      kind: Exclusion
-      name: sqli-chars-942432
-    - group: seclang.kubewaf.io
-      kind: Exclusion
-      name: strict-chars-920273
----
-apiVersion: seclang.kubewaf.io/v1alpha1
-kind: RuleSet
-metadata:
-  name: preset-oidc-keycloak
-  namespace: waf-security
-spec:
-  ruleRefs:
-    - group: seclang.kubewaf.io
-      kind: Exclusion
-      name: oidc-callback-url
-    - group: seclang.kubewaf.io
-      kind: Exclusion
-      name: oidc-iss
-    - group: seclang.kubewaf.io
-      kind: Exclusion
-      name: oidc-code
+      selector:
+        matchLabels:
+          app.kubernetes.io/name: immich
 ---
 apiVersion: waf.kubewaf.io/v1alpha1
 kind: Protection
@@ -262,12 +266,7 @@ spec:
     - group: seclang.kubewaf.io
       kind: RuleSet
       name: baseline
-      namespace: waf-security
+      namespace: waf-system
     - group: seclang.kubewaf.io
       kind: RuleSet
-      name: preset-immich
-      namespace: waf-security
-    - group: seclang.kubewaf.io
-      kind: RuleSet
-      name: preset-oidc-keycloak
-      namespace: waf-security
+      name: immich

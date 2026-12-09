@@ -129,7 +129,7 @@ type SetInfo struct {
 type Expansion struct {
 	Input      compile.Input
 	Sets       []SetInfo
-	CRS        []seclangv1alpha1.CRS
+	CRS        []CRSHit
 	Exclusions []seclangv1alpha1.Exclusion
 }
 
@@ -155,7 +155,7 @@ type state struct {
 	count      int
 	in         compile.Input
 	sets       []SetInfo
-	crs        []seclangv1alpha1.CRS
+	crs        []CRSHit
 	exclusions []seclangv1alpha1.Exclusion
 }
 
@@ -173,7 +173,7 @@ func (s *state) expand(ctx context.Context, r *Resolver, from Referrer, ref secl
 	if err := r.authorize(ctx, from, ref.Kind, targetNS, ref.Name); err != nil {
 		return err
 	}
-	return s.expandOne(ctx, r, ref.Kind, targetNS, ref.Name, depth)
+	return s.expandOne(ctx, r, from, ref.Kind, targetNS, ref.Name, depth)
 }
 
 func (s *state) expandSelector(ctx context.Context, r *Resolver, from Referrer, ref seclangv1alpha1.ObjectRef, depth int) error {
@@ -189,14 +189,14 @@ func (s *state) expandSelector(ctx context.Context, r *Resolver, from Referrer, 
 		return &Error{Reason: ReasonSelectorEmpty, Message: fmt.Sprintf("selector matched no %s", ref.Kind)}
 	}
 	for _, name := range names {
-		if err := s.expandOne(ctx, r, ref.Kind, from.Namespace, name, depth); err != nil {
+		if err := s.expandOne(ctx, r, from, ref.Kind, from.Namespace, name, depth); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (s *state) expandOne(ctx context.Context, r *Resolver, kind, namespace, name string, depth int) error {
+func (s *state) expandOne(ctx context.Context, r *Resolver, from Referrer, kind, namespace, name string, depth int) error {
 	if s.count >= maxExpanded {
 		return &Error{Reason: ReasonDepthExceeded, Message: fmt.Sprintf("expansion stopped at %d objects", maxExpanded)}
 	}
@@ -258,7 +258,9 @@ func (s *state) expandOne(ctx context.Context, r *Resolver, kind, namespace, nam
 		if err := get(ctx, r.Client, seclangv1alpha1.KindCRS, namespace, name, obj); err != nil {
 			return err
 		}
-		s.crs = append(s.crs, *obj)
+		s.crs = append(s.crs, CRSHit{
+			Object: *obj, RuleSetNamespace: from.Namespace, RuleSetName: from.Name,
+		})
 		return nil
 	case seclangv1alpha1.KindExclusion:
 		obj := &seclangv1alpha1.Exclusion{}

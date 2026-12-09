@@ -4,14 +4,14 @@ A security team can own rules in one namespace. App teams attach them from a Pro
 
 ## Who owns what
 
-`waf-security` holds the baseline `SecRule` objects and a `RuleSet` named `baseline`. Each consuming namespace needs a `ReferenceGrant` in `waf-security`:
+`waf-system` holds the baseline `SecRule` objects, the baseline `Exclusion` objects, a `CRS` at paranoia 2, and a `RuleSet` named `baseline`. Each consuming namespace needs a `ReferenceGrant` in `waf-system`:
 
 ```yaml
 apiVersion: gateway.networking.k8s.io/v1
 kind: ReferenceGrant
 metadata:
   name: buttah-cloud-prod-baseline
-  namespace: waf-security
+  namespace: waf-system
 spec:
   from:
     - group: waf.kubewaf.io
@@ -25,7 +25,7 @@ spec:
 
 The grant's `from.kind` is `Protection`. A `SecPolicy` still needs its own grant with `from.kind: SecPolicy`. One grant does not cover both.
 
-`preset-immich` and `preset-oidc-keycloak` are RuleSets in `waf-security`, next to the CRS and Exclusion objects they name. That hop is same-namespace, so it needs no grant. The Protection in `buttah-cloud-prod` names all three RuleSets with `namespace: waf-security`, and the grant's `to` list includes each name.
+The app namespace holds its own `CRS`, `Exclusion` objects, and a `RuleSet` that names them. That hop is same-namespace, so it needs no grant. The Protection in `buttah-cloud-prod` names `baseline` in `waf-system` and `immich` in its own namespace. The grant's `to` list is only `baseline`.
 
 Kyverno can create that grant for every tenant namespace. One ReferenceGrant per namespace keeps `from.namespace` exact. `generateExisting` covers namespaces that already exist.
 
@@ -37,7 +37,7 @@ metadata:
 spec:
   generateExisting: true
   rules:
-    - name: grant-protection-to-presets
+    - name: grant-protection-to-baseline
       match:
         any:
           - resources:
@@ -50,8 +50,8 @@ spec:
       generate:
         apiVersion: gateway.networking.k8s.io/v1
         kind: ReferenceGrant
-        name: "{{ request.object.metadata.name }}-presets"
-        namespace: waf-security
+        name: "{{ request.object.metadata.name }}-baseline"
+        namespace: waf-system
         synchronize: true
         data:
           spec:
@@ -63,23 +63,25 @@ spec:
               - group: seclang.kubewaf.io
                 kind: RuleSet
                 name: baseline
-              - group: seclang.kubewaf.io
-                kind: RuleSet
-                name: preset-immich
-              - group: seclang.kubewaf.io
-                kind: RuleSet
-                name: preset-oidc-keycloak
 ```
 
 Appending `from` entries onto one shared grant is the other shape. A per-namespace grant is easier to delete when the tenant namespace goes away (`synchronize: true`).
 
 ## Shared CRS settings
 
-`seclang.kubewaf.io/v1alpha1` `CRS` holds tuning only: `paranoia` (`tx.blocking_paranoia_level`), optional `detectionParanoia` (`tx.detection_paranoia_level`, the level at which rules execute; it must be at least `paranoia`), and the anomaly thresholds. Removals and target updates are `Exclusion` objects. A `RuleSet` names a `CRS` like any other ref. The sample object is `crs-pl4-media` (paranoia 4) in `waf-security`, referenced from the `preset-immich` RuleSet. The Immich Protection does not set `spec.crs`.
+`seclang.kubewaf.io/v1alpha1` `CRS` holds tuning only: `paranoia` (`tx.blocking_paranoia_level`), optional `detectionParanoia` (`tx.detection_paranoia_level`, the level at which rules execute; it must be at least `paranoia`), and the anomaly thresholds. Removals and target updates are `Exclusion` objects. A `RuleSet` names a `CRS` like any other ref.
 
-A Protection has one CRS source. Inline `spec.crs` together with a resolved `CRS` object, or two resolved `CRS` objects, sets `RulesResolved` to `CRSConflict` and the webhook rejects the object.
+Precedence, highest first:
 
-Where the `CRS` object sits in the RuleSet does not change the SecLang. Its setvars are the paranoia action before `Include @owasp_crs`. Its removals and target updates are emitted after that include, with the other CRS exclusions, before `postDirectives`. The score uses that effective setup, so a Protection with only a referenced CRS is scored as if those fields were inline. `paranoia` is the blocking level in the score. A higher `detectionParanoia` does not add points.
+1. Inline `Protection.spec.crs`.
+2. A `CRS` reached through a `RuleSet` in the Protection's own namespace.
+3. A `CRS` reached through a `RuleSet` in another namespace (that hop needs a ReferenceGrant).
+
+The RuleSet that names the `CRS` decides the level. The namespace of the `CRS` object does not. The winner replaces every lower source entirely: fields are not merged, and only the winner's setvars are emitted before `Include @owasp_crs`. `CRSConflict` is reserved for two `CRS` objects that tie at the highest present level. Inline `spec.crs` does not tie with a `CRS` object; it wins.
+
+The sample puts `baseline-crs` (paranoia 2) on `waf-system/baseline` and `immich-crs` (paranoia 4) on `buttah-cloud-prod/immich`. The Protection names both RuleSets and does not set `spec.crs`, so `immich-crs` wins and `baseline-crs` is overridden. `status.conditions` `RulesResolved` says which source won. `status.findings` has one `CRSOverridden namespace/name by winner` line per replaced object, with 0 points. If the winner's paranoia is lower than an overridden object's paranoia, that object also adds a finding worth -2 (`Weights.ParanoiaDecrease`). Raising paranoia does not cost points.
+
+The score uses the winning setup, so a Protection with only a referenced CRS is scored as if those fields were inline. `paranoia` is the blocking level in the score. A higher `detectionParanoia` does not add points.
 
 ## Order
 
@@ -99,7 +101,7 @@ An unconditional `SecAction` whose only `ctl` actions are `ruleRemoveById`, `rul
 
 A missing target sets `RulesResolved` to `NotFound`. A cross-namespace `RuleSet` with no matching grant sets `RefNotPermitted`. The extension policy is removed when the grant is the problem. `ReferenceGrant` is watched when the cluster serves `gateway.networking.k8s.io/v1`.
 
-`config/samples/waf/shared-rules/` is the Immich shape: baseline, `crs-pl4-media` (paranoia 4 only), Exclusion objects for the Immich and OIDC false positives, the two presets, the grant, and the Protection. Rule 941120 and rule 920274 are not excluded. The pseudo-header exclusion already keeps `:path` out of CRS. Matched exclusions are emitted before `Include @owasp_crs` so they also cover phase-1 rules.
+`config/samples/waf/shared-rules/` is that layout. `waf-system` holds `block-scanners`, `block-php-probes`, `session-a-cookie` (label `kubewaf.io/tier: baseline`), `baseline-crs` at paranoia 2, RuleSet `baseline`, and the ReferenceGrant. `buttah-cloud-prod` holds `immich-crs` at paranoia 4, the Immich and OIDC exclusions (label `app.kubernetes.io/name: immich`), RuleSet `immich`, and Protection `immich`. Rule 941120 and rule 920274 are not excluded. The pseudo-header exclusion already keeps `:path` out of CRS. Matched exclusions are emitted before `Include @owasp_crs` so they also cover phase-1 rules.
 
 ## Score
 
@@ -117,6 +119,8 @@ The weights live in `internal/score.Weights` and nowhere else.
 | Request body access | +3 |
 | Response body access | +3 |
 | A referenced `RuleSet` named `baseline`, or labeled `kubewaf.io/tier=baseline` | +10 once |
+| `CRSOverridden` (paranoia did not decrease) | 0 |
+| Winner paranoia lower than an overridden CRS | -2 per overridden object |
 
 Removing a CRS rule costs more at a lower paranoia level. Columns are CRITICAL, ERROR, WARNING, NOTICE:
 
@@ -205,10 +209,10 @@ Optional: append the baseline `RuleSet` when it is not already listed. Delete th
               group: seclang.kubewaf.io
               kind: RuleSet
               name: baseline
-              namespace: waf-security
+              namespace: waf-system
 ```
 
-Validate a shared `CRS` object on its own. `|| `2`` above lets a Protection with no `spec.crs` through the paranoia check.
+Validate a `CRS` object in an app namespace. `|| `2`` above lets a Protection with no `spec.crs` through the inline check, because that Protection takes the winning `CRS` object. This policy is the floor on that object. It matches namespaces labeled `projectcapsule.dev/tenant`, so an app override cannot drop below paranoia 2. `waf-system` is not labeled, and the platform baseline stays whatever that namespace sets.
 
 ```yaml
 apiVersion: kyverno.io/v1
@@ -219,14 +223,18 @@ spec:
   validationFailureAction: Enforce
   background: true
   rules:
-    - name: crs-paranoia-and-floor-rules
+    - name: app-crs-paranoia-at-least-2
       match:
         any:
           - resources:
               kinds:
                 - seclang.kubewaf.io/v1alpha1/CRS
+              namespaceSelector:
+                matchExpressions:
+                  - key: projectcapsule.dev/tenant
+                    operator: Exists
       validate:
-        message: CRS objects must set paranoia >= 2.
+        message: CRS objects in a tenant namespace must set paranoia >= 2.
         deny:
           conditions:
             any:
