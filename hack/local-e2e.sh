@@ -27,7 +27,7 @@ set -euo pipefail
 # ---------------------------------------------------------------- settings
 CLUSTER_NAME="${CLUSTER_NAME:-kubewaf-local}"
 # renovate: datasource=docker depName=kindest/node versioning=docker
-KIND_NODE_IMAGE="${KIND_NODE_IMAGE:-kindest/node:v1.37.4}"
+KIND_NODE_IMAGE="${KIND_NODE_IMAGE:-kindest/node:v1.37.0}"
 # renovate: datasource=github-releases depName=envoyproxy/gateway
 EG_VERSION="${EG_VERSION:-v1.10.0}"
 ENVOY_IMAGE="${ENVOY_IMAGE:-docker.io/envoyproxy/envoy:distroless-v1.40.2}"

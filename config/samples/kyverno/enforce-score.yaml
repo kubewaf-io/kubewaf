@@ -1,0 +1,49 @@
+# Enforce scores the Protection in the admission request.
+# POST http://kubewaf-score.kubewaf-system.svc:8090/v1/score
+# Change the host when the Helm release name or namespace differs.
+# DELETE is not matched. A status update does not change spec, so the precondition skips it.
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: kubewaf-score-enforce
+spec:
+  validationFailureAction: Enforce
+  background: false
+  rules:
+    - name: score-at-least-60
+      match:
+        any:
+          - resources:
+              kinds:
+                - waf.kubewaf.io/v1alpha1/Protection
+              operations:
+                - CREATE
+                - UPDATE
+      preconditions:
+        any:
+          - key: "{{ request.operation }}"
+            operator: Equals
+            value: CREATE
+          - key: "{{ request.object.spec }}"
+            operator: NotEquals
+            value: "{{ request.oldObject.spec }}"
+      context:
+        - name: posture
+          apiCall:
+            method: POST
+            service:
+              url: http://kubewaf-score.kubewaf-system.svc:8090/v1/score
+            data:
+              - key: object
+                value: "{{ request.object }}"
+      validate:
+        message: "Protection posture must be at least 60 ({{ posture.error || posture.grade }} {{ posture.value }}). Enforce only sees this admission request."
+        deny:
+          conditions:
+            any:
+              - key: "{{ posture.error || '' }}"
+                operator: NotEquals
+                value: ""
+              - key: "{{ posture.value || `0` }}"
+                operator: LessThan
+                value: 60

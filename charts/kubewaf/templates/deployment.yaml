@@ -41,6 +41,9 @@ spec:
             - --proxy-namespace={{ .Values.proxyNamespace }}
             - --enable-webhooks={{ .Values.webhooks.enabled }}
             - --protected-rules={{ join "," .Values.exclusion.protectedRules }}
+            {{- if .Values.score.enabled }}
+            - --score-bind-address=:{{ .Values.score.port }}
+            {{- end }}
             {{- if .Values.webhooks.enabled }}
             - --webhook-cert-path=/tmp/k8s-webhook-server/serving-certs
             {{- end }}
@@ -49,6 +52,10 @@ spec:
               containerPort: 8080
             - name: health
               containerPort: 8081
+            {{- if .Values.score.enabled }}
+            - name: score
+              containerPort: {{ .Values.score.port }}
+            {{- end }}
             {{- if .Values.webhooks.enabled }}
             - name: webhook
               containerPort: 9443

@@ -110,6 +110,23 @@
         "resources": {
             "type": "object"
         },
+        "score": {
+            "description": "POST /v1/score for a Kyverno apiCall. Plain HTTP. The Service is \u003cfullname\u003e-score.",
+            "type": "object",
+            "properties": {
+                "clientNamespace": {
+                    "description": "Namespace allowed to call the score port. Kubernetes labels this automatically.",
+                    "type": "string"
+                },
+                "enabled": {
+                    "type": "boolean"
+                },
+                "port": {
+                    "description": "Container and Service port.",
+                    "type": "integer"
+                }
+            }
+        },
         "securityContext": {
             "description": "Container securityContext. Defaults meet Pod Security restricted.",
             "type": "object",

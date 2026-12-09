@@ -260,7 +260,7 @@ spec:
                 value: 2
 ```
 
-`status.score` is written by the controller after the object is accepted, so admission cannot enforce it. A background policy can only audit it. `validationFailureAction: Audit` with `background: true` records misses in Kyverno policy reports. It does not reject the create.
+The controller writes `status.score` after admission, so a policy that only reads status sees the last reconcile. `POST /v1/score` scores the Protection in the admission request, including `ruleSetRefs`, CRS precedence, and Exclusions. Enforce uses that response. A background Audit policy on `status.score.value` catches drift after admission. See [score.md](score.md).
 
 ```yaml
 apiVersion: kyverno.io/v1

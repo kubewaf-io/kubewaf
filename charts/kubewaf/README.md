@@ -40,6 +40,8 @@ The CRDs are `SecRule`, `SecAction`, `Include`, `RuleSet`, `CRS`, `Exclusion`, `
 
 A spec change is compiled and written into that policy's inline `directives`. Envoy Gateway pushes the policy over xDS. The operator does not speak xDS.
 
+`score.enabled` (default true) serves `POST /v1/score` on `score.port` (8090). The Service name is `<fullname>-score`. The body is a Protection, `{"object": ...}`, `{"request.object": ...}`, or an AdmissionReview. The response is `{value, grade, findings}`. An unresolvable ref is HTTP 200 with an `error` field. Traffic is plain HTTP. The NetworkPolicy allows that port from the namespace labeled `kubernetes.io/metadata.name` equal to `score.clientNamespace` (default `kyverno`) and still allows the health, metrics, and webhook ports. The endpoint uses the operator ServiceAccount; the chart does not add a Role for it. See `docs/score.md`.
+
 ## Values
 
 | Key | Type | Default | Description |
@@ -62,6 +64,9 @@ A spec change is compiled and written into that policy's inline `directives`. En
 | proxyRBAC.enabled | bool | `false` | Create the proxy-namespace Role and RoleBinding. Enable only after proxyNamespace exists and a policy uses @pmFromFile or @ipMatchFromFile. |
 | replicaCount | int | `1` |  |
 | resources | object | `{}` |  |
+| score | object | `{"clientNamespace":"kyverno","enabled":true,"port":8090}` | POST /v1/score for a Kyverno apiCall. Plain HTTP. The Service is <fullname>-score. |
+| score.clientNamespace | string | `"kyverno"` | Namespace allowed to call the score port. Kubernetes labels this automatically. |
+| score.port | int | `8090` | Container and Service port. |
 | securityContext | object | `{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"readOnlyRootFilesystem":true}` | Container securityContext. Defaults meet Pod Security restricted. |
 | serviceAccount.create | bool | `true` |  |
 | serviceAccount.name | string | `""` |  |

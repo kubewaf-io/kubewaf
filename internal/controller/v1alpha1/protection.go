@@ -275,8 +275,15 @@ func scoreSets(sets []resolve.SetInfo) []score.Included {
 }
 
 func (r *ProtectionReconciler) resolve(ctx context.Context, obj *wafv1alpha1.Protection) (compile.ProtectionInput, []resolve.SetInfo, bool, string, string) {
+	return ResolveProtection(ctx, r.Client, obj)
+}
+
+// ResolveProtection loads the rules, actions, includes, exclusions, and CRS
+// objects a Protection names. ok is false when a ref cannot be resolved.
+// Callers that only preview a score must not write status or call score.Set.
+func ResolveProtection(ctx context.Context, c client.Client, obj *wafv1alpha1.Protection) (compile.ProtectionInput, []resolve.SetInfo, bool, string, string) {
 	in := compile.ProtectionInput{Namespace: obj.Namespace, Name: obj.Name, Spec: obj.Spec}
-	selected, err := resolve.New(r.Client).Select(ctx, resolve.Referrer{
+	selected, err := resolve.New(c).Select(ctx, resolve.Referrer{
 		Group: "waf.kubewaf.io", Kind: "Protection", Namespace: obj.Namespace, Name: obj.Name,
 	}, obj.Spec.CustomRules)
 	in.Rules = selected.Input.Rules
@@ -297,7 +304,7 @@ func (r *ProtectionReconciler) resolve(ctx context.Context, obj *wafv1alpha1.Pro
 	for _, action := range in.Actions {
 		seenID[action.Spec.Metadata.ID] = action.Namespace + "/" + action.Name
 	}
-	in, sets, ok, reason, message := r.resolveRuleSets(ctx, obj, in, seenID)
+	in, sets, ok, reason, message := resolveRuleSets(ctx, c, obj, in, seenID)
 	if !ok {
 		return in, sets, false, reason, message
 	}
@@ -312,11 +319,11 @@ func (r *ProtectionReconciler) resolve(ctx context.Context, obj *wafv1alpha1.Pro
 	return in, sets, true, "", ""
 }
 
-func (r *ProtectionReconciler) resolveRuleSets(ctx context.Context, obj *wafv1alpha1.Protection, in compile.ProtectionInput, seenID map[int]string) (compile.ProtectionInput, []resolve.SetInfo, bool, string, string) {
+func resolveRuleSets(ctx context.Context, c client.Client, obj *wafv1alpha1.Protection, in compile.ProtectionInput, seenID map[int]string) (compile.ProtectionInput, []resolve.SetInfo, bool, string, string) {
 	if len(obj.Spec.RuleSetRefs) == 0 {
 		return in, nil, true, "", ""
 	}
-	exp, err := resolve.New(r.Client).Expand(ctx, resolve.Referrer{
+	exp, err := resolve.New(c).Expand(ctx, resolve.Referrer{
 		Group: "waf.kubewaf.io", Kind: "Protection", Namespace: obj.Namespace, Name: obj.Name,
 	}, obj.Spec.RuleSetRefs)
 	if err != nil {
