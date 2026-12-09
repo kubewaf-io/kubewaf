@@ -21,7 +21,9 @@ import (
 	"testing"
 
 	seclangv1alpha1 "github.com/kubewaf-io/kubewaf/api/seclang/v1alpha1"
+	wafv1alpha1 "github.com/kubewaf-io/kubewaf/api/waf/v1alpha1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
 )
 
 func TestV1Alpha1SecRuleParse(t *testing.T) {
@@ -90,5 +92,43 @@ func TestV1Alpha1IncludeAndPolicy(t *testing.T) {
 	policy.Spec.DefaultActions = []seclangv1alpha1.DefaultAction{{Phase: 1, Actions: "not-an-action"}}
 	if _, err := (&SecPolicyV1Alpha1{}).ValidateCreate(t.Context(), policy); err == nil {
 		t.Fatal("bad default action")
+	}
+}
+
+func TestProtectionPostDirectivesDoNotNeedCRS(t *testing.T) {
+	obj := &wafv1alpha1.Protection{
+		ObjectMeta: metav1.ObjectMeta{Name: "immich", Namespace: "buttah-cloud-prod"},
+		Spec: wafv1alpha1.ProtectionSpec{
+			TargetRefs: []gatewayv1.LocalPolicyTargetReference{{
+				Group: "gateway.networking.k8s.io", Kind: "HTTPRoute", Name: "immich",
+			}},
+			CRS: &wafv1alpha1.CRSSpec{Paranoia: 4},
+			PostDirectives: []string{
+				`SecRuleUpdateTargetByTag attack-sqli "!REQUEST_COOKIES:Session-A"`,
+				`SecRuleUpdateTargetById 942120 "!ARGS:c"`,
+				`SecRuleUpdateTargetById 920274 "!REQUEST_HEADERS::path"`,
+				`SecAction "id:100,phase:1,pass,nolog,ctl:ruleRemoveById=942120"`,
+			},
+		},
+	}
+	if _, err := (&ProtectionV1Alpha1{}).ValidateCreate(t.Context(), obj); err != nil {
+		t.Fatal(err)
+	}
+
+	bad := obj.DeepCopy()
+	bad.Spec.PostDirectives = []string{`SecRuleUpdateTargetById nope "!ARGS:c"`}
+	_, err := (&ProtectionV1Alpha1{}).ValidateCreate(t.Context(), bad)
+	if err == nil || !strings.Contains(err.Error(), `SecRuleUpdateTargetById nope "!ARGS:c"`) {
+		t.Fatalf("error should quote the directive, got %v", err)
+	}
+
+	ordered := obj.DeepCopy()
+	ordered.Spec.PostDirectives = []string{
+		"SecRuleRemoveById 942120",
+		`SecRuleUpdateTargetById 942120 "!ARGS:c"`,
+	}
+	_, err = (&ProtectionV1Alpha1{}).ValidateCreate(t.Context(), ordered)
+	if err == nil || !strings.Contains(err.Error(), "follows SecRuleRemoveById") {
+		t.Fatalf("update after remove: %v", err)
 	}
 }

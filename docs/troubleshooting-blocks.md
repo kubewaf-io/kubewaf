@@ -70,3 +70,27 @@ postDirectives:
 ```
 
 Use that only when many SQLi rules match the cookie. It also removes the cookie from rules you may still want.
+
+The admission webhook syntax-checks `SecRuleUpdateTargetById` and `SecRuleUpdateTargetByTag` without loading CRS, so a CRS id in `postDirectives` is accepted. An update that follows `SecRuleRemoveById` for the same id is still rejected. A rejected line is quoted in the error; it is not `Invalid value: ""`.
+
+## HTTP/2 pseudo-headers and rule 920274
+
+Composer 0.13.0 copies every Envoy header into Coraza, including the HTTP/2 pseudo-headers `:path`, `:authority`, `:method`, and `:scheme`. Those are not request headers. ModSecurity, nginx, and coraza-proxy-wasm do not expose them as `REQUEST_HEADERS`. kubeWAF does not add them; the loop is `OnRequestHeaders` in `extensions/composer/waf/waf.go` (`headers.GetAll()` then `AddRequestHeader`). The same loop on the response copies `:status`.
+
+At paranoia 4, CRS **920274** (invalid character in a request header) matches `:path` because the value is a URL path and query (`/api/socket.io/?EIO=4&transport=websocket`, `/api/memories?order=desc&page=1&size=250`). That blocks Immich's websocket. `:authority` is already copied again as `Host` and `SetServerName`. The error-log token `[hostname "127.0.0.1"]` is not that name: Coraza prints `SERVER_ADDR`, and Composer passes `127.0.0.1` because it does not know the destination socket. Skipping pseudo-headers does not by itself change that field. The upstream note says to log `SERVER_NAME` (the authority) as the hostname.
+
+Until Composer skips `:`-prefixed names, exclude them. In Coraza 3.8.1 the header key is `:path`, so the target is written with two colons. This is accepted by `SecRuleUpdateTargetById` and does not remove ordinary headers:
+
+```yaml
+postDirectives:
+  - SecRuleUpdateTargetById 920274 "!REQUEST_HEADERS::path"
+```
+
+The same form works for the other pseudo-headers: `!REQUEST_HEADERS::authority`, `!REQUEST_HEADERS::method`, `!REQUEST_HEADERS::scheme`. One directive can list them with `|`:
+
+```yaml
+postDirectives:
+  - SecRuleUpdateTargetById 920274 "!REQUEST_HEADERS::path|!REQUEST_HEADERS::authority|!REQUEST_HEADERS::method|!REQUEST_HEADERS::scheme"
+```
+
+Or on the Protection `crs.updateTargets` entry, with `remove: ["REQUEST_HEADERS::path"]`. The compiler adds the `!`.

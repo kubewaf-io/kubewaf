@@ -19,6 +19,7 @@ package webhook
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	seclangv1alpha1 "github.com/kubewaf-io/kubewaf/api/seclang/v1alpha1"
 	wafv1alpha1 "github.com/kubewaf-io/kubewaf/api/waf/v1alpha1"
@@ -157,12 +158,7 @@ func admitPolicy(policy *seclangv1alpha1.SecPolicy) error {
 			return invalid("SecPolicy", policy.Name, field.NewPath("spec").Child("defaultActions").Index(i), err)
 		}
 	}
-	for i, line := range policy.Spec.PostDirectives {
-		if err := compile.Parse(line); err != nil {
-			return invalid("SecPolicy", policy.Name, field.NewPath("spec").Child("postDirectives").Index(i), err)
-		}
-	}
-	return nil
+	return admitPostDirectives("seclang.kubewaf.io", "SecPolicy", policy.Name, policy.Spec.PostDirectives)
 }
 
 // +kubebuilder:webhook:path=/validate-waf-kubewaf-io-v1alpha1-protection,mutating=false,failurePolicy=fail,sideEffects=None,groups=waf.kubewaf.io,resources=protections,verbs=create;update,versions=v1alpha1,name=v1a1protection.kubewaf.io,admissionReviewVersions=v1
@@ -182,6 +178,9 @@ func (v *ProtectionV1Alpha1) ValidateDelete(_ context.Context, _ *wafv1alpha1.Pr
 }
 
 func admitProtection(obj *wafv1alpha1.Protection) error {
+	if err := admitPostDirectives("waf.kubewaf.io", "Protection", obj.Name, obj.Spec.PostDirectives); err != nil {
+		return err
+	}
 	lines, err := compile.ProtectionLines(obj.Spec)
 	if err != nil {
 		return invalidGroup("waf.kubewaf.io", "Protection", obj.Name, field.NewPath("spec"), err)
@@ -192,10 +191,19 @@ func admitProtection(obj *wafv1alpha1.Protection) error {
 	if err := compile.Parse(lines[0]); err != nil {
 		return invalidGroup("waf.kubewaf.io", "Protection", obj.Name, field.NewPath("spec").Child("crs"), err)
 	}
-	for i, line := range obj.Spec.PostDirectives {
-		if err := compile.Parse(line); err != nil {
-			return invalidGroup("waf.kubewaf.io", "Protection", obj.Name, field.NewPath("spec").Child("postDirectives").Index(i), err)
+	return nil
+}
+
+func admitPostDirectives(group, kind, name string, lines []string) error {
+	path := field.NewPath("spec").Child("postDirectives")
+	if err := compile.ParsePostDirectives(lines); err != nil {
+		for i, line := range lines {
+			if perr := compile.ParsePostDirective(line); perr != nil {
+				return invalidValue(group, kind, name, path.Index(i), line, perr)
+			}
 		}
+		// Order errors name both directives and are not tied to one line's syntax.
+		return invalidValue(group, kind, name, path, strings.Join(lines, "\n"), err)
 	}
 	return nil
 }
@@ -205,9 +213,13 @@ func invalid(kind, name string, path *field.Path, err error) error {
 }
 
 func invalidGroup(group, kind, name string, path *field.Path, err error) error {
+	return invalidValue(group, kind, name, path, "", err)
+}
+
+func invalidValue(group, kind, name string, path *field.Path, value any, err error) error {
 	return apierrors.NewInvalid(
 		schema.GroupKind{Group: group, Kind: kind},
 		name,
-		field.ErrorList{field.Invalid(path, "", err.Error())},
+		field.ErrorList{field.Invalid(path, value, err.Error())},
 	)
 }

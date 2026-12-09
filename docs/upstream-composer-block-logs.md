@@ -45,3 +45,36 @@ Suggested message shape, which `internal/blocklog.FromTransaction` already produ
 ```
 
 No stack trace. CRS severity warning stays at warn.
+
+## HTTP/2 pseudo-headers are copied into REQUEST_HEADERS
+
+Confirmed in Composer `extensions/composer/v0.13.0` and on current `main`. kubeWAF never calls `AddRequestHeader`. `OnRequestHeaders` already reads `:authority`, `:method`, `:path`, and `:scheme` for the URI, then copies every header again:
+
+```go
+headerMap := headers.GetAll()
+for _, header := range headerMap {
+    p.txContext.AddRequestHeader(header[0].ToString(), header[1].ToString())
+}
+```
+
+`:path` therefore becomes `REQUEST_HEADERS::path`. CRS 920274 (PL4) matches `?`, `&`, and `=` in that value and blocks Immich's websocket. The response loop does the same with `:status`.
+
+Skip names that start with `:` in both loops. `:authority` is already passed to `AddRequestHeader("Host", host)` and `SetServerName`. Do not copy it a second time as a header named `:authority`.
+
+```go
+for _, header := range headerMap {
+    name := header[0].ToString()
+    if strings.HasPrefix(name, ":") {
+        continue
+    }
+    p.txContext.AddRequestHeader(name, header[1].ToString())
+}
+```
+
+Use the same skip before `AddResponseHeader`. Keep the separate read of `:status` for the response code.
+
+## `[hostname "127.0.0.1"]` is SERVER_ADDR, not the Host header
+
+Coraza's error log prints `ServerIPAddress`, which `ProcessConnection` sets from its server argument (`internal/corazarules/rule_match.go`). Composer sets that argument to `127.0.0.1` with the comment "Destination is not known". `SetServerName(getServerName(:authority))` already runs and fills `SERVER_NAME`. It does not change the hostname token in the error log.
+
+Preferred fix in Coraza: print `SERVER_NAME` in that field when it is set. Until then, Composer should not invent a loopback destination. If the local socket is unknown, pass the authority host (and its port when `:authority` has one) so the log shows `photos.buttah.cloud` instead of `127.0.0.1`. Do not use that string as an IP match target for `SERVER_ADDR` rules; a Coraza log change is the cleaner of the two.
