@@ -44,6 +44,7 @@ func TestChartIsTheV1Alpha1Operator(t *testing.T) {
 		"--proxy-namespace=envoy-gateway-system",
 		"--enable-webhooks=true",
 		"includes.seclang.kubewaf.io",
+		"crs.seclang.kubewaf.io",
 		"containerPort: 8081",
 		"resources: [\"envoyproxies\"]",
 	} {
@@ -98,7 +99,7 @@ func TestChartIsTheV1Alpha1Operator(t *testing.T) {
 		t.Cleanup(func() { _ = env.Stop() })
 	}
 	crds, err := os.ReadDir(filepath.Join(dir, "crds"))
-	if err != nil || len(crds) != 7 {
+	if err != nil || len(crds) != 8 {
 		t.Fatalf("crds: %v %v", crds, err)
 	}
 }
