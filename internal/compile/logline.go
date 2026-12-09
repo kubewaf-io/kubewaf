@@ -27,6 +27,22 @@ import (
 // anomaly score reaches the threshold. 980100 is outside the CRS id ranges.
 const SummaryRuleID = 980100
 
+func appendLogging(before, after []string, in Input, engine string) ([]string, []string, error) {
+	debugLine, err := debugLogDirective(in.Policy.Spec.Logging)
+	if err != nil {
+		return nil, nil, err
+	}
+	before = append([]string{debugLine}, before...)
+	if engine == "Off" {
+		return before, after, nil
+	}
+	line, err := blockSummaryRule(in, engine)
+	if err != nil {
+		return nil, nil, err
+	}
+	return before, append(after, line), nil
+}
+
 func debugLogDirective(spec *seclangv1alpha1.LoggingSpec) (string, error) {
 	level := "Normal"
 	if spec != nil && spec.Level != "" {

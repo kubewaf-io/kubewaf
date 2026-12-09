@@ -204,17 +204,9 @@ func Build(in Input) (Bundle, error) {
 		}
 		after = append(after, line)
 	}
-	debugLine, err := debugLogDirective(in.Policy.Spec.Logging)
+	before, after, err = appendLogging(before, after, in, b.Engine)
 	if err != nil {
 		return Bundle{}, err
-	}
-	before = append([]string{debugLine}, before...)
-	if b.Engine != "Off" {
-		line, err := blockSummaryRule(in, b.Engine)
-		if err != nil {
-			return Bundle{}, err
-		}
-		after = append(after, line)
 	}
 
 	b.Before = strings.Join(before, "\n")
