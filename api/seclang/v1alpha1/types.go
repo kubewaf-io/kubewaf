@@ -18,7 +18,7 @@ package v1alpha1
 
 import metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-// Placement selects which file a SecPolicy writes the object into.
+// Placement selects which file a SecLangPolicy writes the object into.
 // BeforeCRS is included first. AfterCRS is included second.
 // CRS itself is an Include object, not a boolean on the policy.
 type Placement string
@@ -49,7 +49,7 @@ type SecRule struct {
 // +kubebuilder:validation:XValidation:rule="self.chain.all(l, l.targets.all(t, !(has(t.exclude) && t.exclude && has(t.count) && t.count)))",message="exclude and count cannot both be set on one target"
 // +kubebuilder:validation:XValidation:rule="self.chain.all(l, !has(l.actions) || !has(l.actions.flow) || l.actions.flow.all(f, f.type != 'chain'))",message="chain is emitted from the chain list, not from a flow action"
 type SecRuleSpec struct {
-	// Order is the sort key inside a SecPolicy. Lower runs first.
+	// Order is the sort key inside a SecLangPolicy. Lower runs first.
 	// Ties break by object name. Zero is a real value.
 	// +optional
 	// +kubebuilder:default=1000

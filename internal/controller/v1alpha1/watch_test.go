@@ -26,7 +26,7 @@ import (
 )
 
 func TestSharedConfigMapWatchIsTheProxyNamespace(t *testing.T) {
-	r := &SecPolicyReconciler{ProxyNamespace: "envoy-gateway-system"}
+	r := &SecLangPolicyReconciler{ProxyNamespace: "envoy-gateway-system"}
 	cm := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{
 		Name: compile.ConfigMapName, Namespace: "other",
 	}}

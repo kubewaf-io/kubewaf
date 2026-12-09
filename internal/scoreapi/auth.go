@@ -53,7 +53,7 @@ func NewKubernetesGate(cfg *rest.Config, scheme *runtime.Scheme) (*KubernetesGat
 	return &KubernetesGate{cfg: cfg, scheme: scheme, kc: kc}, nil
 }
 
-// Allow accepts a token whose user can get Protections in namespace.
+// Allow accepts a token whose user can get WAFPolicies in namespace.
 func (g *KubernetesGate) Allow(ctx context.Context, token, namespace string) (client.Client, error) {
 	review, err := g.kc.AuthenticationV1().TokenReviews().Create(ctx, &authenticationv1.TokenReview{
 		Spec: authenticationv1.TokenReviewSpec{Token: token},
@@ -72,7 +72,7 @@ func (g *KubernetesGate) Allow(ctx context.Context, token, namespace string) (cl
 				Verb:      "get",
 				Group:     "waf.kubewaf.io",
 				Version:   "v1alpha1",
-				Resource:  "protections",
+				Resource:  "wafpolicies",
 			},
 		},
 	}, metav1.CreateOptions{})

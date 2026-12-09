@@ -33,7 +33,7 @@ type CRSHit struct {
 
 // CRSChoice is the winning CRS setup. Lower sources are replaced entirely.
 type CRSChoice struct {
-	// Spec is a copy of the winner. Nil when the Protection has no CRS source.
+	// Spec is a copy of the winner. Nil when the WAFPolicy has no CRS source.
 	Spec *seclangv1alpha1.CRSSpec
 	// Winner is "namespace/name". Empty when Spec is nil.
 	Winner string
@@ -46,18 +46,18 @@ const (
 	crsLevelLocal  = 1
 )
 
-// SelectCRS picks one CRS object for a Protection.
-// Precedence, highest first: a CRS reached through a RuleSet in the Protection
+// SelectCRS picks one CRS object for a WAFPolicy.
+// Precedence, highest first: a CRS reached through a RuleSet in the WAFPolicy
 // namespace, then a CRS reached through a RuleSet in another namespace. The
 // winner replaces lower sources entirely. CRSConflict is returned only when
 // two CRS objects tie at the highest present level. No CRS object means the
 // compiler uses paranoia 1 and the CRS defaults.
-func SelectCRS(protectionNamespace string, found []CRSHit) (CRSChoice, error) {
+func SelectCRS(wafpolicyNamespace string, found []CRSHit) (CRSChoice, error) {
 	best := crsLevelRemote - 1
 	var winners, rest []CRSHit
 	for _, hit := range found {
 		level := crsLevelRemote
-		if protectionNamespace != "" && hit.RuleSetNamespace == protectionNamespace {
+		if wafpolicyNamespace != "" && hit.RuleSetNamespace == wafpolicyNamespace {
 			level = crsLevelLocal
 		}
 		switch {

@@ -19,7 +19,7 @@ spec:
   virtualPath: "@owasp_crs/*.conf"
 ---
 apiVersion: seclang.kubewaf.io/v1alpha1
-kind: SecPolicy
+kind: SecLangPolicy
 metadata:
   name: crs
   namespace: default

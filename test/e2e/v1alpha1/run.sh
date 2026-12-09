@@ -18,7 +18,7 @@ KEEP="${E2E_KEEP:-false}"
 log() { printf '== %s\n' "$*"; }
 die() {
   printf 'FAIL: %s\n' "$*" >&2
-  kubectl get secpolicy,protection,secrule -A -o wide 2>/dev/null || true
+  kubectl get seclangpolicy,wafpolicy,secrule -A -o wide 2>/dev/null || true
   kubectl get cm -n envoy-gateway-system kubewaf-seclang -o jsonpath='version={.data.kubewaf-version}{"\n"}' 2>/dev/null || true
   kubectl get cm -n envoy-gateway-system kubewaf-seclang-seen -o yaml 2>/dev/null || true
   kubectl get cm -n envoy-gateway-system kubewaf-seclang -o jsonpath='{range $k,$v := .data}{"--- "}{$k}{"\n"}{$v}{"\n"}{end}' 2>/dev/null || true
@@ -132,10 +132,10 @@ for _ in $(seq 1 12); do
   kubectl logs -n kubewaf-system -l app.kubernetes.io/name=kubewaf --tail=80 || true
   sleep 5
 done
-[[ "$apply_ok" == "true" ]] || die "SecRule/SecPolicy were not admitted"
+[[ "$apply_ok" == "true" ]] || die "SecRule/SecLangPolicy were not admitted"
 kubectl wait --for=condition=Ready secrule/block-sqlmap -n default --timeout=120s
 dump_attach() {
-  kubectl get secpolicy edge -n default -o yaml || true
+  kubectl get seclangpolicy edge -n default -o yaml || true
   kubectl get envoyextensionpolicy -A -o yaml || true
   kubectl get pods -A -o wide || true
   kubectl logs -n kubewaf-system -l app.kubernetes.io/name=kubewaf --tail=160 || true
@@ -143,8 +143,8 @@ dump_attach() {
 }
 ready=false
 for _ in $(seq 1 48); do
-  line="$(kubectl get secpolicy edge -n default -o jsonpath='{range .status.conditions[*]}{.type}={.status}/{.reason} {.message}{" | "}{end}' 2>/dev/null || true)"
-  log "secpolicy $line"
+  line="$(kubectl get seclangpolicy edge -n default -o jsonpath='{range .status.conditions[*]}{.type}={.status}/{.reason} {.message}{" | "}{end}' 2>/dev/null || true)"
+  log "seclangpolicy $line"
   # Match the Ready condition only. EngineReady=True/Ready also contains Ready=True.
   if [[ " $line" == *" Ready=True/"* ]]; then
     ready=true
@@ -154,7 +154,7 @@ for _ in $(seq 1 48); do
 done
 if [[ "$ready" != "true" ]]; then
   dump_attach
-  die "secpolicy edge did not become Ready"
+  die "seclangpolicy edge did not become Ready"
 fi
 kubectl get envoyextensionpolicy kubewaf-edge -n default -o yaml || true
 
@@ -208,8 +208,8 @@ edit_seconds=$(( $(date +%s) - edit_started ))
 log "edit applied in ${edit_seconds}s"
 [[ "$EDITED_SQL" == "200" && "$EDITED_BOT" == "403" ]] || die "want sqlmap 200 and badbot 403 after edit, got $EDITED_SQL and $EDITED_BOT"
 
-log "delete SecPolicy and expect the edited rule to stop blocking"
-kubectl delete secpolicy edge -n default --wait=true
+log "delete SecLangPolicy and expect the edited rule to stop blocking"
+kubectl delete seclangpolicy edge -n default --wait=true
 for _ in $(seq 1 30); do
   if ! kubectl get envoyextensionpolicy kubewaf-edge -n default >/dev/null 2>&1; then
     break
@@ -226,7 +226,7 @@ for _ in $(seq 1 30); do
 done
 [[ "$AFTER_DELETE" == "200" ]] || die "want badbot 200 after delete, got $AFTER_DELETE"
 
-log "restore the sqlmap rule and attach it with Protection"
+log "restore the sqlmap rule and attach it with WAFPolicy"
 kubectl patch secrule block-sqlmap -n default --type=json \
   -p '[{"op":"replace","path":"/spec/chain/0/operator/value","value":"(?i)sqlmap"}]'
 for _ in $(seq 1 30); do
@@ -235,11 +235,11 @@ for _ in $(seq 1 30); do
   sleep 1
 done
 [[ "$lang" == *sqlmap* ]] || die "SecRule did not compile the restored sqlmap operator"
-kubectl apply -f "$ROOT/test/e2e/v1alpha1/protection.yaml"
+kubectl apply -f "$ROOT/test/e2e/v1alpha1/wafpolicy.yaml"
 prot_ready=false
 for _ in $(seq 1 48); do
-  line="$(kubectl get protection edge -n default -o jsonpath='{range .status.conditions[*]}{.type}={.status}/{.reason} {.message}{" | "}{end}' 2>/dev/null || true)"
-  log "protection $line"
+  line="$(kubectl get wafpolicy edge -n default -o jsonpath='{range .status.conditions[*]}{.type}={.status}/{.reason} {.message}{" | "}{end}' 2>/dev/null || true)"
+  log "wafpolicy $line"
   if [[ " $line" == *" Ready=True/"* ]]; then
     prot_ready=true
     break
@@ -247,41 +247,41 @@ for _ in $(seq 1 48); do
   sleep 5
 done
 if [[ "$prot_ready" != "true" ]]; then
-  kubectl get protection edge -n default -o yaml || true
+  kubectl get wafpolicy edge -n default -o yaml || true
   kubectl logs -n kubewaf-system -l app.kubernetes.io/name=kubewaf --tail=160 || true
-  die "protection edge did not become Ready"
+  die "wafpolicy edge did not become Ready"
 fi
 PROT_CLEAN=""
 PROT_ATTACK=""
 for _ in $(seq 1 30); do
   PROT_CLEAN="$(probe)"
   PROT_ATTACK="$(probe -H 'User-Agent: sqlmap/1.0')"
-  log "probe protection clean=$PROT_CLEAN sqlmap=$PROT_ATTACK"
+  log "probe wafpolicy clean=$PROT_CLEAN sqlmap=$PROT_ATTACK"
   [[ "$PROT_CLEAN" == "200" && "$PROT_ATTACK" == "403" ]] && break
   sleep 5
 done
-[[ "$PROT_CLEAN" == "200" && "$PROT_ATTACK" == "403" ]] || die "want protection clean 200 and sqlmap 403, got $PROT_CLEAN and $PROT_ATTACK"
-kubectl delete protection edge -n default --wait=true
+[[ "$PROT_CLEAN" == "200" && "$PROT_ATTACK" == "403" ]] || die "want wafpolicy clean 200 and sqlmap 403, got $PROT_CLEAN and $PROT_ATTACK"
+kubectl delete wafpolicy edge -n default --wait=true
 for _ in $(seq 1 30); do
   if ! kubectl get envoyextensionpolicy kubewaf-p-edge -n default >/dev/null 2>&1; then
     break
   fi
   sleep 2
 done
-kubectl get envoyextensionpolicy kubewaf-p-edge -n default >/dev/null 2>&1 && die "Protection EnvoyExtensionPolicy was not deleted"
+kubectl get envoyextensionpolicy kubewaf-p-edge -n default >/dev/null 2>&1 && die "WAFPolicy EnvoyExtensionPolicy was not deleted"
 PROT_AFTER=""
 for _ in $(seq 1 30); do
   PROT_AFTER="$(probe -H 'User-Agent: sqlmap/1.0')"
-  log "probe after protection delete sqlmap=$PROT_AFTER"
+  log "probe after wafpolicy delete sqlmap=$PROT_AFTER"
   [[ "$PROT_AFTER" == "200" ]] && break
   sleep 5
 done
-[[ "$PROT_AFTER" == "200" ]] || die "want sqlmap 200 after protection delete, got $PROT_AFTER"
+[[ "$PROT_AFTER" == "200" ]] || die "want sqlmap 200 after wafpolicy delete, got $PROT_AFTER"
 
 if [[ "${E2E_CRS:-false}" == "true" ]]; then
   log "nightly CRS includes"
   kubectl apply -f "$ROOT/test/e2e/v1alpha1/crs-includes.yaml"
-  kubectl wait --for=condition=Ready include/crs-setup include/owasp secpolicy/crs -n default --timeout=180s
+  kubectl wait --for=condition=Ready include/crs-setup include/owasp seclangpolicy/crs -n default --timeout=180s
   CRS=""
   for _ in $(seq 1 30); do
     CRS="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 -H 'Host: www.example.com' \
@@ -293,4 +293,4 @@ if [[ "${E2E_CRS:-false}" == "true" ]]; then
   [[ "$CRS" == "403" ]] || die "want CRS 403, got $CRS"
 fi
 
-log "PASS clean=$CLEAN sqlmap=$SQLMAP after_edit sqlmap=$EDITED_SQL badbot=$EDITED_BOT after_delete=$AFTER_DELETE protection clean=$PROT_CLEAN sqlmap=$PROT_ATTACK after_delete=$PROT_AFTER"
+log "PASS clean=$CLEAN sqlmap=$SQLMAP after_edit sqlmap=$EDITED_SQL badbot=$EDITED_BOT after_delete=$AFTER_DELETE wafpolicy clean=$PROT_CLEAN sqlmap=$PROT_ATTACK after_delete=$PROT_AFTER"

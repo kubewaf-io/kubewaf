@@ -34,7 +34,7 @@ spec:
       openAPIV3Schema:
         description: |-
           Exclusion removes or retargets CRS rules without a SecRule.
-          A RuleSet names it. A Protection may also select one
+          A RuleSet names it. A WAFPolicy may also select one
           in its own namespace with customRules.
         properties:
           apiVersion:

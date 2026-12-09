@@ -6,7 +6,7 @@
 #
 #   hack/local-e2e.sh                # create/reuse cluster, install everything, test
 #   hack/local-e2e.sh --fresh        # delete the cluster first, then run
-#   hack/local-e2e.sh --protection   # also test the Protection API afterwards
+#   hack/local-e2e.sh --wafpolicy   # also test the WAFPolicy API afterwards
 #   hack/local-e2e.sh --crs          # full OWASP CRS on the quickstart route (SQLi, XSS, traversal, scanner)
 #   hack/local-e2e.sh --runtime podman  # force Podman (default: docker if it answers, else podman)
 #   hack/local-e2e.sh --cleanup      # delete the Kind cluster and exit
@@ -20,7 +20,7 @@
 #
 # Steps follow test/e2e/v1alpha1/run.sh and .github/workflows/test-e2e.yml:
 #   1 Kind cluster   2 images   3 Envoy Gateway + quickstart   4 platform EnvoyProxy
-#   5 kubeWAF chart  6 SecPolicy probes (200/403) and live rule edit (sqlmap -> badbot)
+#   5 kubeWAF chart  6 SecLangPolicy probes (200/403) and live rule edit (sqlmap -> badbot)
 # Safe to re-run: every step is apply/upgrade, existing cluster is reused.
 set -euo pipefail
 
@@ -36,7 +36,7 @@ COMPOSER_VERSION="${COMPOSER_VERSION:-0.13.0}"
 OPERATOR_REPO="${OPERATOR_REPO:-kubewaf-operator}"   # tag = hash of the built binary
 KEEP="${KEEP:-true}"        # keep the cluster after the run (false = delete on exit)
 REUSE="${REUSE:-true}"      # reuse an existing cluster with CLUSTER_NAME
-PROTECTION="${PROTECTION:-false}"
+WAFPOLICY="${WAFPOLICY:-false}"
 CRS="${CRS:-false}"
 LOCAL_PORT="${LOCAL_PORT:-18080}"   # port-forward fallback port on localhost
 REACH="${REACH:-auto}"      # auto | nodeport | port-forward
@@ -47,7 +47,7 @@ while [[ $# -gt 0 ]]; do
     --cleanup) MODE=cleanup ;;
     --fresh) REUSE=false ;;
     --no-keep) KEEP=false ;;
-    --protection) PROTECTION=true ;;
+    --wafpolicy) WAFPOLICY=true ;;
     --crs) CRS=true ;;
     --port-forward) REACH=port-forward ;;
     --runtime)
@@ -74,8 +74,8 @@ diagnostics() {
   set +e
   echo; echo "================ DIAGNOSTICS ================"
   echo "--- pods";                      kubectl get pods -A -o wide
-  echo "--- kubeWAF objects";           kubectl get secpolicy,protection,secrule,include -A -o wide
-  echo "--- SecPolicy edge conditions"; kubectl get secpolicy edge -n default -o jsonpath='{range .status.conditions[*]}{.type}={.status} {.reason}: {.message}{"\n"}{end}'
+  echo "--- kubeWAF objects";           kubectl get seclangpolicy,wafpolicy,secrule,include -A -o wide
+  echo "--- SecLangPolicy edge conditions"; kubectl get seclangpolicy edge -n default -o jsonpath='{range .status.conditions[*]}{.type}={.status} {.reason}: {.message}{"\n"}{end}'
   echo "--- EnvoyExtensionPolicy";      kubectl get envoyextensionpolicy -A -o yaml | grep -vE '^\s+(directives|- ")' | sed -n '1,200p'
   echo "--- Gateway eg";                kubectl get gateway eg -n default -o jsonpath='{range .status.conditions[*]}{.type}={.status} {.reason}: {.message}{"\n"}{end}'
   echo "--- operator logs";             kubectl logs -n kubewaf-system -l app.kubernetes.io/name=kubewaf --tail=120
@@ -366,11 +366,11 @@ fi
 kubectl rollout status deployment/kubewaf -n kubewaf-system --timeout=180s
 
 # ---------------------------------------------------------------- 6 test
-log "6/6 SecPolicy probes and live rule edit"
+log "6/6 SecLangPolicy probes and live rule edit"
 FIX="$ROOT/test/e2e/v1alpha1/block-sqlmap.yaml"
-if kubectl get protection crs -n default >/dev/null 2>&1; then
-  info "removing leftover Protection crs so the gateway SecPolicy covers the quickstart route"
-  kubectl delete protection crs -n default --wait=true
+if kubectl get wafpolicy crs -n default >/dev/null 2>&1; then
+  info "removing leftover WAFPolicy crs so the gateway SecLangPolicy covers the quickstart route"
+  kubectl delete wafpolicy crs -n default --wait=true
 fi
 kubectl delete -f "$ROOT/config/samples/seclang/crs.yaml" --ignore-not-found=true --wait=true >/dev/null 2>&1 || true
 ok=false
@@ -379,16 +379,16 @@ for _ in $(seq 1 12); do   # webhook may need a few seconds after rollout
   info "webhook not ready yet, retrying in 5s ($(grep -oE 'tls: [^(]*|connection refused|no endpoints available|context deadline exceeded' <<<"$out" | head -1))"
   last_out="$out"; sleep 5
 done
-$ok || die "SecRule/SecPolicy were not admitted by the webhook: ${last_out:-}"
+$ok || die "SecRule/SecLangPolicy were not admitted by the webhook: ${last_out:-}"
 kubectl wait --for=condition=Ready secrule/block-sqlmap -n default --timeout=120s
 ready=false
 for _ in $(seq 1 48); do
-  line="$(kubectl get secpolicy edge -n default -o jsonpath='{range .status.conditions[*]}{.type}={.status}/{.reason} {end}' 2>/dev/null || true)"
-  info "secpolicy: $line"
+  line="$(kubectl get seclangpolicy edge -n default -o jsonpath='{range .status.conditions[*]}{.type}={.status}/{.reason} {end}' 2>/dev/null || true)"
+  info "seclangpolicy: $line"
   [[ " $line" == *" Ready=True/"* && "$line" == *"EngineReady=True"* && "$line" == *"Programmed=True"* ]] && { ready=true; break; }
   sleep 5
 done
-$ready || die "SecPolicy edge did not reach Ready/EngineReady/Programmed=True"
+$ready || die "SecLangPolicy edge did not reach Ready/EngineReady/Programmed=True"
 
 # --- reach the gateway: NodeIP:NodePort like run.sh, else kubectl port-forward
 NODEPORT="$(kubectl get svc "$SVC" -n envoy-gateway-system -o jsonpath='{.spec.ports[0].nodePort}')"
@@ -444,28 +444,28 @@ info "probe after edit sqlmap=$E_SQL badbot=$E_BOT (edit applied in ${EDIT_S}s)"
 [[ "$E_SQL" == 200 && "$E_BOT" == 403 ]] || die "want after_edit sqlmap=200 badbot=403, got sqlmap=$E_SQL badbot=$E_BOT"
 
 PROT_SUMMARY=""
-if [[ "$PROTECTION" == true ]]; then
-  log "optional: Protection API (SecPolicy removed first to avoid double attachment)"
-  kubectl delete secpolicy edge -n default --wait=true
+if [[ "$WAFPOLICY" == true ]]; then
+  log "optional: WAFPolicy API (SecLangPolicy removed first to avoid double attachment)"
+  kubectl delete seclangpolicy edge -n default --wait=true
   kubectl patch secrule block-sqlmap -n default --type=json \
     -p '[{"op":"replace","path":"/spec/chain/0/operator/value","value":"(?i)sqlmap"}]'
-  kubectl apply -f "$ROOT/test/e2e/v1alpha1/protection.yaml"
+  kubectl apply -f "$ROOT/test/e2e/v1alpha1/wafpolicy.yaml"
   ok=false
   for _ in $(seq 1 48); do
-    line="$(kubectl get protection edge -n default -o jsonpath='{range .status.conditions[*]}{.type}={.status}/{.reason} {end}' 2>/dev/null || true)"
-    info "protection: $line"; [[ " $line" == *" Ready=True/"* ]] && { ok=true; break; }; sleep 5
+    line="$(kubectl get wafpolicy edge -n default -o jsonpath='{range .status.conditions[*]}{.type}={.status}/{.reason} {end}' 2>/dev/null || true)"
+    info "wafpolicy: $line"; [[ " $line" == *" Ready=True/"* ]] && { ok=true; break; }; sleep 5
   done
-  $ok || die "Protection edge did not become Ready"
+  $ok || die "WAFPolicy edge did not become Ready"
   P_CLEAN=""; P_SQL=""
   for _ in $(seq 1 30); do
     P_CLEAN="$(probe)"; P_SQL="$(probe -H 'User-Agent: sqlmap/1.0')"
-    info "probe protection clean=$P_CLEAN sqlmap=$P_SQL"
+    info "probe wafpolicy clean=$P_CLEAN sqlmap=$P_SQL"
     [[ "$P_CLEAN" == 200 && "$P_SQL" == 403 ]] && break; sleep 3
   done
-  [[ "$P_CLEAN" == 200 && "$P_SQL" == 403 ]] || die "want protection clean=200 sqlmap=403, got $P_CLEAN/$P_SQL"
-  PROT_SUMMARY=" protection clean=$P_CLEAN sqlmap=$P_SQL"
-  kubectl delete protection edge -n default --wait=true >/dev/null
-  kubectl apply -f "$FIX" >/dev/null   # back to the SecPolicy fixture (rule matches sqlmap again)
+  [[ "$P_CLEAN" == 200 && "$P_SQL" == 403 ]] || die "want wafpolicy clean=200 sqlmap=403, got $P_CLEAN/$P_SQL"
+  PROT_SUMMARY=" wafpolicy clean=$P_CLEAN sqlmap=$P_SQL"
+  kubectl delete wafpolicy edge -n default --wait=true >/dev/null
+  kubectl apply -f "$FIX" >/dev/null   # back to the SecLangPolicy fixture (rule matches sqlmap again)
 fi
 
 CRS_SUMMARY=""
@@ -474,12 +474,12 @@ if [[ "$CRS" == true ]]; then
   kubectl apply -f "$ROOT/config/samples/seclang/crs.yaml"
   ok=false
   for _ in $(seq 1 48); do
-    line="$(kubectl get secpolicy crs -n default -o jsonpath='{range .status.conditions[*]}{.type}={.status}/{.reason} {end}' 2>/dev/null || true)"
-    info "secpolicy crs: $line"
+    line="$(kubectl get seclangpolicy crs -n default -o jsonpath='{range .status.conditions[*]}{.type}={.status}/{.reason} {end}' 2>/dev/null || true)"
+    info "seclangpolicy crs: $line"
     [[ " $line" == *" Ready=True/"* && "$line" == *"EngineReady=True"* && "$line" == *"Programmed=True"* ]] && { ok=true; break; }
     sleep 5
   done
-  $ok || die "SecPolicy crs did not reach Ready/EngineReady/Programmed=True"
+  $ok || die "SecLangPolicy crs did not reach Ready/EngineReady/Programmed=True"
   C_CLEAN=""; C_SQLI=""; C_XSS=""; C_TRAV=""; C_SCAN=""
   for _ in $(seq 1 30); do
     C_CLEAN="$(probe)"
@@ -503,7 +503,7 @@ printf '\n\033[1;32mPASS\033[0m clean=%s sqlmap=%s after_edit sqlmap=%s badbot=%
 cat <<EOF
 
 Try it yourself:
-  curl -i -H 'Host: www.example.com' -H 'User-Agent: badbot/1.0' $URL   # 403 (sqlmap after --protection)
+  curl -i -H 'Host: www.example.com' -H 'User-Agent: badbot/1.0' $URL   # 403 (sqlmap after --wafpolicy)
   (port-forward URLs only work while this script runs; start one with:
    kubectl port-forward -n envoy-gateway-system svc/$SVC ${LOCAL_PORT}:${SVCPORT})
 Cluster kept: kind-$CLUSTER_NAME   delete with: $0 --cleanup

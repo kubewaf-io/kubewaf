@@ -14,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-// Package scoreapi serves POST /v1/score. It resolves a Protection the same
+// Package scoreapi serves POST /v1/score. It resolves a WAFPolicy the same
 // way the controller does and returns score.Compute. It does not write
 // status and does not call score.Set.
 package scoreapi
@@ -90,7 +90,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		write(w, http.StatusBadRequest, response{Findings: []wafv1alpha1.Finding{}, Error: "read body"})
 		return
 	}
-	obj, err := decodeProtection(body)
+	obj, err := decodeWAFPolicy(body)
 	if err != nil {
 		write(w, http.StatusBadRequest, response{Findings: []wafv1alpha1.Finding{}, Error: err.Error()})
 		return
@@ -120,7 +120,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		reader = c
 	}
-	in, sets, ok, _, message := v1alpha1.ResolveProtection(r.Context(), reader, obj)
+	in, sets, ok, _, message := v1alpha1.ResolveWAFPolicy(r.Context(), reader, obj)
 	if !ok {
 		write(w, http.StatusOK, response{Findings: []wafv1alpha1.Finding{}, Error: message})
 		return
@@ -156,13 +156,13 @@ func write(w http.ResponseWriter, code int, body response) {
 	_ = json.NewEncoder(w).Encode(body)
 }
 
-func decodeProtection(body []byte) (*wafv1alpha1.Protection, error) {
+func decodeWAFPolicy(body []byte) (*wafv1alpha1.WAFPolicy, error) {
 	var envelope map[string]json.RawMessage
 	if err := json.Unmarshal(body, &envelope); err != nil {
 		return nil, fmt.Errorf("body is not JSON")
 	}
 	if raw, ok := envelope["request.object"]; ok {
-		return unmarshalProtection(raw)
+		return unmarshalWAFPolicy(raw)
 	}
 	if raw, ok := envelope["request"]; ok {
 		var request map[string]json.RawMessage
@@ -173,21 +173,21 @@ func decodeProtection(body []byte) (*wafv1alpha1.Protection, error) {
 		if !ok {
 			return nil, fmt.Errorf("request.object is missing")
 		}
-		return unmarshalProtection(obj)
+		return unmarshalWAFPolicy(obj)
 	}
 	if raw, ok := envelope["object"]; ok {
-		return unmarshalProtection(raw)
+		return unmarshalWAFPolicy(raw)
 	}
-	return unmarshalProtection(body)
+	return unmarshalWAFPolicy(body)
 }
 
-func unmarshalProtection(raw []byte) (*wafv1alpha1.Protection, error) {
-	var obj wafv1alpha1.Protection
+func unmarshalWAFPolicy(raw []byte) (*wafv1alpha1.WAFPolicy, error) {
+	var obj wafv1alpha1.WAFPolicy
 	if err := json.Unmarshal(raw, &obj); err != nil {
-		return nil, fmt.Errorf("body is not a Protection")
+		return nil, fmt.Errorf("body is not a WAFPolicy")
 	}
-	if obj.Kind != "" && obj.Kind != "Protection" {
-		return nil, fmt.Errorf("kind %s is not Protection", obj.Kind)
+	if obj.Kind != "" && obj.Kind != "WAFPolicy" {
+		return nil, fmt.Errorf("kind %s is not WAFPolicy", obj.Kind)
 	}
 	return &obj, nil
 }

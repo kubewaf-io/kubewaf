@@ -100,7 +100,7 @@ func blockSummaryRules(in Input, engine string) ([]string, error) {
 	}
 	kind := in.SummaryKind
 	if kind == "" {
-		kind = "SecPolicy"
+		kind = "SecLangPolicy"
 	}
 	values := in.Policy.Spec.Logging != nil && in.Policy.Spec.Logging.MatchedValues
 	msg := summaryMessage(event, action, in.Policy.Namespace+"/"+in.Policy.Name, kind, routeLabel(in.Policy.Namespace, in.Policy.Spec))
@@ -141,7 +141,7 @@ func summaryMessage(event, action, policy, kind, route string) string {
 		`","host":"%{REQUEST_HEADERS.Host}","method":"%{REQUEST_METHOD}","path":"%{REQUEST_FILENAME}","client_ip":"%{REMOTE_ADDR}","score":"%{TX.kubewaf_score}","threshold":"%{TX.inbound_anomaly_score_threshold}","paranoia":"%{TX.blocking_paranoia_level}","request_id":"%{REQUEST_HEADERS.x-request-id}","scores":{"pl1":"%{TX.inbound_anomaly_score_pl1}","pl2":"%{TX.inbound_anomaly_score_pl2}","pl3":"%{TX.inbound_anomaly_score_pl3}","pl4":"%{TX.inbound_anomaly_score_pl4}"},"families":{"sqli":"%{TX.sql_injection_score}","xss":"%{TX.xss_score}","rfi":"%{TX.rfi_score}","lfi":"%{TX.lfi_score}","rce":"%{TX.rce_score}","php":"%{TX.php_injection_score}","protocol":"%{TX.http_violation_score}","session":"%{TX.session_fixation_score}"},"matches":"%{TX.kw_enc}","matches_truncated":"%{TX.kw_truncated}"}`
 }
 
-func routeLabel(namespace string, spec seclangv1alpha1.SecPolicySpec) string {
+func routeLabel(namespace string, spec seclangv1alpha1.SecLangPolicySpec) string {
 	if len(spec.TargetRefs) == 0 {
 		return namespace
 	}

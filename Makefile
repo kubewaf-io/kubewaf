@@ -98,7 +98,7 @@ test: manifests generate fmt vet setup-envtest ## Run tests.
 # Local interactive Kind run (cluster reuse, rule-edit timing): hack/local-e2e.sh.
 # Runtime: Docker if it answers, else Podman. Override with CONTAINER_RUNTIME=podman or ARGS='--runtime podman'.
 .PHONY: local-e2e
-local-e2e: ## Local Kind e2e. ARGS='--fresh --protection' or ARGS='--crs'
+local-e2e: ## Local Kind e2e. ARGS='--fresh --wafpolicy' or ARGS='--crs'
 	bash hack/local-e2e.sh $(ARGS)
 
 .PHONY: test-unit-smoke
@@ -124,7 +124,7 @@ define wait-crd-established
 	done
 endef
 
-KUBEWAF_CRDS ?= secrules.seclang.kubewaf.io secactions.seclang.kubewaf.io includes.seclang.kubewaf.io secpolicies.seclang.kubewaf.io protections.waf.kubewaf.io
+KUBEWAF_CRDS ?= secrules.seclang.kubewaf.io secactions.seclang.kubewaf.io includes.seclang.kubewaf.io seclangpolicies.seclang.kubewaf.io wafpolicies.waf.kubewaf.io
 
 .PHONY: lint
 lint: golangci-lint ## Run golangci-lint linter

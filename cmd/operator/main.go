@@ -122,18 +122,18 @@ func main() {
 	if !grants {
 		setupLog.Info("gateway.networking.k8s.io/v1 referencegrants is not served; cross-namespace RuleSet refs stay denied")
 	}
-	if err := (&v1alpha1.SecPolicyReconciler{
+	if err := (&v1alpha1.SecLangPolicyReconciler{
 		Client: mgr.GetClient(), Scheme: mgr.GetScheme(), Registry: reg,
 		ProxyNamespace: proxyNamespace, WatchReferenceGrants: grants,
 	}).SetupWithManager(mgr); err != nil {
-		setupLog.Error(err, "SecPolicy")
+		setupLog.Error(err, "SecLangPolicy")
 		os.Exit(1)
 	}
-	if err := (&v1alpha1.ProtectionReconciler{
+	if err := (&v1alpha1.WAFPolicyReconciler{
 		Client: mgr.GetClient(), Scheme: mgr.GetScheme(), Registry: reg,
 		ProxyNamespace: proxyNamespace, WatchReferenceGrants: grants,
 	}).SetupWithManager(mgr); err != nil {
-		setupLog.Error(err, "Protection")
+		setupLog.Error(err, "WAFPolicy")
 		os.Exit(1)
 	}
 	if enableWebhooks {

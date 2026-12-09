@@ -30,7 +30,7 @@ const (
 	KindExclusion = "Exclusion"
 )
 
-// ObjectRef is one ordered entry in RuleSet.spec.ruleRefs or SecPolicy.spec.ruleSetRefs.
+// ObjectRef is one ordered entry in RuleSet.spec.ruleRefs or SecLangPolicy.spec.ruleSetRefs.
 // Group and kind are an allow-list. There is no apiVersion or version.
 // Exactly one of name or selector is set.
 // A selector is evaluated only in the containing object's own namespace, so it

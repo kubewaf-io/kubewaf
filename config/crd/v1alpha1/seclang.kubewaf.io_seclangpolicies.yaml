@@ -4,19 +4,19 @@ kind: CustomResourceDefinition
 metadata:
   annotations:
     controller-gen.kubebuilder.io/version: v0.23.0
-  name: secpolicies.seclang.kubewaf.io
+  name: seclangpolicies.seclang.kubewaf.io
 spec:
   group: seclang.kubewaf.io
   names:
     categories:
     - waf
     - security
-    kind: SecPolicy
-    listKind: SecPolicyList
-    plural: secpolicies
+    kind: SecLangPolicy
+    listKind: SecLangPolicyList
+    plural: seclangpolicies
     shortNames:
-    - sp
-    singular: secpolicy
+    - slp
+    singular: seclangpolicy
   scope: Namespaced
   versions:
   - additionalPrinterColumns:
@@ -30,7 +30,7 @@ spec:
     schema:
       openAPIV3Schema:
         description: |-
-          SecPolicy binds SecRule, SecAction, Include, and Exclusion objects, and
+          SecLangPolicy binds SecRule, SecAction, Include, and Exclusion objects, and
           RuleSets named by ruleSetRefs, to a Gateway or HTTPRoute.
           It does not create an EnvoyProxy and it does not patch a Gateway.
         properties:
@@ -52,7 +52,7 @@ spec:
           metadata:
             type: object
           spec:
-            description: SecPolicySpec is the attachment.
+            description: SecLangPolicySpec is the attachment.
             properties:
               dataFiles:
                 description: DataFiles are bodies for @pmFromFile and @ipMatchFromFile.
@@ -182,7 +182,7 @@ spec:
                   There is no version field.
                 items:
                   description: |-
-                    ObjectRef is one ordered entry in RuleSet.spec.ruleRefs or SecPolicy.spec.ruleSetRefs.
+                    ObjectRef is one ordered entry in RuleSet.spec.ruleRefs or SecLangPolicy.spec.ruleSetRefs.
                     Group and kind are an allow-list. There is no apiVersion or version.
                     Exactly one of name or selector is set.
                     A selector is evaluated only in the containing object's own namespace, so it
@@ -380,7 +380,7 @@ spec:
             - targetRefs
             type: object
           status:
-            description: SecPolicyStatus is the attachment result. The reconciler
+            description: SecLangPolicyStatus is the attachment result. The reconciler
               is not part of M1.
             properties:
               actionsLoaded:

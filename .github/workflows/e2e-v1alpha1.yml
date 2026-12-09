@@ -37,6 +37,6 @@ jobs:
         run: |
           set +e
           kubectl get pods -A
-          kubectl get envoyproxy,gateway,httproute,secrule,secpolicy,envoyextensionpolicy -A
+          kubectl get envoyproxy,gateway,httproute,secrule,seclangpolicy,envoyextensionpolicy -A
           kubectl logs -n kubewaf-system -l app.kubernetes.io/name=kubewaf --tail=200
           kubectl logs -n envoy-gateway-system -l gateway.envoyproxy.io/owning-gateway-name=eg -c envoy --tail=100

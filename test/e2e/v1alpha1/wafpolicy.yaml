@@ -1,5 +1,5 @@
 apiVersion: waf.kubewaf.io/v1alpha1
-kind: Protection
+kind: WAFPolicy
 metadata:
   name: edge
   namespace: default

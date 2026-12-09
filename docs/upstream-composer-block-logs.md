@@ -43,7 +43,7 @@ Please log one JSON object from `blockRequest` (and from the detection path when
 `internal/blocklog.FromTransaction` can still build `rules[]` with `msg` and paranoia from the transaction. Composer does not call it. The line it prints is the SecLang object. `matches` below is url-encoded `942340/critical:REQUEST_COOKIES:Session-A~`:
 
 ```json
-{"schema":"v2","event":"kubewaf.block","action":"deny","policy":"buttah-cloud-prod/immich","policy_kind":"Protection","route":"buttah-cloud-prod/HTTPRoute/immich","host":"photos.buttah.cloud","method":"GET","path":"/immich","client_ip":"203.0.113.10","score":"5","threshold":"5","paranoia":"2","request_id":"req-session-a","scores":{"pl1":"0","pl2":"5","pl3":"0","pl4":"0"},"families":{"sqli":"5","xss":"0","rfi":"0","lfi":"0","rce":"0","php":"0","protocol":"0","session":"0"},"matches":"%2e942340%2fcritical%3aREQUEST%5fCOOKIES%3aSession%2dA%7e","matches_truncated":"0"}
+{"schema":"v2","event":"kubewaf.block","action":"deny","policy":"buttah-cloud-prod/immich","policy_kind":"WAFPolicy","route":"buttah-cloud-prod/HTTPRoute/immich","host":"photos.buttah.cloud","method":"GET","path":"/immich","client_ip":"203.0.113.10","score":"5","threshold":"5","paranoia":"2","request_id":"req-session-a","scores":{"pl1":"0","pl2":"5","pl3":"0","pl4":"0"},"families":{"sqli":"5","xss":"0","rfi":"0","lfi":"0","rce":"0","php":"0","protocol":"0","session":"0"},"matches":"%2e942340%2fcritical%3aREQUEST%5fCOOKIES%3aSession%2dA%7e","matches_truncated":"0"}
 ```
 
 No stack trace. CRS severity warning stays at warn.

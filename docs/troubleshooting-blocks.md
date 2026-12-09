@@ -7,8 +7,8 @@ kubeWAF writes phase-5 SecLang, rule id `980100`, that logs one JSON object when
 | `schema` | `v2`. Absent on older lines |
 | `event` | `kubewaf.block` or `kubewaf.detect` |
 | `action` | `deny` or `detect` |
-| `policy` | `namespace/name` of the Protection or SecPolicy |
-| `policy_kind` | `Protection` or `SecPolicy` |
+| `policy` | `namespace/name` of the WAFPolicy or SecLangPolicy |
+| `policy_kind` | `WAFPolicy` or `SecLangPolicy` |
 | `route` | `namespace/Kind/name` of each target, comma-separated |
 | `host` | `Host` header (`:authority`) |
 | `method` | HTTP method |
@@ -36,7 +36,7 @@ SecLang cannot walk `MatchedRules()`. The list is built by appending `setvar` on
 
 ## Logging knob
 
-`spec.logging.level` on Protection and SecPolicy:
+`spec.logging.level` on WAFPolicy and SecLangPolicy:
 
 - `Normal` (default) emits `SecDebugLogLevel 0`. Coraza then drops the `key not found in collection` warnings CRS prints when a macro such as `%{tx.942130_matched_var_name}` misses.
 - `Debug` emits `SecDebugLogLevel 4`, and those warnings come back.
@@ -47,7 +47,7 @@ This does not change Composer's slog/zap wrapper. Stack traces on rule warnings,
 
 Envoy Gateway's session-persistence cookie `Session-A` is base64 of a small protobuf (the upstream address). At paranoia 2 and above, CRS rule **942340** (SQLi comment / auth-bypass probe) matches `REQUEST_COOKIES:Session-A`. The match adds 5 to the inbound anomaly score. With the default threshold of 5, rule **949110** denies the request. A GET with no body is still labeled `waf_request_body_blocked` by Composer 0.13.0, because phase 2 runs at the end of the headers and the module always uses that reason string for a phase-2 deny.
 
-Exclude the cookie from that rule with an Exclusion. A Protection names it from `customRules`, or a RuleSet does:
+Exclude the cookie from that rule with an Exclusion. A WAFPolicy names it from `customRules`, or a RuleSet does:
 
 ```yaml
 apiVersion: seclang.kubewaf.io/v1alpha1
@@ -63,15 +63,15 @@ spec:
     - REQUEST_COOKIES:Session-A
 ```
 
-A `RuleSet` names that object, or a Protection in the same namespace selects it with `customRules`. The compiler emits, after the CRS include:
+A `RuleSet` names that object, or a WAFPolicy in the same namespace selects it with `customRules`. The compiler emits, after the CRS include:
 
 ```
 SecRuleUpdateTargetById 942340 "!REQUEST_COOKIES:Session-A"
 ```
 
-The same line can be placed in `spec.postDirectives` on a SecPolicy. A Protection does not have that field. `SecRuleUpdateTargetById` must appear before `SecRuleRemoveById` for that id. To drop every rule tagged for the SQLi family instead, use an Exclusion with `rules.tags: ["attack-sqli"]` and no targets, which emits `SecRuleRemoveByTag attack-sqli`. Prefer the single target update: it keeps 942340 for query arguments and form fields.
+The same line can be placed in `spec.postDirectives` on a SecLangPolicy. A WAFPolicy does not have that field. `SecRuleUpdateTargetById` must appear before `SecRuleRemoveById` for that id. To drop every rule tagged for the SQLi family instead, use an Exclusion with `rules.tags: ["attack-sqli"]` and no targets, which emits `SecRuleRemoveByTag attack-sqli`. Prefer the single target update: it keeps 942340 for query arguments and form fields.
 
-`SecRuleUpdateTargetByTag` is the same idea for a whole tag, on a SecPolicy:
+`SecRuleUpdateTargetByTag` is the same idea for a whole tag, on a SecLangPolicy:
 
 ```yaml
 postDirectives:
@@ -94,7 +94,7 @@ CRS 4.25 rule **941120** (paranoia 1, XSS event handler) inspects the whole `REQ
 
 The logged variable is `REQUEST_HEADERS::path`. Excluding `ARGS:c` does not cover that copy of the raw URL. The argument value itself does not match 941120: the `=` before `on` is the query separator, not part of `ARGS:c`. At paranoia 4, rule **920274** matches `?`, `&`, and `=` in the same header and blocks Immich's websocket (`/api/socket.io/?EIO=4&transport=websocket`, `/api/memories?order=desc&page=1&size=250`).
 
-kubeWAF appends this after `Include @owasp_crs/*.conf`, before a SecPolicy's `postDirectives`:
+kubeWAF appends this after `Include @owasp_crs/*.conf`, before a SecLangPolicy's `postDirectives`:
 
 ```text
 SecRuleUpdateTargetByTag OWASP_CRS "!REQUEST_HEADERS::path|!REQUEST_HEADERS::authority|!REQUEST_HEADERS::method|!REQUEST_HEADERS::scheme"
@@ -134,4 +134,4 @@ spec:
     ids: [921230]
 ```
 
-Name `range-requests` from the Protection `customRules` or from a RuleSet. The same removal on a SecPolicy is `postDirectives: ["SecRuleRemoveById 921230"]`.
+Name `range-requests` from the WAFPolicy `customRules` or from a RuleSet. The same removal on a SecLangPolicy is `postDirectives: ["SecRuleRemoveById 921230"]`.

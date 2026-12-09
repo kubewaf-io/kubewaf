@@ -77,31 +77,31 @@ func TestV1Alpha1IncludeAndPolicy(t *testing.T) {
 		t.Fatal("two sources")
 	}
 
-	policy := &seclangv1alpha1.SecPolicy{
+	policy := &seclangv1alpha1.SecLangPolicy{
 		ObjectMeta: metav1.ObjectMeta{Name: "edge"},
-		Spec: seclangv1alpha1.SecPolicySpec{
+		Spec: seclangv1alpha1.SecLangPolicySpec{
 			DefaultActions: []seclangv1alpha1.DefaultAction{{Phase: 1, Actions: "log,auditlog,deny,status:403"}},
 			PostDirectives: []string{"SecRuleRemoveById 942100"},
 		},
 	}
-	if _, err := (&SecPolicyV1Alpha1{}).ValidateCreate(t.Context(), policy); err != nil {
+	if _, err := (&SecLangPolicyV1Alpha1{}).ValidateCreate(t.Context(), policy); err != nil {
 		t.Fatal(err)
 	}
 	policy = policy.DeepCopy()
 	policy.Spec.PostDirectives = []string{"NotADirective 1"}
-	_, err := (&SecPolicyV1Alpha1{}).ValidateCreate(t.Context(), policy)
+	_, err := (&SecLangPolicyV1Alpha1{}).ValidateCreate(t.Context(), policy)
 	if err == nil || !strings.Contains(err.Error(), "not allowed") {
 		t.Fatalf("post directive: %v", err)
 	}
 	policy = policy.DeepCopy()
 	policy.Spec.PostDirectives = nil
 	policy.Spec.DefaultActions = []seclangv1alpha1.DefaultAction{{Phase: 1, Actions: "not-an-action"}}
-	if _, err := (&SecPolicyV1Alpha1{}).ValidateCreate(t.Context(), policy); err == nil {
+	if _, err := (&SecLangPolicyV1Alpha1{}).ValidateCreate(t.Context(), policy); err == nil {
 		t.Fatal("bad default action")
 	}
 }
 
-func TestProtectionRuleSetRefs(t *testing.T) {
+func TestWAFPolicyRuleSetRefs(t *testing.T) {
 	rule := readyWebhookRule("waf-security", "block-scanners", 910001)
 	set := &seclangv1alpha1.RuleSet{
 		ObjectMeta: metav1.ObjectMeta{Name: "baseline", Namespace: "waf-security"},
@@ -109,9 +109,9 @@ func TestProtectionRuleSetRefs(t *testing.T) {
 			Group: seclangv1alpha1.GroupName, Kind: seclangv1alpha1.KindSecRule, Name: "block-scanners",
 		}}},
 	}
-	obj := &wafv1alpha1.Protection{
+	obj := &wafv1alpha1.WAFPolicy{
 		ObjectMeta: metav1.ObjectMeta{Name: "immich", Namespace: "buttah-cloud-prod"},
-		Spec: wafv1alpha1.ProtectionSpec{
+		Spec: wafv1alpha1.WAFPolicySpec{
 			TargetRefs: []gatewayv1.LocalPolicyTargetReference{{
 				Group: "gateway.networking.k8s.io", Kind: "HTTPRoute", Name: "immich",
 			}},
@@ -120,7 +120,7 @@ func TestProtectionRuleSetRefs(t *testing.T) {
 			}},
 		},
 	}
-	v := &ProtectionV1Alpha1{Client: webhookClient(t, rule, set)}
+	v := &WAFPolicyV1Alpha1{Client: webhookClient(t, rule, set)}
 	_, err := v.ValidateCreate(t.Context(), obj)
 	if err == nil || !strings.Contains(err.Error(), resolve.ReasonRefNotPermitted) {
 		t.Fatalf("missing grant: %v", err)
@@ -138,7 +138,7 @@ func TestProtectionRuleSetRefs(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{Name: "allow", Namespace: "waf-security"},
 		Spec: gatewayv1.ReferenceGrantSpec{
 			From: []gatewayv1.ReferenceGrantFrom{{
-				Group: "waf.kubewaf.io", Kind: "Protection", Namespace: "buttah-cloud-prod",
+				Group: "waf.kubewaf.io", Kind: "WAFPolicy", Namespace: "buttah-cloud-prod",
 			}},
 			To: []gatewayv1.ReferenceGrantTo{{
 				Group: seclangv1alpha1.GroupName, Kind: seclangv1alpha1.KindRuleSet, Name: &name,

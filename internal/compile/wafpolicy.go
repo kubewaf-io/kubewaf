@@ -25,12 +25,12 @@ import (
 	wafv1alpha1 "github.com/kubewaf-io/kubewaf/api/waf/v1alpha1"
 )
 
-// ProtectionInput is a Protection plus the custom objects the caller resolved.
+// WAFPolicyInput is a WAFPolicy plus the custom objects the caller resolved.
 // The compiler does not read the API server.
-type ProtectionInput struct {
+type WAFPolicyInput struct {
 	Namespace string
 	Name      string
-	Spec      wafv1alpha1.ProtectionSpec
+	Spec      wafv1alpha1.WAFPolicySpec
 	Rules     []seclangv1alpha1.SecRule
 	Actions   []seclangv1alpha1.SecAction
 	Includes  []IncludeInput
@@ -56,12 +56,12 @@ type CRSNote struct {
 	Paranoia  int32
 }
 
-// BuildProtection compiles a Protection to the same bundle shape SecPolicy uses.
+// BuildWAFPolicy compiles a WAFPolicy to the same bundle shape SecLangPolicy uses.
 // CRS includes are always present. The bundle name is waf.ObjectName so the
-// extension policy does not collide with a SecPolicy of the same metadata name.
-func BuildProtection(in ProtectionInput) (Bundle, error) {
+// extension policy does not collide with a SecLangPolicy of the same metadata name.
+func BuildWAFPolicy(in WAFPolicyInput) (Bundle, error) {
 	if in.Namespace == "" || in.Name == "" {
-		return Bundle{}, fmt.Errorf("protection namespace and name are required")
+		return Bundle{}, fmt.Errorf("wafpolicy namespace and name are required")
 	}
 	early, late, err := splitExclusions(in.Exclusions, time.Now())
 	if err != nil {
@@ -93,7 +93,7 @@ func BuildProtection(in ProtectionInput) (Bundle, error) {
 	includes = append(includes, in.Includes...)
 	actions := append([]seclangv1alpha1.SecAction{action}, in.Actions...)
 	return Build(Input{
-		Policy: seclangv1alpha1.SecPolicy{Spec: seclangv1alpha1.SecPolicySpec{
+		Policy: seclangv1alpha1.SecLangPolicy{Spec: seclangv1alpha1.SecLangPolicySpec{
 			TargetRefs:         in.Spec.TargetRefs,
 			Engine:             engine,
 			Inspection:         orString(in.Spec.Inspection, "RequestOnly"),
@@ -107,13 +107,13 @@ func BuildProtection(in ProtectionInput) (Bundle, error) {
 		Rules:       in.Rules,
 		Actions:     actions,
 		Includes:    includes,
-		SummaryKind: "Protection",
+		SummaryKind: "WAFPolicy",
 		Early:       early,
 		Late:        ruleLate,
 	}.withIdentity(in.Namespace, wafv1alpha1.ObjectName(in.Name)))
 }
 
-func ruleSetLines(in ProtectionInput) ([]string, error) {
+func ruleSetLines(in WAFPolicyInput) ([]string, error) {
 	var lines []string
 	for i := range in.RuleSetRules {
 		text, err := EmitRule(&in.RuleSetRules[i])
@@ -273,12 +273,12 @@ func paranoiaAction(crs *seclangv1alpha1.CRSSpec) (seclangv1alpha1.SecAction, er
 	return action, nil
 }
 
-// ParseProtection checks the before file and the after file as one configuration.
+// ParseWAFPolicy checks the before file and the after file as one configuration.
 // SecRuleRemove* and SecRuleUpdate* are not given to Coraza: those directives
 // look up a CRS rule id, and the webhook and the operator do not load CRS.
 // The remaining lines are one document so a chain and a duplicated rule id
 // are visible to Coraza. One WAF per line hides both.
-func ParseProtection(bundle Bundle) error {
+func ParseWAFPolicy(bundle Bundle) error {
 	if err := ParseFiles(bundle.Before, bundle.Files); err != nil {
 		return err
 	}

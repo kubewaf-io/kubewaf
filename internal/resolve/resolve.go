@@ -14,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-// Package resolve expands SecPolicy rules and RuleSet references.
+// Package resolve expands SecLangPolicy rules and RuleSet references.
 // Cross-namespace names are allowed only after a gateway.networking.k8s.io/v1
 // ReferenceGrant in the target namespace matches that direct edge. The target
 // is read only after that check, so a denied ref does not reveal whether the
@@ -90,11 +90,11 @@ func New(c client.Client) *Resolver { return &Resolver{Client: c} }
 
 // Policy expands policy.Spec.Rules and then policy.Spec.RuleSetRefs.
 // spec.rules stay in the policy namespace. ruleSetRefs may name another namespace.
-func (r *Resolver) Policy(ctx context.Context, policy *seclangv1alpha1.SecPolicy) (compile.Input, error) {
+func (r *Resolver) Policy(ctx context.Context, policy *seclangv1alpha1.SecLangPolicy) (compile.Input, error) {
 	in := compile.Input{Policy: *policy}
 	st := &state{seen: map[string]struct{}{}, seenID: map[int]string{}, in: in}
 	self := Referrer{
-		Group: seclangv1alpha1.GroupName, Kind: "SecPolicy",
+		Group: seclangv1alpha1.GroupName, Kind: "SecLangPolicy",
 		Namespace: policy.Namespace, Name: policy.Name,
 	}
 	if err := st.selectRules(ctx, r, self, policy.Spec.Rules); err != nil {
@@ -130,7 +130,7 @@ type Expansion struct {
 	Exclusions []seclangv1alpha1.Exclusion
 }
 
-// Select expands same-namespace customRules or SecPolicy.spec.rules.
+// Select expands same-namespace customRules or SecLangPolicy.spec.rules.
 // It is the same walk Expand uses, so id checks and Ready checks are not copied.
 func (r *Resolver) Select(ctx context.Context, from Referrer, sels []seclangv1alpha1.RuleSelector) (Expansion, error) {
 	st := &state{seen: map[string]struct{}{}, seenID: map[int]string{}}
@@ -150,7 +150,7 @@ func (s *state) selectRules(ctx context.Context, r *Resolver, from Referrer, sel
 	return nil
 }
 
-// Expand resolves an ordered ref list for a SecPolicy or a Protection.
+// Expand resolves an ordered ref list for a SecLangPolicy or a WAFPolicy.
 // Top-level refs must be RuleSet. Nested refs may name rules.
 func (r *Resolver) Expand(ctx context.Context, from Referrer, refs []seclangv1alpha1.ObjectRef) (Expansion, error) {
 	st := &state{seen: map[string]struct{}{}, seenID: map[int]string{}}

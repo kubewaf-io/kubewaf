@@ -19,9 +19,9 @@ package v1alpha1
 import metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 // CRS is a reusable CRS setup. A RuleSet names it. When several CRS objects
-// are reached for one Protection, the highest precedence wins and replaces
+// are reached for one WAFPolicy, the highest precedence wins and replaces
 // the others entirely. Precedence is a CRS reached through a RuleSet in the
-// Protection's namespace, then a CRS reached through a RuleSet in another
+// WAFPolicy's namespace, then a CRS reached through a RuleSet in another
 // namespace. The RuleSet that names the CRS decides that level, not the
 // namespace of the CRS object. Two CRS objects at the winning level are a
 // conflict. Only the winner's setvars are emitted before Include @owasp_crs.

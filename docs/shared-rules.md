@@ -1,6 +1,6 @@
-# Shared rules and the protection score
+# Shared rules and the WAFPolicy score
 
-A security team can own rules in one namespace. App teams attach them from a Protection without copying SecLang.
+A security team can own rules in one namespace. App teams attach them from a WAFPolicy without copying SecLang.
 
 ## Who owns what
 
@@ -15,7 +15,7 @@ metadata:
 spec:
   from:
     - group: waf.kubewaf.io
-      kind: Protection
+      kind: WAFPolicy
       namespace: buttah-cloud-prod
   to:
     - group: seclang.kubewaf.io
@@ -23,9 +23,9 @@ spec:
       name: baseline
 ```
 
-The grant's `from.kind` is `Protection`. A `SecPolicy` still needs its own grant with `from.kind: SecPolicy`. One grant does not cover both.
+The grant's `from.kind` is `WAFPolicy`. A `SecLangPolicy` still needs its own grant with `from.kind: SecLangPolicy`. One grant does not cover both.
 
-The app namespace holds its own `CRS`, `Exclusion` objects, and a `RuleSet` that names them. That hop is same-namespace, so it needs no grant. The Protection in `buttah-cloud-prod` names `baseline` in `waf-system` and `immich` in its own namespace. The grant's `to` list is only `baseline`.
+The app namespace holds its own `CRS`, `Exclusion` objects, and a `RuleSet` that names them. That hop is same-namespace, so it needs no grant. The WAFPolicy in `buttah-cloud-prod` names `baseline` in `waf-system` and `immich` in its own namespace. The grant's `to` list is only `baseline`.
 
 Kyverno can create that grant for every tenant namespace. One ReferenceGrant per namespace keeps `from.namespace` exact. `generateExisting` covers namespaces that already exist.
 
@@ -37,7 +37,7 @@ metadata:
 spec:
   generateExisting: true
   rules:
-    - name: grant-protection-to-baseline
+    - name: grant-wafpolicy-to-baseline
       match:
         any:
           - resources:
@@ -57,7 +57,7 @@ spec:
           spec:
             from:
               - group: waf.kubewaf.io
-                kind: Protection
+                kind: WAFPolicy
                 namespace: "{{ request.object.metadata.name }}"
             to:
               - group: seclang.kubewaf.io
@@ -73,18 +73,18 @@ Appending `from` entries onto one shared grant is the other shape. A per-namespa
 
 Precedence, highest first:
 
-1. A `CRS` reached through a `RuleSet` in the Protection's own namespace.
+1. A `CRS` reached through a `RuleSet` in the WAFPolicy's own namespace.
 2. A `CRS` reached through a `RuleSet` in another namespace (that hop needs a ReferenceGrant).
 
 The RuleSet that names the `CRS` decides the level. The namespace of the `CRS` object does not. The winner replaces every lower source entirely: fields are not merged, and only the winner's setvars are emitted before `Include @owasp_crs`. `CRSConflict` is reserved for two `CRS` objects that tie at the highest present level. No `CRS` object means paranoia 1 and the CRS defaults.
 
-The sample puts `baseline-crs` (paranoia 2) on `waf-system/baseline` and `immich-crs` (paranoia 4) on `buttah-cloud-prod/immich`. The Protection names both RuleSets, so `immich-crs` wins and `baseline-crs` is overridden. `status.conditions` `RulesResolved` says which source won. `status.findings` has one `CRSOverridden namespace/name by winner` line per replaced object, with 0 points. If the winner's paranoia is lower than an overridden object's paranoia, that object also adds a finding worth -2 (`Weights.ParanoiaDecrease`). Raising paranoia does not cost points.
+The sample puts `baseline-crs` (paranoia 2) on `waf-system/baseline` and `immich-crs` (paranoia 4) on `buttah-cloud-prod/immich`. The WAFPolicy names both RuleSets, so `immich-crs` wins and `baseline-crs` is overridden. `status.conditions` `RulesResolved` says which source won. `status.findings` has one `CRSOverridden namespace/name by winner` line per replaced object, with 0 points. If the winner's paranoia is lower than an overridden object's paranoia, that object also adds a finding worth -2 (`Weights.ParanoiaDecrease`). Raising paranoia does not cost points.
 
 The score uses the winning setup. `paranoia` is the blocking level in the score. A higher `detectionParanoia` does not add points.
 
 ## Order
 
-For a Protection the bundle is:
+For a WAFPolicy the bundle is:
 
 1. CRS setup and the paranoia action.
 2. `Include @owasp_crs/*.conf`.
@@ -93,17 +93,17 @@ For a Protection the bundle is:
 5. Unscoped `Exclusion` directives (remove or retarget).
 6. The phase-5 summary rule.
 
-Presets belong in step 4, so they can exclude a CRS target after the pseudo-header line. `customRules` stay with the other AfterCRS objects, ahead of the pseudo-header line. At most 16 `ruleSetRefs`. Raw SecLang after the bundle is `SecPolicy.spec.postDirectives`.
+Presets belong in step 4, so they can exclude a CRS target after the pseudo-header line. `customRules` stay with the other AfterCRS objects, ahead of the pseudo-header line. At most 16 `ruleSetRefs`. Raw SecLang after the bundle is `SecLangPolicy.spec.postDirectives`.
 
 An unconditional `SecAction` whose only `ctl` actions are `ruleRemoveById`, `ruleRemoveByTag`, `ruleRemoveTargetById`, or `ruleRemoveTargetByTag` is emitted as the matching `SecRuleRemove*` or `SecRuleUpdateTarget*` directive. That runs when the config is compiled, so it still skips a phase-1 CRS rule such as 921230. A `SecRule` that matches `REQUEST_FILENAME` and then runs `ctl` stays a rule: the exclusion applies only on that path, and only to rules in a later phase.
 
 A missing target sets `RulesResolved` to `NotFound`. A cross-namespace `RuleSet` with no matching grant sets `RefNotPermitted`. The extension policy is removed when the grant is the problem. `ReferenceGrant` is watched when the cluster serves `gateway.networking.k8s.io/v1`.
 
-`config/samples/waf/shared-rules/` is that layout. `waf-system` holds `block-scanners`, `block-php-probes`, `session-a-cookie` (label `kubewaf.io/tier: baseline`), `baseline-crs` at paranoia 2, RuleSet `baseline`, and the ReferenceGrant. `buttah-cloud-prod` holds `immich-crs` at paranoia 4, the Immich and OIDC exclusions (label `app.kubernetes.io/name: immich`), RuleSet `immich`, and Protection `immich`. Rule 941120 and rule 920274 are not excluded. The pseudo-header exclusion already keeps `:path` out of CRS. Matched exclusions are emitted before `Include @owasp_crs` so they also cover phase-1 rules.
+`config/samples/waf/shared-rules/` is that layout. `waf-system` holds `block-scanners`, `block-php-probes`, `session-a-cookie` (label `kubewaf.io/tier: baseline`), `baseline-crs` at paranoia 2, RuleSet `baseline`, and the ReferenceGrant. `buttah-cloud-prod` holds `immich-crs` at paranoia 4, the Immich and OIDC exclusions (label `app.kubernetes.io/name: immich`), RuleSet `immich`, and WAFPolicy `immich`. Rule 941120 and rule 920274 are not excluded. The pseudo-header exclusion already keeps `:path` out of CRS. Matched exclusions are emitted before `Include @owasp_crs` so they also cover phase-1 rules.
 
 ## Score
 
-`status.score` is `{value, grade, observedGeneration}`. `value` is 0-100. `grade` is A (90-100), B (75-89), C (60-74), D (40-59), or F (below 40). `status.findings` lists the points that produced it. The operator exports `kubewaf_protection_score{namespace,protection}` on its metrics endpoint.
+`status.score` is `{value, grade, observedGeneration}`. `value` is 0-100. `grade` is A (90-100), B (75-89), C (60-74), D (40-59), or F (below 40). `status.findings` lists the points that produced it. The operator exports `kubewaf_wafpolicy_score{namespace,wafpolicy}` on its metrics endpoint.
 
 The weights live in `internal/score.Weights` and nowhere else.
 
@@ -122,7 +122,7 @@ The best options sum to 100: paranoia 4, Blocking, Full, both body accesses, and
 | `CRSOverridden` (paranoia did not decrease) | 0 |
 | Winner paranoia lower than an overridden CRS | -2 per overridden object |
 
-An empty Protection is paranoia 1, Blocking, RequestOnly, and request body access: 20+15+4+8 = 47, grade D.
+An empty WAFPolicy is paranoia 1, Blocking, RequestOnly, and request body access: 20+15+4+8 = 47, grade D.
 
 Removing a CRS rule costs more at a lower paranoia level. Columns are CRITICAL, ERROR, WARNING, NOTICE. That table is the base cost of one id. `OWASP_CRS` and `paranoia-level/*` cost 12. `attack-*` and every other tag cost 8. An id that is not in CRS 4.25 costs 3. The same id is counted once. Each listed id or tag is charged on its own.
 
@@ -153,20 +153,20 @@ Immich, from `config/samples/waf/shared-rules/immich.yaml`, plus an extra unscop
 Blocks per 1k requests and reported false positives are not in the score yet.
 
 ```promql
-topk(20, kubewaf_protection_score)
+topk(20, kubewaf_wafpolicy_score)
 ```
 
 ## Enforcing a cluster floor with Kyverno
 
-kubeWAF does not ship a cluster policy CRD. A tenant floor is a Kyverno `ClusterPolicy` on `Protection`. This is not a chart template. Install Kyverno yourself and apply the policy.
+kubeWAF does not ship a cluster policy CRD. A tenant floor is a Kyverno `ClusterPolicy` on `WAFPolicy`. This is not a chart template. Install Kyverno yourself and apply the policy.
 
-Admission can require `spec.mode: Blocking`. The namespace selector is `projectcapsule.dev/tenant: buttah-cloud`. An omitted mode is treated as `Blocking`. Paranoia is not a field on Protection. The second policy is the floor on the `CRS` object a RuleSet names. Exclusions are a separate object; the company rules for them are in [exclusions.md](exclusions.md).
+Admission can require `spec.mode: Blocking`. The namespace selector is `projectcapsule.dev/tenant: buttah-cloud`. An omitted mode is treated as `Blocking`. Paranoia is not a field on WAFPolicy. The second policy is the floor on the `CRS` object a RuleSet names. Exclusions are a separate object; the company rules for them are in [exclusions.md](exclusions.md).
 
 ```yaml
 apiVersion: kyverno.io/v1
 kind: ClusterPolicy
 metadata:
-  name: kubewaf-protection-floor
+  name: kubewaf-wafpolicy-floor
 spec:
   validationFailureAction: Enforce
   background: true
@@ -176,7 +176,7 @@ spec:
         any:
           - resources:
               kinds:
-                - waf.kubewaf.io/v1alpha1/Protection
+                - waf.kubewaf.io/v1alpha1/WAFPolicy
               namespaceSelector:
                 matchExpressions:
                   - key: projectcapsule.dev/tenant
@@ -184,7 +184,7 @@ spec:
                     values:
                       - buttah-cloud
       validate:
-        message: Protections in this tenant must set mode Blocking.
+        message: WAFPolicies in this tenant must set mode Blocking.
         deny:
           conditions:
             any:
@@ -201,7 +201,7 @@ Optional: append the baseline `RuleSet` when it is not already listed. Delete th
         any:
           - resources:
               kinds:
-                - waf.kubewaf.io/v1alpha1/Protection
+                - waf.kubewaf.io/v1alpha1/WAFPolicy
               namespaceSelector:
                 matchExpressions:
                   - key: projectcapsule.dev/tenant
@@ -255,7 +255,7 @@ spec:
                 value: 2
 ```
 
-The controller writes `status.score` after admission, so a policy that only reads status sees the last reconcile. `POST /v1/score` scores the Protection in the admission request, including `ruleSetRefs`, CRS precedence, and Exclusions. Enforce uses that response. A background Audit policy on `status.score.value` catches drift after admission. See [score.md](score.md).
+The controller writes `status.score` after admission, so a policy that only reads status sees the last reconcile. `POST /v1/score` scores the WAFPolicy in the admission request, including `ruleSetRefs`, CRS precedence, and Exclusions. Enforce uses that response. A background Audit policy on `status.score.value` catches drift after admission. See [score.md](score.md).
 
 ```yaml
 apiVersion: kyverno.io/v1
@@ -271,7 +271,7 @@ spec:
         any:
           - resources:
               kinds:
-                - waf.kubewaf.io/v1alpha1/Protection
+                - waf.kubewaf.io/v1alpha1/WAFPolicy
               namespaceSelector:
                 matchExpressions:
                   - key: projectcapsule.dev/tenant

@@ -43,7 +43,7 @@ func TestCRSMeta(t *testing.T) {
 func TestPerfectPosture(t *testing.T) {
 	req, resp := true, true
 	got := Compute(Input{
-		Spec: wafv1alpha1.ProtectionSpec{
+		Spec: wafv1alpha1.WAFPolicySpec{
 			Mode: "Blocking", Inspection: "Full",
 			RequestBodyAccess: &req, ResponseBodyAccess: &resp,
 		},
@@ -59,7 +59,7 @@ func TestPerfectPosture(t *testing.T) {
 func TestImmichPosture(t *testing.T) {
 	req, resp := true, true
 	got := Compute(Input{
-		Spec: wafv1alpha1.ProtectionSpec{
+		Spec: wafv1alpha1.WAFPolicySpec{
 			Mode: "Blocking", Inspection: "Full",
 			RequestBodyAccess: &req, ResponseBodyAccess: &resp,
 		},
@@ -137,7 +137,7 @@ func TestEnforcementAndProtectedRemoval(t *testing.T) {
 		}},
 	}}
 	got := Compute(Input{
-		Spec: wafv1alpha1.ProtectionSpec{
+		Spec: wafv1alpha1.WAFPolicySpec{
 			Mode: "Blocking", Inspection: "Full",
 			RequestBodyAccess: &req, ResponseBodyAccess: &resp,
 		},
@@ -160,7 +160,7 @@ func TestEnforcementAndProtectedRemoval(t *testing.T) {
 }
 
 func TestDefaultsAndClamp(t *testing.T) {
-	got := Compute(Input{Spec: wafv1alpha1.ProtectionSpec{}})
+	got := Compute(Input{Spec: wafv1alpha1.WAFPolicySpec{}})
 	// paranoia 1, Blocking, RequestOnly, request body. 20+15+4+8 = 47
 	if got.Value != 47 || got.Grade != "D" {
 		t.Fatalf("%d %s %+v", got.Value, got.Grade, got.Findings)
@@ -168,7 +168,7 @@ func TestDefaultsAndClamp(t *testing.T) {
 }
 
 func TestScopeFactors(t *testing.T) {
-	loose := Compute(Input{Spec: wafv1alpha1.ProtectionSpec{}, Exclusions: []seclangv1alpha1.Exclusion{
+	loose := Compute(Input{Spec: wafv1alpha1.WAFPolicySpec{}, Exclusions: []seclangv1alpha1.Exclusion{
 		tagExclusion("ns", "both-paths", []string{"attack-sqli"}, []string{"ARGS:c"}, &seclangv1alpha1.ExclusionMatch{Paths: []seclangv1alpha1.ExclusionPath{
 			{Exact: "/exact"}, {Regex: ".*"},
 		}}),
@@ -176,14 +176,14 @@ func TestScopeFactors(t *testing.T) {
 	if !hasReason(loose, "exclusion ns/both-paths removes tag attack-sqli: 8 x target 0.4 x regex path 0.75 = 2") {
 		t.Fatalf("%+v", loose.Findings)
 	}
-	methods := Compute(Input{Spec: wafv1alpha1.ProtectionSpec{}, Exclusions: []seclangv1alpha1.Exclusion{
+	methods := Compute(Input{Spec: wafv1alpha1.WAFPolicySpec{}, Exclusions: []seclangv1alpha1.Exclusion{
 		tagExclusion("ns", "methods", []string{"attack-sqli"}, []string{"ARGS:c"}, &seclangv1alpha1.ExclusionMatch{Methods: []string{"GET"}}),
 	}})
 	if !hasReason(methods, "exclusion ns/methods removes tag attack-sqli: 8 x target 0.4 x methods 0.8 = 3") {
 		t.Fatalf("%+v", methods.Findings)
 	}
 	// 5 (PL1 warning) x exact 0.5 = 2.5, half-up to 3.
-	half := Compute(Input{Spec: wafv1alpha1.ProtectionSpec{}, Exclusions: []seclangv1alpha1.Exclusion{
+	half := Compute(Input{Spec: wafv1alpha1.WAFPolicySpec{}, Exclusions: []seclangv1alpha1.Exclusion{
 		{ObjectMeta: metav1.ObjectMeta{Namespace: "ns", Name: "half"}, Spec: seclangv1alpha1.ExclusionSpec{
 			Reason: "test", Rules: seclangv1alpha1.ExclusionRules{IDs: []int32{920350}},
 			Match: exactPath("/only"),
@@ -193,7 +193,7 @@ func TestScopeFactors(t *testing.T) {
 		t.Fatalf("half-up %+v", half.Findings)
 	}
 	// 3 x 0.4 x 0.5 x 0.8 = 0.48 rounds to 0, then the minimum is 1.
-	floor := Compute(Input{Spec: wafv1alpha1.ProtectionSpec{}, Exclusions: []seclangv1alpha1.Exclusion{
+	floor := Compute(Input{Spec: wafv1alpha1.WAFPolicySpec{}, Exclusions: []seclangv1alpha1.Exclusion{
 		{ObjectMeta: metav1.ObjectMeta{Namespace: "ns", Name: "floor"}, Spec: seclangv1alpha1.ExclusionSpec{
 			Reason: "test", Rules: seclangv1alpha1.ExclusionRules{IDs: []int32{800001}},
 			Targets: []string{"ARGS:c"}, Match: &seclangv1alpha1.ExclusionMatch{Paths: []seclangv1alpha1.ExclusionPath{{Exact: "/a"}}, Methods: []string{"GET"}},
@@ -202,7 +202,7 @@ func TestScopeFactors(t *testing.T) {
 	if !hasFinding(floor, -1, 800001) {
 		t.Fatalf("minimum %+v", floor.Findings)
 	}
-	ctl := Compute(Input{Spec: wafv1alpha1.ProtectionSpec{}, Rules: []seclangv1alpha1.SecRule{pathRule()}})
+	ctl := Compute(Input{Spec: wafv1alpha1.WAFPolicySpec{}, Rules: []seclangv1alpha1.SecRule{pathRule()}})
 	if !hasReason(ctl, "removes tag OWASP_CRS: 12 x target 0.4 x exact path 0.5 = 2") {
 		t.Fatalf("ctl %+v", ctl.Findings)
 	}

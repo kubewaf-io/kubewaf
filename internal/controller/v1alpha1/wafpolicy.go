@@ -45,13 +45,13 @@ import (
 )
 
 const (
-	protectionFinalizer = "waf.kubewaf.io/protection"
-	protectionLabel     = "waf.kubewaf.io/protection"
+	wafpolicyFinalizer = "waf.kubewaf.io/wafpolicy"
+	wafpolicyLabel     = "waf.kubewaf.io/wafpolicy"
 )
 
-// ProtectionReconciler compiles a Protection to a SecLang bundle and optional
+// WAFPolicyReconciler compiles a WAFPolicy to a SecLang bundle and optional
 // local BackendTrafficPolicy objects. It does not create SecRule objects.
-type ProtectionReconciler struct {
+type WAFPolicyReconciler struct {
 	client.Client
 	Scheme         *runtime.Scheme
 	Registry       *registry.Registry
@@ -60,9 +60,9 @@ type ProtectionReconciler struct {
 	WatchReferenceGrants bool
 }
 
-// +kubebuilder:rbac:groups=waf.kubewaf.io,resources=protections,verbs=get;list;watch;update;patch
-// +kubebuilder:rbac:groups=waf.kubewaf.io,resources=protections/status,verbs=get;update;patch
-// +kubebuilder:rbac:groups=waf.kubewaf.io,resources=protections/finalizers,verbs=update
+// +kubebuilder:rbac:groups=waf.kubewaf.io,resources=wafpolicies,verbs=get;list;watch;update;patch
+// +kubebuilder:rbac:groups=waf.kubewaf.io,resources=wafpolicies/status,verbs=get;update;patch
+// +kubebuilder:rbac:groups=waf.kubewaf.io,resources=wafpolicies/finalizers,verbs=update
 // +kubebuilder:rbac:groups=seclang.kubewaf.io,resources=secrules,verbs=get;list;watch
 // +kubebuilder:rbac:groups=seclang.kubewaf.io,resources=secactions,verbs=get;list;watch
 // +kubebuilder:rbac:groups=seclang.kubewaf.io,resources=includes,verbs=get;list;watch
@@ -72,9 +72,9 @@ type ProtectionReconciler struct {
 // +kubebuilder:rbac:groups=gateway.networking.k8s.io,resources=referencegrants,verbs=get;list;watch
 // +kubebuilder:rbac:groups=gateway.envoyproxy.io,resources=backendtrafficpolicies,verbs=get;list;watch;create;update;patch;delete
 
-// Reconcile programs one Protection.
-func (r *ProtectionReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
-	obj := &wafv1alpha1.Protection{}
+// Reconcile programs one WAFPolicy.
+func (r *WAFPolicyReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+	obj := &wafv1alpha1.WAFPolicy{}
 	if err := r.Get(ctx, req.NamespacedName, obj); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
@@ -85,8 +85,8 @@ func (r *ProtectionReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 	if !obj.DeletionTimestamp.IsZero() {
 		return ctrl.Result{}, r.remove(ctx, p, obj)
 	}
-	if !controllerHasFinalizer(obj, protectionFinalizer) {
-		obj.Finalizers = append(obj.Finalizers, protectionFinalizer)
+	if !controllerHasFinalizer(obj, wafpolicyFinalizer) {
+		obj.Finalizers = append(obj.Finalizers, wafpolicyFinalizer)
 		if err := r.Update(ctx, obj); err != nil {
 			return ctrl.Result{}, err
 		}
@@ -94,7 +94,7 @@ func (r *ProtectionReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 	return r.reconcile(ctx, p, obj)
 }
 
-func (r *ProtectionReconciler) remove(ctx context.Context, p provider.Provider, obj *wafv1alpha1.Protection) error {
+func (r *WAFPolicyReconciler) remove(ctx context.Context, p provider.Provider, obj *wafv1alpha1.WAFPolicy) error {
 	if err := r.deleteRateLimits(ctx, obj); err != nil {
 		return err
 	}
@@ -102,14 +102,14 @@ func (r *ProtectionReconciler) remove(ctx context.Context, p provider.Provider, 
 	if err := p.Delete(ctx, r.Client, obj.Namespace, wafv1alpha1.ObjectName(obj.Name), r.ProxyNamespace); err != nil {
 		return err
 	}
-	if controllerHasFinalizer(obj, protectionFinalizer) {
-		obj.Finalizers = removeString(obj.Finalizers, protectionFinalizer)
+	if controllerHasFinalizer(obj, wafpolicyFinalizer) {
+		obj.Finalizers = removeString(obj.Finalizers, wafpolicyFinalizer)
 		return r.Update(ctx, obj)
 	}
 	return nil
 }
 
-func (r *ProtectionReconciler) reconcile(ctx context.Context, p provider.Provider, obj *wafv1alpha1.Protection) (ctrl.Result, error) {
+func (r *WAFPolicyReconciler) reconcile(ctx context.Context, p provider.Provider, obj *wafv1alpha1.WAFPolicy) (ctrl.Result, error) {
 	input, sets, resolved, reason, message := r.resolve(ctx, obj)
 	requeue := compile.SoonestExpiry(input.Exclusions, time.Now())
 	applyScore(obj, input, sets)
@@ -140,7 +140,7 @@ func (r *ProtectionReconciler) reconcile(ctx context.Context, p provider.Provide
 		setCondition(&obj.Status.Conditions, obj.Generation, conditionProgrammed, metav1.ConditionFalse, reasonDualAttachment, message)
 		return r.finish(ctx, obj, requeue)
 	}
-	setCondition(&obj.Status.Conditions, obj.Generation, conditionAccepted, metav1.ConditionTrue, reasonReady, "targets are owned by this protection")
+	setCondition(&obj.Status.Conditions, obj.Generation, conditionAccepted, metav1.ConditionTrue, reasonReady, "targets are owned by this WAFPolicy")
 
 	gateways, reason, message, err := gatewaysFor(ctx, r.Client, obj.Namespace, obj.Spec.TargetRefs)
 	if err != nil {
@@ -169,12 +169,12 @@ func (r *ProtectionReconciler) reconcile(ctx context.Context, p provider.Provide
 	}
 	setCondition(&obj.Status.Conditions, obj.Generation, conditionEngineReady, metav1.ConditionTrue, reasonReady, engine.Message)
 
-	bundle, err := compile.BuildProtection(input)
+	bundle, err := compile.BuildWAFPolicy(input)
 	if err != nil {
 		setCondition(&obj.Status.Conditions, obj.Generation, conditionProgrammed, metav1.ConditionFalse, reasonParseError, err.Error())
 		return r.finish(ctx, obj, requeue)
 	}
-	if err := compile.ParseProtection(bundle); err != nil {
+	if err := compile.ParseWAFPolicy(bundle); err != nil {
 		setCondition(&obj.Status.Conditions, obj.Generation, conditionProgrammed, metav1.ConditionFalse, reasonParseError, err.Error())
 		return r.finish(ctx, obj, requeue)
 	}
@@ -213,7 +213,7 @@ func (r *ProtectionReconciler) reconcile(ctx context.Context, p provider.Provide
 	return r.finish(ctx, obj, requeue)
 }
 
-func applyScore(obj *wafv1alpha1.Protection, in compile.ProtectionInput, sets []resolve.SetInfo) {
+func applyScore(obj *wafv1alpha1.WAFPolicy, in compile.WAFPolicyInput, sets []resolve.SetInfo) {
 	got := score.Compute(score.Input{
 		Spec:       in.Spec,
 		Sets:       scoreSets(sets),
@@ -231,7 +231,7 @@ func applyScore(obj *wafv1alpha1.Protection, in compile.ProtectionInput, sets []
 	score.Set(obj.Namespace, obj.Name, got.Value)
 }
 
-// maxStatusFindings matches Protection status.findings MaxItems.
+// maxStatusFindings matches WAFPolicy status.findings MaxItems.
 // A range removal can name more rules than fit on the object. The gauge keeps the total.
 const maxStatusFindings = 256
 
@@ -248,7 +248,7 @@ func publishFindings(all []wafv1alpha1.Finding) []wafv1alpha1.Finding {
 	return out
 }
 
-func crsReadyMessage(in compile.ProtectionInput) string {
+func crsReadyMessage(in compile.WAFPolicyInput) string {
 	if in.CRSWinner == "" || len(in.CRSOverridden) == 0 {
 		return ""
 	}
@@ -275,17 +275,17 @@ func scoreSets(sets []resolve.SetInfo) []score.Included {
 	return out
 }
 
-func (r *ProtectionReconciler) resolve(ctx context.Context, obj *wafv1alpha1.Protection) (compile.ProtectionInput, []resolve.SetInfo, bool, string, string) {
-	return ResolveProtection(ctx, r.Client, obj)
+func (r *WAFPolicyReconciler) resolve(ctx context.Context, obj *wafv1alpha1.WAFPolicy) (compile.WAFPolicyInput, []resolve.SetInfo, bool, string, string) {
+	return ResolveWAFPolicy(ctx, r.Client, obj)
 }
 
-// ResolveProtection loads the rules, actions, includes, exclusions, and CRS
-// objects a Protection names. ok is false when a ref cannot be resolved.
+// ResolveWAFPolicy loads the rules, actions, includes, exclusions, and CRS
+// objects a WAFPolicy names. ok is false when a ref cannot be resolved.
 // Callers that only preview a score must not write status or call score.Set.
-func ResolveProtection(ctx context.Context, c client.Client, obj *wafv1alpha1.Protection) (compile.ProtectionInput, []resolve.SetInfo, bool, string, string) {
-	in := compile.ProtectionInput{Namespace: obj.Namespace, Name: obj.Name, Spec: obj.Spec}
+func ResolveWAFPolicy(ctx context.Context, c client.Client, obj *wafv1alpha1.WAFPolicy) (compile.WAFPolicyInput, []resolve.SetInfo, bool, string, string) {
+	in := compile.WAFPolicyInput{Namespace: obj.Namespace, Name: obj.Name, Spec: obj.Spec}
 	selected, err := resolve.New(c).Select(ctx, resolve.Referrer{
-		Group: "waf.kubewaf.io", Kind: "Protection", Namespace: obj.Namespace, Name: obj.Name,
+		Group: "waf.kubewaf.io", Kind: "WAFPolicy", Namespace: obj.Namespace, Name: obj.Name,
 	}, obj.Spec.CustomRules)
 	in.Rules = selected.Input.Rules
 	in.Actions = selected.Input.Actions
@@ -320,12 +320,12 @@ func ResolveProtection(ctx context.Context, c client.Client, obj *wafv1alpha1.Pr
 	return in, sets, true, "", ""
 }
 
-func resolveRuleSets(ctx context.Context, c client.Client, obj *wafv1alpha1.Protection, in compile.ProtectionInput, seenID map[int]string) (compile.ProtectionInput, []resolve.SetInfo, bool, string, string) {
+func resolveRuleSets(ctx context.Context, c client.Client, obj *wafv1alpha1.WAFPolicy, in compile.WAFPolicyInput, seenID map[int]string) (compile.WAFPolicyInput, []resolve.SetInfo, bool, string, string) {
 	if len(obj.Spec.RuleSetRefs) == 0 {
 		return in, nil, true, "", ""
 	}
 	exp, err := resolve.New(c).Expand(ctx, resolve.Referrer{
-		Group: "waf.kubewaf.io", Kind: "Protection", Namespace: obj.Namespace, Name: obj.Name,
+		Group: "waf.kubewaf.io", Kind: "WAFPolicy", Namespace: obj.Namespace, Name: obj.Name,
 	}, obj.Spec.RuleSetRefs)
 	if err != nil {
 		var re *resolve.Error
@@ -364,7 +364,7 @@ func resolveRuleSets(ctx context.Context, c client.Client, obj *wafv1alpha1.Prot
 	return in, exp.Sets, true, "", ""
 }
 
-func applyCRSChoice(in compile.ProtectionInput, choice resolve.CRSChoice) compile.ProtectionInput {
+func applyCRSChoice(in compile.WAFPolicyInput, choice resolve.CRSChoice) compile.WAFPolicyInput {
 	in.CRS = choice.Spec
 	in.CRSWinner = choice.Winner
 	for _, hit := range choice.Overridden {
@@ -377,8 +377,8 @@ func applyCRSChoice(in compile.ProtectionInput, choice resolve.CRSChoice) compil
 	return in
 }
 
-func (r *ProtectionReconciler) dualAttachment(ctx context.Context, obj *wafv1alpha1.Protection) (bool, string, error) {
-	var others wafv1alpha1.ProtectionList
+func (r *WAFPolicyReconciler) dualAttachment(ctx context.Context, obj *wafv1alpha1.WAFPolicy) (bool, string, error) {
+	var others wafv1alpha1.WAFPolicyList
 	if err := r.List(ctx, &others, client.InNamespace(obj.Namespace)); err != nil {
 		return false, "", err
 	}
@@ -388,10 +388,10 @@ func (r *ProtectionReconciler) dualAttachment(ctx context.Context, obj *wafv1alp
 			continue
 		}
 		if overlap(obj.Spec.TargetRefs, other.Spec.TargetRefs) {
-			return true, fmt.Sprintf("Protection %s already targets the same resource", other.Name), nil
+			return true, fmt.Sprintf("WAFPolicy %s already targets the same resource", other.Name), nil
 		}
 	}
-	var policies seclangv1alpha1.SecPolicyList
+	var policies seclangv1alpha1.SecLangPolicyList
 	if err := r.List(ctx, &policies, client.InNamespace(obj.Namespace)); err != nil {
 		return false, "", err
 	}
@@ -401,19 +401,19 @@ func (r *ProtectionReconciler) dualAttachment(ctx context.Context, obj *wafv1alp
 			continue
 		}
 		if overlap(obj.Spec.TargetRefs, policy.Spec.TargetRefs) {
-			return true, fmt.Sprintf("SecPolicy %s already targets the same resource", policy.Name), nil
+			return true, fmt.Sprintf("SecLangPolicy %s already targets the same resource", policy.Name), nil
 		}
 	}
 	return false, "", nil
 }
 
-func (r *ProtectionReconciler) syncRateLimits(ctx context.Context, obj *wafv1alpha1.Protection) error {
+func (r *WAFPolicyReconciler) syncRateLimits(ctx context.Context, obj *wafv1alpha1.WAFPolicy) error {
 	want := map[string]wafv1alpha1.RateLimit{}
 	for _, rl := range obj.Spec.RateLimit {
 		want[wafv1alpha1.RateLimitPolicyName(obj.Name, rl.Name)] = rl
 	}
 	var existing egv1a1.BackendTrafficPolicyList
-	if err := r.List(ctx, &existing, client.InNamespace(obj.Namespace), client.MatchingLabels{protectionLabel: obj.Name}); err != nil {
+	if err := r.List(ctx, &existing, client.InNamespace(obj.Namespace), client.MatchingLabels{wafpolicyLabel: obj.Name}); err != nil {
 		return err
 	}
 	for i := range existing.Items {
@@ -437,7 +437,7 @@ func (r *ProtectionReconciler) syncRateLimits(ctx context.Context, obj *wafv1alp
 	return nil
 }
 
-func (r *ProtectionReconciler) upsertRateLimit(ctx context.Context, obj *wafv1alpha1.Protection, name string, rl wafv1alpha1.RateLimit) error {
+func (r *WAFPolicyReconciler) upsertRateLimit(ctx context.Context, obj *wafv1alpha1.WAFPolicy, name string, rl wafv1alpha1.RateLimit) error {
 	unit := egv1a1.RateLimitUnit(rl.Unit)
 	if unit == "" {
 		unit = egv1a1.RateLimitUnitSecond
@@ -448,7 +448,7 @@ func (r *ProtectionReconciler) upsertRateLimit(ctx context.Context, obj *wafv1al
 			Namespace: obj.Namespace,
 			Labels: map[string]string{
 				"app.kubernetes.io/managed-by": "kubewaf",
-				protectionLabel:                obj.Name,
+				wafpolicyLabel:                 obj.Name,
 			},
 		},
 		Spec: egv1a1.BackendTrafficPolicySpec{
@@ -476,9 +476,9 @@ func (r *ProtectionReconciler) upsertRateLimit(ctx context.Context, obj *wafv1al
 	return r.Update(ctx, current)
 }
 
-func (r *ProtectionReconciler) deleteRateLimits(ctx context.Context, obj *wafv1alpha1.Protection) error {
+func (r *WAFPolicyReconciler) deleteRateLimits(ctx context.Context, obj *wafv1alpha1.WAFPolicy) error {
 	var existing egv1a1.BackendTrafficPolicyList
-	if err := r.List(ctx, &existing, client.InNamespace(obj.Namespace), client.MatchingLabels{protectionLabel: obj.Name}); err != nil {
+	if err := r.List(ctx, &existing, client.InNamespace(obj.Namespace), client.MatchingLabels{wafpolicyLabel: obj.Name}); err != nil {
 		return err
 	}
 	for i := range existing.Items {
@@ -489,7 +489,7 @@ func (r *ProtectionReconciler) deleteRateLimits(ctx context.Context, obj *wafv1a
 	return nil
 }
 
-func (r *ProtectionReconciler) finish(ctx context.Context, obj *wafv1alpha1.Protection, after time.Duration) (ctrl.Result, error) {
+func (r *WAFPolicyReconciler) finish(ctx context.Context, obj *wafv1alpha1.WAFPolicy, after time.Duration) (ctrl.Result, error) {
 	if err := r.writeStatus(ctx, obj); err != nil {
 		return ctrl.Result{}, err
 	}
@@ -499,7 +499,7 @@ func (r *ProtectionReconciler) finish(ctx context.Context, obj *wafv1alpha1.Prot
 	return ctrl.Result{RequeueAfter: after}, nil
 }
 
-func (r *ProtectionReconciler) writeStatus(ctx context.Context, obj *wafv1alpha1.Protection) error {
+func (r *WAFPolicyReconciler) writeStatus(ctx context.Context, obj *wafv1alpha1.WAFPolicy) error {
 	ready := apimeta.IsStatusConditionTrue(obj.Status.Conditions, conditionRulesResolved) &&
 		apimeta.IsStatusConditionTrue(obj.Status.Conditions, conditionAccepted) &&
 		apimeta.IsStatusConditionTrue(obj.Status.Conditions, conditionEngineReady) &&
@@ -522,17 +522,17 @@ func applyReason(err error) string {
 	return reasonParseError
 }
 
-// SetupWithManager registers the Protection controller.
-func (r *ProtectionReconciler) SetupWithManager(mgr ctrl.Manager) error {
+// SetupWithManager registers the WAFPolicy controller.
+func (r *WAFPolicyReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	b := ctrl.NewControllerManagedBy(mgr).
-		For(&wafv1alpha1.Protection{}).
+		For(&wafv1alpha1.WAFPolicy{}).
 		Watches(&seclangv1alpha1.SecRule{}, handler.EnqueueRequestsFromMapFunc(r.requestsAll)).
 		Watches(&seclangv1alpha1.SecAction{}, handler.EnqueueRequestsFromMapFunc(r.requestsAll)).
 		Watches(&seclangv1alpha1.Include{}, handler.EnqueueRequestsFromMapFunc(r.requestsAll)).
 		Watches(&seclangv1alpha1.RuleSet{}, handler.EnqueueRequestsFromMapFunc(r.requestsAll)).
 		Watches(&seclangv1alpha1.CRS{}, handler.EnqueueRequestsFromMapFunc(r.requestsAll)).
 		Watches(&seclangv1alpha1.Exclusion{}, handler.EnqueueRequestsFromMapFunc(r.requestsAll)).
-		Watches(&seclangv1alpha1.SecPolicy{}, handler.EnqueueRequestsFromMapFunc(r.requestsAll)).
+		Watches(&seclangv1alpha1.SecLangPolicy{}, handler.EnqueueRequestsFromMapFunc(r.requestsAll)).
 		Watches(&corev1.ConfigMap{}, handler.EnqueueRequestsFromMapFunc(r.requestsForSecLang)).
 		Watches(&gatewayv1.Gateway{}, handler.EnqueueRequestsFromMapFunc(r.requestsAll)).
 		Watches(&gatewayv1.GatewayClass{}, handler.EnqueueRequestsFromMapFunc(r.requestsAll)).
@@ -549,7 +549,7 @@ func (r *ProtectionReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return b.Complete(r)
 }
 
-func (r *ProtectionReconciler) requestsForSecLang(ctx context.Context, obj client.Object) []ctrl.Request {
+func (r *WAFPolicyReconciler) requestsForSecLang(ctx context.Context, obj client.Object) []ctrl.Request {
 	if obj.GetNamespace() != r.ProxyNamespace {
 		return nil
 	}
@@ -559,8 +559,8 @@ func (r *ProtectionReconciler) requestsForSecLang(ctx context.Context, obj clien
 	return r.requestsAll(ctx, obj)
 }
 
-func (r *ProtectionReconciler) requestsAll(ctx context.Context, _ client.Object) []ctrl.Request {
-	var list wafv1alpha1.ProtectionList
+func (r *WAFPolicyReconciler) requestsAll(ctx context.Context, _ client.Object) []ctrl.Request {
+	var list wafv1alpha1.WAFPolicyList
 	if err := r.List(ctx, &list); err != nil {
 		return nil
 	}

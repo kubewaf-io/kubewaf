@@ -7,9 +7,9 @@
 #   Gateway API ReferenceGrant v1 already installed by the platform (this file does not install the CRD)
 #
 # The three SecRules and the RuleSet live in security-team. The ReferenceGrant
-# in security-team allows a SecPolicy in feature-team to name RuleSet scanners.
+# in security-team allows a SecLangPolicy in feature-team to name RuleSet scanners.
 # A nested RuleSet in another namespace would need its own grant for kind RuleSet,
-# not this SecPolicy grant.
+# not this SecLangPolicy grant.
 apiVersion: seclang.kubewaf.io/v1alpha1
 kind: SecRule
 metadata:
@@ -110,7 +110,7 @@ metadata:
 spec:
   from:
     - group: seclang.kubewaf.io
-      kind: SecPolicy
+      kind: SecLangPolicy
       namespace: feature-team
   to:
     - group: seclang.kubewaf.io
@@ -118,7 +118,7 @@ spec:
       name: scanners
 ---
 apiVersion: seclang.kubewaf.io/v1alpha1
-kind: SecPolicy
+kind: SecLangPolicy
 metadata:
   name: edge
   namespace: feature-team

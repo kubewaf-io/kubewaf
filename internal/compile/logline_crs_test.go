@@ -109,7 +109,7 @@ func TestSummaryLineAgainstCRS(t *testing.T) {
 }
 
 func TestRemoveByIDLoadsWithMatchSetvar(t *testing.T) {
-	lines, err := blockSummaryRules(Input{SummaryKind: "Protection"}, "On")
+	lines, err := blockSummaryRules(Input{SummaryKind: "WAFPolicy"}, "On")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -190,7 +190,7 @@ func evalSummary(t *testing.T, paranoia int, values bool, path, header, value, c
 
 func summaryDirectives(t *testing.T, paranoia int, values bool) string {
 	t.Helper()
-	in := Input{SummaryKind: "Protection"}
+	in := Input{SummaryKind: "WAFPolicy"}
 	in.Policy.Namespace = "buttah-cloud-prod"
 	in.Policy.Name = "immich"
 	if values {
@@ -201,7 +201,7 @@ func summaryDirectives(t *testing.T, paranoia int, values bool) string {
 		t.Fatal(err)
 	}
 	// Paranoia is set after crs-setup and before the CRS rules, which is the
-	// slot BuildProtection uses. The pseudo-header exclusion is left off so
+	// slot BuildWAFPolicy uses. The pseudo-header exclusion is left off so
 	// :path still reaches 941120 and 920274.
 	head := make([]string, 0, 6+len(lines))
 	head = append(head,

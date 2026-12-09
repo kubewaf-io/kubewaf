@@ -1,5 +1,5 @@
 # Full OWASP CRS as a RuleSet. This is what hack/local-e2e.sh --crs applies.
-# The set names the two embedded includes and the paranoia SecAction. SecPolicy
+# The set names the two embedded includes and the paranoia SecAction. SecLangPolicy
 # selects that set with ruleSetRefs. engine On is SecRuleEngine On.
 # SecAction id is 900991 because 900990 is already inside @crs-setup.conf.
 # Order 30 places the action after Include @crs-setup.conf so the setvar wins.
@@ -70,7 +70,7 @@ spec:
     #   name: paranoia-2
 ---
 apiVersion: seclang.kubewaf.io/v1alpha1
-kind: SecPolicy
+kind: SecLangPolicy
 metadata:
   name: crs
   namespace: default

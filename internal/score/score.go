@@ -14,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-// Package score turns a Protection spec into a 0-100 posture score.
+// Package score turns a WAFPolicy spec into a 0-100 posture score.
 // Runtime signals (blocks per 1k requests, reported false positives) are out
 // of scope. TODO: fold those in once the operator can see per-rule matches
 // without an Envoy control-plane integration. See docs/shared-rules.md.
@@ -151,23 +151,23 @@ var Weights = struct {
 	DefaultNotice:         2,
 }
 
-var protectionScore = prometheus.NewGaugeVec(prometheus.GaugeOpts{
-	Name: "kubewaf_protection_score",
-	Help: "Static WAF posture score for a Protection, from 0 to 100.",
-}, []string{"namespace", "protection"})
+var wafpolicyScore = prometheus.NewGaugeVec(prometheus.GaugeOpts{
+	Name: "kubewaf_wafpolicy_score",
+	Help: "Static WAF posture score for a WAFPolicy, from 0 to 100.",
+}, []string{"namespace", "wafpolicy"})
 
 func init() {
-	ctrlmetrics.Registry.MustRegister(protectionScore)
+	ctrlmetrics.Registry.MustRegister(wafpolicyScore)
 }
 
-// Set records the gauge for one Protection.
+// Set records the gauge for one WAFPolicy.
 func Set(namespace, name string, value int32) {
-	protectionScore.WithLabelValues(namespace, name).Set(float64(value))
+	wafpolicyScore.WithLabelValues(namespace, name).Set(float64(value))
 }
 
-// Delete drops the gauge when the Protection is deleted.
+// Delete drops the gauge when the WAFPolicy is deleted.
 func Delete(namespace, name string) {
-	protectionScore.DeleteLabelValues(namespace, name)
+	wafpolicyScore.DeleteLabelValues(namespace, name)
 }
 
 // Included is one resolved RuleSet.
@@ -181,7 +181,7 @@ type Included struct {
 // Input is the static posture. Rules and Actions are the resolved objects,
 // including custom rules and ruleSetRefs.
 type Input struct {
-	Spec       wafv1alpha1.ProtectionSpec
+	Spec       wafv1alpha1.WAFPolicySpec
 	Sets       []Included
 	Rules      []seclangv1alpha1.SecRule
 	Actions    []seclangv1alpha1.SecAction
@@ -209,7 +209,7 @@ type Result struct {
 	Findings []wafv1alpha1.Finding
 }
 
-// Compute scores one Protection. The published value is clamped to 0-100.
+// Compute scores one WAFPolicy. The published value is clamped to 0-100.
 // Findings keep the unclamped points.
 func Compute(in Input) Result {
 	var findings []wafv1alpha1.Finding

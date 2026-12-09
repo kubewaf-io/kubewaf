@@ -2,9 +2,9 @@
 
 `RuleSet` is namespaced and lives in `seclang.kubewaf.io/v1alpha1`. A set is an ordered `spec.ruleRefs` list. Each entry is `group`, `kind`, `name` or `selector`, and an optional `namespace`. There is no `apiVersion` and no version.
 
-Allowed kinds are `RuleSet`, `SecRule`, `SecAction`, `Include`, `CRS`, and `Exclusion`. `group` is only `seclang.kubewaf.io`. Exactly one of `name` or `selector` is set. `SecPolicy` and `Protection` `ruleSetRefs` name a `RuleSet` only.
+Allowed kinds are `RuleSet`, `SecRule`, `SecAction`, `Include`, `CRS`, and `Exclusion`. `group` is only `seclang.kubewaf.io`. Exactly one of `name` or `selector` is set. `WAFPolicy` is the normal CRS path. `SecLangPolicy` is raw-SecLang expert mode. Both name a `RuleSet` from `ruleSetRefs`.
 
-`SecPolicy.spec.rules` selects `SecRule`, `SecAction`, `Include`, and `Exclusion` in the policy namespace. `SecPolicy.spec.ruleSetRefs` selects sets. A policy sets either list or both. `spec.rules` are expanded first, then `ruleSetRefs`, in list order. Selector matches are sorted by name. `Protection.spec.customRules` uses the same selector and stays in the Protection namespace. `Protection.spec.ruleSetRefs` is a `RuleSet` list of at most 16.
+`SecLangPolicy.spec.rules` selects `SecRule`, `SecAction`, `Include`, and `Exclusion` in the policy namespace. `SecLangPolicy.spec.ruleSetRefs` selects sets. A policy sets either list or both. `spec.rules` are expanded first, then `ruleSetRefs`, in list order. Selector matches are sorted by name. `WAFPolicy.spec.customRules` uses the same selector and stays in the WAFPolicy namespace. `WAFPolicy.spec.ruleSetRefs` is a `RuleSet` list of at most 16.
 
 Sets compose. `java-frontend` can name `java`, and `java` can name `base`. The resolver walks each hop with that set as the referrer.
 
@@ -20,7 +20,7 @@ Cross-namespace names need a `gateway.networking.k8s.io/v1` `ReferenceGrant` in 
 
 The grant is checked on the direct edge:
 
-- `from.group`, `from.kind`, and `from.namespace` must be the referrer. A `SecPolicy` grant does not authorize a nested `RuleSet` to `RuleSet` hop.
+- `from.group`, `from.kind`, and `from.namespace` must be the referrer. A `SecLangPolicy` grant does not authorize a nested `RuleSet` to `RuleSet` hop.
 - `to.group` and `to.kind` must be the target. `to.name` is that object, or empty for every name of that kind.
 
 The target is read only after the grant matches. `RefNotPermitted` does not say whether the object exists. Same-namespace refs do not consult grants.
@@ -31,4 +31,4 @@ Label selectors are not a substitute for a missing grant.
 
 ## Failures
 
-The walk is deterministic. A cycle, a second inclusion of the same object, a duplicate rule id, an empty selector, a depth above 8, or more than 128 expanded objects fails the policy. `RulesResolved` is False and nothing from that pass is programmed. An authorization failure also deletes the extension policy already written for that `SecPolicy`.
+The walk is deterministic. A cycle, a second inclusion of the same object, a duplicate rule id, an empty selector, a depth above 8, or more than 128 expanded objects fails the policy. `RulesResolved` is False and nothing from that pass is programmed. An authorization failure also deletes the extension policy already written for that `SecLangPolicy`.

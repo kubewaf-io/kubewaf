@@ -63,9 +63,9 @@ const (
 	reasonPending           = "Pending"
 )
 
-// SecPolicyReconciler attaches compiled rules to Envoy Gateway.
+// SecLangPolicyReconciler attaches compiled rules to Envoy Gateway.
 // It writes only through the provider: a ConfigMap and an EnvoyExtensionPolicy.
-type SecPolicyReconciler struct {
+type SecLangPolicyReconciler struct {
 	client.Client
 	Scheme   *runtime.Scheme
 	Registry *registry.Registry
@@ -76,9 +76,9 @@ type SecPolicyReconciler struct {
 	WatchReferenceGrants bool
 }
 
-// +kubebuilder:rbac:groups=seclang.kubewaf.io,resources=secpolicies,verbs=get;list;watch
-// +kubebuilder:rbac:groups=seclang.kubewaf.io,resources=secpolicies/status,verbs=get;update;patch
-// +kubebuilder:rbac:groups=seclang.kubewaf.io,resources=secpolicies/finalizers,verbs=update
+// +kubebuilder:rbac:groups=seclang.kubewaf.io,resources=seclangpolicies,verbs=get;list;watch
+// +kubebuilder:rbac:groups=seclang.kubewaf.io,resources=seclangpolicies/status,verbs=get;update;patch
+// +kubebuilder:rbac:groups=seclang.kubewaf.io,resources=seclangpolicies/finalizers,verbs=update
 // +kubebuilder:rbac:groups=seclang.kubewaf.io,resources=secrules,verbs=get;list;watch
 // +kubebuilder:rbac:groups=seclang.kubewaf.io,resources=secactions,verbs=get;list;watch
 // +kubebuilder:rbac:groups=seclang.kubewaf.io,resources=includes,verbs=get;list;watch
@@ -93,9 +93,9 @@ type SecPolicyReconciler struct {
 // +kubebuilder:rbac:groups=gateway.networking.k8s.io,resources=httproutes,verbs=get;list;watch
 // +kubebuilder:rbac:groups=gateway.networking.k8s.io,resources=referencegrants,verbs=get;list;watch
 
-// Reconcile runs the SecPolicy algorithm. A failure to resolve rules leaves the last good ConfigMap in place.
-func (r *SecPolicyReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
-	policy := &seclangv1alpha1.SecPolicy{}
+// Reconcile runs the SecLangPolicy algorithm. A failure to resolve rules leaves the last good ConfigMap in place.
+func (r *SecLangPolicyReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+	policy := &seclangv1alpha1.SecLangPolicy{}
 	if err := r.Get(ctx, req.NamespacedName, policy); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
@@ -218,7 +218,7 @@ func (r *SecPolicyReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 	return ctrl.Result{}, nil
 }
 
-func (r *SecPolicyReconciler) unresolved(ctx context.Context, p provider.Provider, policy *seclangv1alpha1.SecPolicy, reason, message string) (ctrl.Result, error) {
+func (r *SecLangPolicyReconciler) unresolved(ctx context.Context, p provider.Provider, policy *seclangv1alpha1.SecLangPolicy, reason, message string) (ctrl.Result, error) {
 	setCondition(&policy.Status.Conditions, policy.Generation, conditionRulesResolved, metav1.ConditionFalse, reason, message)
 	if reason == resolve.ReasonRefNotPermitted || reason == resolve.ReasonReferenceGrantUnavailable {
 		if err := p.Retract(ctx, r.Client, policy.Namespace, policy.Name); err != nil {
@@ -229,7 +229,7 @@ func (r *SecPolicyReconciler) unresolved(ctx context.Context, p provider.Provide
 	return ctrl.Result{}, r.writeStatus(ctx, policy)
 }
 
-func (r *SecPolicyReconciler) failApply(ctx context.Context, policy *seclangv1alpha1.SecPolicy, err error) error {
+func (r *SecLangPolicyReconciler) failApply(ctx context.Context, policy *seclangv1alpha1.SecLangPolicy, err error) error {
 	reason := reasonParseError
 	if errors.Is(err, provider.ErrDataFileConflict) {
 		reason = reasonDataFileConflict
@@ -242,7 +242,7 @@ func (r *SecPolicyReconciler) failApply(ctx context.Context, policy *seclangv1al
 }
 
 // writeStatus sets Ready from the four attachment conditions, then writes status.
-func (r *SecPolicyReconciler) writeStatus(ctx context.Context, policy *seclangv1alpha1.SecPolicy) error {
+func (r *SecLangPolicyReconciler) writeStatus(ctx context.Context, policy *seclangv1alpha1.SecLangPolicy) error {
 	ready := apimeta.IsStatusConditionTrue(policy.Status.Conditions, conditionRulesResolved) &&
 		apimeta.IsStatusConditionTrue(policy.Status.Conditions, conditionAccepted) &&
 		apimeta.IsStatusConditionTrue(policy.Status.Conditions, conditionEngineReady) &&
@@ -255,7 +255,7 @@ func (r *SecPolicyReconciler) writeStatus(ctx context.Context, policy *seclangv1
 	return r.Status().Update(ctx, policy)
 }
 
-func (r *SecPolicyReconciler) resolve(ctx context.Context, policy *seclangv1alpha1.SecPolicy) (compile.Input, bool, string, string) {
+func (r *SecLangPolicyReconciler) resolve(ctx context.Context, policy *seclangv1alpha1.SecLangPolicy) (compile.Input, bool, string, string) {
 	in, err := resolve.New(r.Client).Policy(ctx, policy)
 	if err != nil {
 		var re *resolve.Error
@@ -282,8 +282,8 @@ func (r *SecPolicyReconciler) resolve(ctx context.Context, policy *seclangv1alph
 	return in, true, "", ""
 }
 
-func (r *SecPolicyReconciler) dualAttachment(ctx context.Context, policy *seclangv1alpha1.SecPolicy) (bool, string, error) {
-	var others seclangv1alpha1.SecPolicyList
+func (r *SecLangPolicyReconciler) dualAttachment(ctx context.Context, policy *seclangv1alpha1.SecLangPolicy) (bool, string, error) {
+	var others seclangv1alpha1.SecLangPolicyList
 	if err := r.List(ctx, &others, client.InNamespace(policy.Namespace)); err != nil {
 		return false, "", err
 	}
@@ -292,23 +292,23 @@ func (r *SecPolicyReconciler) dualAttachment(ctx context.Context, policy *seclan
 			continue
 		}
 		if overlap(policy.Spec.TargetRefs, other.Spec.TargetRefs) {
-			return true, fmt.Sprintf("SecPolicy %s already targets the same resource", other.Name), nil
+			return true, fmt.Sprintf("SecLangPolicy %s already targets the same resource", other.Name), nil
 		}
 	}
-	var protections wafv1alpha1.ProtectionList
-	if err := r.List(ctx, &protections, client.InNamespace(policy.Namespace)); err != nil {
+	var wafpolicies wafv1alpha1.WAFPolicyList
+	if err := r.List(ctx, &wafpolicies, client.InNamespace(policy.Namespace)); err != nil {
 		if apierrors.IsNotFound(err) || apimeta.IsNoMatchError(err) {
 			return false, "", nil
 		}
 		return false, "", err
 	}
-	for i := range protections.Items {
-		item := &protections.Items[i]
+	for i := range wafpolicies.Items {
+		item := &wafpolicies.Items[i]
 		if !item.DeletionTimestamp.IsZero() {
 			continue
 		}
 		if overlap(policy.Spec.TargetRefs, item.Spec.TargetRefs) {
-			return true, fmt.Sprintf("Protection %s already targets the same resource", item.Name), nil
+			return true, fmt.Sprintf("WAFPolicy %s already targets the same resource", item.Name), nil
 		}
 	}
 	return false, "", nil
@@ -377,12 +377,12 @@ func parentGateway(route *gatewayv1.HTTPRoute, namespace string) (provider.Gatew
 }
 
 // SetupWithManager registers watches. A rule change enqueues policies by name and by label selector.
-func (r *SecPolicyReconciler) SetupWithManager(mgr ctrl.Manager) error {
-	if err := mgr.GetFieldIndexer().IndexField(context.Background(), &seclangv1alpha1.SecPolicy{}, ruleIndexKey, indexRuleNames); err != nil {
+func (r *SecLangPolicyReconciler) SetupWithManager(mgr ctrl.Manager) error {
+	if err := mgr.GetFieldIndexer().IndexField(context.Background(), &seclangv1alpha1.SecLangPolicy{}, ruleIndexKey, indexRuleNames); err != nil {
 		return err
 	}
 	b := ctrl.NewControllerManagedBy(mgr).
-		For(&seclangv1alpha1.SecPolicy{}).
+		For(&seclangv1alpha1.SecLangPolicy{}).
 		Watches(&seclangv1alpha1.SecRule{}, handler.EnqueueRequestsFromMapFunc(r.requestsFor("SecRule"))).
 		Watches(&seclangv1alpha1.SecAction{}, handler.EnqueueRequestsFromMapFunc(r.requestsFor("SecAction"))).
 		Watches(&seclangv1alpha1.Include{}, handler.EnqueueRequestsFromMapFunc(r.requestsFor("Include"))).
@@ -393,7 +393,7 @@ func (r *SecPolicyReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Watches(&gatewayv1.Gateway{}, handler.EnqueueRequestsFromMapFunc(r.requestsInNamespace)).
 		Watches(&gatewayv1.GatewayClass{}, handler.EnqueueRequestsFromMapFunc(r.requestsAll)).
 		Watches(&gatewayv1.HTTPRoute{}, handler.EnqueueRequestsFromMapFunc(r.requestsInNamespace)).
-		Watches(&wafv1alpha1.Protection{}, handler.EnqueueRequestsFromMapFunc(r.requestsAll))
+		Watches(&wafv1alpha1.WAFPolicy{}, handler.EnqueueRequestsFromMapFunc(r.requestsAll))
 	if r.WatchReferenceGrants {
 		b = b.Watches(&gatewayv1.ReferenceGrant{}, handler.EnqueueRequestsFromMapFunc(r.requestsAll))
 	}
@@ -406,7 +406,7 @@ func (r *SecPolicyReconciler) SetupWithManager(mgr ctrl.Manager) error {
 }
 
 func indexRuleNames(obj client.Object) []string {
-	policy, ok := obj.(*seclangv1alpha1.SecPolicy)
+	policy, ok := obj.(*seclangv1alpha1.SecLangPolicy)
 	if !ok {
 		return nil
 	}
@@ -419,11 +419,11 @@ func indexRuleNames(obj client.Object) []string {
 	return keys
 }
 
-func (r *SecPolicyReconciler) requestsFor(kind string) handler.MapFunc {
+func (r *SecLangPolicyReconciler) requestsFor(kind string) handler.MapFunc {
 	return func(ctx context.Context, obj client.Object) []reconcile.Request {
-		var indexed seclangv1alpha1.SecPolicyList
+		var indexed seclangv1alpha1.SecLangPolicyList
 		_ = r.List(ctx, &indexed, client.InNamespace(obj.GetNamespace()), client.MatchingFields{ruleIndexKey: kind + "/" + obj.GetName()})
-		var all seclangv1alpha1.SecPolicyList
+		var all seclangv1alpha1.SecLangPolicyList
 		if err := r.List(ctx, &all, client.InNamespace(obj.GetNamespace())); err != nil {
 			return nil
 		}
@@ -445,8 +445,8 @@ func (r *SecPolicyReconciler) requestsFor(kind string) handler.MapFunc {
 				add(obj.GetNamespace(), p.Name)
 			}
 		}
-		// A RuleSet in this namespace may be named by a SecPolicy elsewhere.
-		var cluster seclangv1alpha1.SecPolicyList
+		// A RuleSet in this namespace may be named by a SecLangPolicy elsewhere.
+		var cluster seclangv1alpha1.SecLangPolicyList
 		if err := r.List(ctx, &cluster); err != nil {
 			return out
 		}
@@ -459,7 +459,7 @@ func (r *SecPolicyReconciler) requestsFor(kind string) handler.MapFunc {
 	}
 }
 
-func selectorMatches(policy seclangv1alpha1.SecPolicy, kind string, obj client.Object) bool {
+func selectorMatches(policy seclangv1alpha1.SecLangPolicy, kind string, obj client.Object) bool {
 	for _, rule := range policy.Spec.Rules {
 		if rule.Kind != kind || rule.Selector == nil {
 			continue
@@ -475,23 +475,23 @@ func selectorMatches(policy seclangv1alpha1.SecPolicy, kind string, obj client.O
 	return false
 }
 
-func (r *SecPolicyReconciler) requestsInNamespace(ctx context.Context, obj client.Object) []reconcile.Request {
-	var list seclangv1alpha1.SecPolicyList
+func (r *SecLangPolicyReconciler) requestsInNamespace(ctx context.Context, obj client.Object) []reconcile.Request {
+	var list seclangv1alpha1.SecLangPolicyList
 	if err := r.List(ctx, &list, client.InNamespace(obj.GetNamespace())); err != nil {
 		return nil
 	}
 	return requestsFrom(list)
 }
 
-func (r *SecPolicyReconciler) requestsAll(ctx context.Context, _ client.Object) []reconcile.Request {
-	var list seclangv1alpha1.SecPolicyList
+func (r *SecLangPolicyReconciler) requestsAll(ctx context.Context, _ client.Object) []reconcile.Request {
+	var list seclangv1alpha1.SecLangPolicyList
 	if err := r.List(ctx, &list); err != nil {
 		return nil
 	}
 	return requestsFrom(list)
 }
 
-func (r *SecPolicyReconciler) requestsForConfigMap(ctx context.Context, obj client.Object) []reconcile.Request {
+func (r *SecLangPolicyReconciler) requestsForConfigMap(ctx context.Context, obj client.Object) []reconcile.Request {
 	if obj.GetName() == compile.ConfigMapName {
 		if obj.GetNamespace() != r.ProxyNamespace {
 			return nil
@@ -501,7 +501,7 @@ func (r *SecPolicyReconciler) requestsForConfigMap(ctx context.Context, obj clie
 	return r.requestsInNamespace(ctx, obj)
 }
 
-func requestsFrom(list seclangv1alpha1.SecPolicyList) []reconcile.Request {
+func requestsFrom(list seclangv1alpha1.SecLangPolicyList) []reconcile.Request {
 	out := make([]reconcile.Request, 0, len(list.Items))
 	for _, p := range list.Items {
 		out = append(out, reconcile.Request{NamespacedName: types.NamespacedName{Namespace: p.Namespace, Name: p.Name}})

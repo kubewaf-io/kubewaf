@@ -19,7 +19,7 @@ package v1alpha1
 import metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 // Exclusion removes or retargets CRS rules without a SecRule.
-// A RuleSet names it. A Protection may also select one
+// A RuleSet names it. A WAFPolicy may also select one
 // in its own namespace with customRules.
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status

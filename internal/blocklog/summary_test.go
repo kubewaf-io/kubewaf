@@ -52,7 +52,7 @@ func TestSessionACookieSummary(t *testing.T) {
 	line, err := FromTransaction(tx, Meta{
 		Action:     "deny",
 		Policy:     "buttah-cloud-prod/immich",
-		PolicyKind: "Protection",
+		PolicyKind: "WAFPolicy",
 		Route:      "buttah-cloud-prod/HTTPRoute/immich",
 	})
 	if err != nil {
@@ -62,7 +62,7 @@ func TestSessionACookieSummary(t *testing.T) {
 		`"event":"kubewaf.block"`,
 		`"action":"deny"`,
 		`"policy":"buttah-cloud-prod/immich"`,
-		`"policy_kind":"Protection"`,
+		`"policy_kind":"WAFPolicy"`,
 		`"route":"buttah-cloud-prod/HTTPRoute/immich"`,
 		`"host":"photos.buttah.cloud"`,
 		`"method":"GET"`,
@@ -85,7 +85,7 @@ func TestSessionACookieSummary(t *testing.T) {
 }
 
 func TestParseV1AndV2(t *testing.T) {
-	v1 := `{"event":"kubewaf.block","action":"deny","policy":"ns/edge","policy_kind":"Protection","route":"ns","host":"h","method":"GET","path":"/","client_ip":"203.0.113.10","score":"5","threshold":"5","paranoia":"1","request_id":"r","rules":[{"id":"942340","msg":"sqli","variable":"cookie Session-A","paranoia":"2"}]}`
+	v1 := `{"event":"kubewaf.block","action":"deny","policy":"ns/edge","policy_kind":"WAFPolicy","route":"ns","host":"h","method":"GET","path":"/","client_ip":"203.0.113.10","score":"5","threshold":"5","paranoia":"1","request_id":"r","rules":[{"id":"942340","msg":"sqli","variable":"cookie Session-A","paranoia":"2"}]}`
 	got, err := Parse(v1)
 	if err != nil {
 		t.Fatal(err)
@@ -96,7 +96,7 @@ func TestParseV1AndV2(t *testing.T) {
 
 	// url-encoded ".942340/critical:REQUEST_COOKIES:Session-A~941120/critical:REQUEST_HEADERS::path~920650/critical:TX:allow_method_override_parameter~"
 	const matches = "%2e942340%2fcritical%3aREQUEST%5fCOOKIES%3aSession%2dA%7e941120%2fcritical%3aREQUEST%5fHEADERS%3a%3apath%7e920650%2fcritical%3aTX%3aallow%5fmethod%5foverride%5fparameter%7e"
-	v2 := `{"schema":"v2","event":"kubewaf.block","action":"deny","policy":"ns/edge","policy_kind":"Protection","route":"ns","host":"h","method":"GET","path":"/","client_ip":"203.0.113.10","score":"10","threshold":"5","paranoia":"2","request_id":"r","scores":{"pl1":"5","pl2":"5","pl3":"0","pl4":"0"},"families":{"sqli":"5","xss":"5","rfi":"0","lfi":"0","rce":"0","php":"0","protocol":"0","session":"0"},"matches":"` + matches + `","matches_truncated":"0"}`
+	v2 := `{"schema":"v2","event":"kubewaf.block","action":"deny","policy":"ns/edge","policy_kind":"WAFPolicy","route":"ns","host":"h","method":"GET","path":"/","client_ip":"203.0.113.10","score":"10","threshold":"5","paranoia":"2","request_id":"r","scores":{"pl1":"5","pl2":"5","pl3":"0","pl4":"0"},"families":{"sqli":"5","xss":"5","rfi":"0","lfi":"0","rce":"0","php":"0","protocol":"0","session":"0"},"matches":"` + matches + `","matches_truncated":"0"}`
 	got, err = Parse(v2)
 	if err != nil {
 		t.Fatal(err)

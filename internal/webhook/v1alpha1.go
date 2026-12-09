@@ -48,8 +48,8 @@ func SetupV1Alpha1(mgr ctrl.Manager) error {
 		WithValidator(&IncludeV1Alpha1{}).Complete(); err != nil {
 		return err
 	}
-	if err := ctrl.NewWebhookManagedBy(mgr, &seclangv1alpha1.SecPolicy{}).
-		WithValidator(&SecPolicyV1Alpha1{}).Complete(); err != nil {
+	if err := ctrl.NewWebhookManagedBy(mgr, &seclangv1alpha1.SecLangPolicy{}).
+		WithValidator(&SecLangPolicyV1Alpha1{}).Complete(); err != nil {
 		return err
 	}
 	if err := ctrl.NewWebhookManagedBy(mgr, &seclangv1alpha1.Exclusion{}).
@@ -60,8 +60,8 @@ func SetupV1Alpha1(mgr ctrl.Manager) error {
 		WithValidator(&CRSV1Alpha1{}).Complete(); err != nil {
 		return err
 	}
-	return ctrl.NewWebhookManagedBy(mgr, &wafv1alpha1.Protection{}).
-		WithValidator(&ProtectionV1Alpha1{Client: mgr.GetClient()}).Complete()
+	return ctrl.NewWebhookManagedBy(mgr, &wafv1alpha1.WAFPolicy{}).
+		WithValidator(&WAFPolicyV1Alpha1{Client: mgr.GetClient()}).Complete()
 }
 
 // +kubebuilder:webhook:path=/validate-seclang-kubewaf-io-v1alpha1-secrule,mutating=false,failurePolicy=fail,sideEffects=None,groups=seclang.kubewaf.io,resources=secrules,verbs=create;update,versions=v1alpha1,name=v1a1secrule.kubewaf.io,admissionReviewVersions=v1
@@ -145,31 +145,31 @@ func admitInclude(inc *seclangv1alpha1.Include) error {
 	return nil
 }
 
-// +kubebuilder:webhook:path=/validate-seclang-kubewaf-io-v1alpha1-secpolicy,mutating=false,failurePolicy=fail,sideEffects=None,groups=seclang.kubewaf.io,resources=secpolicies,verbs=create;update,versions=v1alpha1,name=v1a1secpolicy.kubewaf.io,admissionReviewVersions=v1
+// +kubebuilder:webhook:path=/validate-seclang-kubewaf-io-v1alpha1-seclangpolicy,mutating=false,failurePolicy=fail,sideEffects=None,groups=seclang.kubewaf.io,resources=seclangpolicies,verbs=create;update,versions=v1alpha1,name=v1a1seclangpolicy.kubewaf.io,admissionReviewVersions=v1
 
-type SecPolicyV1Alpha1 struct{}
+type SecLangPolicyV1Alpha1 struct{}
 
-var _ admission.Validator[*seclangv1alpha1.SecPolicy] = &SecPolicyV1Alpha1{}
+var _ admission.Validator[*seclangv1alpha1.SecLangPolicy] = &SecLangPolicyV1Alpha1{}
 
-func (v *SecPolicyV1Alpha1) ValidateCreate(_ context.Context, obj *seclangv1alpha1.SecPolicy) (admission.Warnings, error) {
+func (v *SecLangPolicyV1Alpha1) ValidateCreate(_ context.Context, obj *seclangv1alpha1.SecLangPolicy) (admission.Warnings, error) {
 	return nil, admitPolicy(obj)
 }
-func (v *SecPolicyV1Alpha1) ValidateUpdate(_ context.Context, _, obj *seclangv1alpha1.SecPolicy) (admission.Warnings, error) {
+func (v *SecLangPolicyV1Alpha1) ValidateUpdate(_ context.Context, _, obj *seclangv1alpha1.SecLangPolicy) (admission.Warnings, error) {
 	return nil, admitPolicy(obj)
 }
-func (v *SecPolicyV1Alpha1) ValidateDelete(_ context.Context, _ *seclangv1alpha1.SecPolicy) (admission.Warnings, error) {
+func (v *SecLangPolicyV1Alpha1) ValidateDelete(_ context.Context, _ *seclangv1alpha1.SecLangPolicy) (admission.Warnings, error) {
 	return nil, nil
 }
 
-func admitPolicy(policy *seclangv1alpha1.SecPolicy) error {
+func admitPolicy(policy *seclangv1alpha1.SecLangPolicy) error {
 	for i, d := range policy.Spec.DefaultActions {
 		// SecDefaultAction does not reject unknown actions. A synthetic SecAction does.
 		line := fmt.Sprintf("SecAction \"id:1,phase:%d,%s\"", d.Phase, d.Actions)
 		if err := compile.Parse(line); err != nil {
-			return invalid("SecPolicy", policy.Name, field.NewPath("spec").Child("defaultActions").Index(i), err)
+			return invalid("SecLangPolicy", policy.Name, field.NewPath("spec").Child("defaultActions").Index(i), err)
 		}
 	}
-	return admitPostDirectives("seclang.kubewaf.io", "SecPolicy", policy.Name, policy.Spec.PostDirectives)
+	return admitPostDirectives("seclang.kubewaf.io", "SecLangPolicy", policy.Name, policy.Spec.PostDirectives)
 }
 
 // +kubebuilder:webhook:path=/validate-seclang-kubewaf-io-v1alpha1-exclusion,mutating=false,failurePolicy=fail,sideEffects=None,groups=seclang.kubewaf.io,resources=exclusions,verbs=create;update,versions=v1alpha1,name=v1a1exclusion.kubewaf.io,admissionReviewVersions=v1
@@ -218,51 +218,51 @@ func admitExclusion(obj *seclangv1alpha1.Exclusion) error {
 	return nil
 }
 
-// +kubebuilder:webhook:path=/validate-waf-kubewaf-io-v1alpha1-protection,mutating=false,failurePolicy=fail,sideEffects=None,groups=waf.kubewaf.io,resources=protections,verbs=create;update,versions=v1alpha1,name=v1a1protection.kubewaf.io,admissionReviewVersions=v1
+// +kubebuilder:webhook:path=/validate-waf-kubewaf-io-v1alpha1-wafpolicy,mutating=false,failurePolicy=fail,sideEffects=None,groups=waf.kubewaf.io,resources=wafpolicies,verbs=create;update,versions=v1alpha1,name=v1a1wafpolicy.kubewaf.io,admissionReviewVersions=v1
 
-type ProtectionV1Alpha1 struct {
+type WAFPolicyV1Alpha1 struct {
 	Client client.Client
 }
 
-var _ admission.Validator[*wafv1alpha1.Protection] = &ProtectionV1Alpha1{}
+var _ admission.Validator[*wafv1alpha1.WAFPolicy] = &WAFPolicyV1Alpha1{}
 
-func (v *ProtectionV1Alpha1) ValidateCreate(ctx context.Context, obj *wafv1alpha1.Protection) (admission.Warnings, error) {
+func (v *WAFPolicyV1Alpha1) ValidateCreate(ctx context.Context, obj *wafv1alpha1.WAFPolicy) (admission.Warnings, error) {
 	return nil, v.admit(ctx, obj)
 }
-func (v *ProtectionV1Alpha1) ValidateUpdate(ctx context.Context, _, obj *wafv1alpha1.Protection) (admission.Warnings, error) {
+func (v *WAFPolicyV1Alpha1) ValidateUpdate(ctx context.Context, _, obj *wafv1alpha1.WAFPolicy) (admission.Warnings, error) {
 	return nil, v.admit(ctx, obj)
 }
-func (v *ProtectionV1Alpha1) ValidateDelete(_ context.Context, _ *wafv1alpha1.Protection) (admission.Warnings, error) {
+func (v *WAFPolicyV1Alpha1) ValidateDelete(_ context.Context, _ *wafv1alpha1.WAFPolicy) (admission.Warnings, error) {
 	return nil, nil
 }
 
-func (v *ProtectionV1Alpha1) admit(ctx context.Context, obj *wafv1alpha1.Protection) error {
+func (v *WAFPolicyV1Alpha1) admit(ctx context.Context, obj *wafv1alpha1.WAFPolicy) error {
 	return v.admitRuleSetRefs(ctx, obj)
 }
 
-func (v *ProtectionV1Alpha1) admitRuleSetRefs(ctx context.Context, obj *wafv1alpha1.Protection) error {
+func (v *WAFPolicyV1Alpha1) admitRuleSetRefs(ctx context.Context, obj *wafv1alpha1.WAFPolicy) error {
 	if v.Client == nil || len(obj.Spec.RuleSetRefs) == 0 {
 		return nil
 	}
 	exp, err := resolve.New(v.Client).Expand(ctx, resolve.Referrer{
-		Group: "waf.kubewaf.io", Kind: "Protection", Namespace: obj.Namespace, Name: obj.Name,
+		Group: "waf.kubewaf.io", Kind: "WAFPolicy", Namespace: obj.Namespace, Name: obj.Name,
 	}, obj.Spec.RuleSetRefs)
 	if err == nil {
 		if _, crsErr := resolve.SelectCRS(obj.Namespace, exp.CRS); crsErr != nil {
-			return invalidValue("waf.kubewaf.io", "Protection", obj.Name, field.NewPath("spec").Child("crs"), resolve.ReasonCRSConflict, crsErr)
+			return invalidValue("waf.kubewaf.io", "WAFPolicy", obj.Name, field.NewPath("spec").Child("crs"), resolve.ReasonCRSConflict, crsErr)
 		}
 		return nil
 	}
 	var re *resolve.Error
 	if !errors.As(err, &re) {
-		return invalidGroup("waf.kubewaf.io", "Protection", obj.Name, field.NewPath("spec").Child("ruleSetRefs"), err)
+		return invalidGroup("waf.kubewaf.io", "WAFPolicy", obj.Name, field.NewPath("spec").Child("ruleSetRefs"), err)
 	}
 	// NotReady is a controller condition. Admission still allows the object so
-	// a RuleSet can be applied in the same batch as the Protection.
+	// a RuleSet can be applied in the same batch as the WAFPolicy.
 	if re.Reason == resolve.ReasonNotReady || re.Reason == resolve.ReasonSelectorEmpty {
 		return nil
 	}
-	return invalidValue("waf.kubewaf.io", "Protection", obj.Name, field.NewPath("spec").Child("ruleSetRefs"), re.Reason, err)
+	return invalidValue("waf.kubewaf.io", "WAFPolicy", obj.Name, field.NewPath("spec").Child("ruleSetRefs"), re.Reason, err)
 }
 
 func admitPostDirectives(group, kind, name string, lines []string) error {

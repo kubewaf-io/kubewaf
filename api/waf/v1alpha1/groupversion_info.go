@@ -14,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-// Package v1alpha1 contains the Protection API.
+// Package v1alpha1 contains the WAFPolicy API.
 // +kubebuilder:object:generate=true
 // +groupName=waf.kubewaf.io
 package v1alpha1
@@ -26,7 +26,7 @@ import (
 )
 
 var (
-	// GroupVersion is the group version for Protection.
+	// GroupVersion is the group version for WAFPolicy.
 	GroupVersion = schema.GroupVersion{Group: "waf.kubewaf.io", Version: "v1alpha1"}
 
 	// SchemeBuilder adds Go types to GroupVersion.
@@ -37,7 +37,7 @@ var (
 )
 
 func addKnownTypes(scheme *runtime.Scheme) error {
-	scheme.AddKnownTypes(GroupVersion, &Protection{}, &ProtectionList{})
+	scheme.AddKnownTypes(GroupVersion, &WAFPolicy{}, &WAFPolicyList{})
 	metav1.AddToGroupVersion(scheme, GroupVersion)
 	return nil
 }

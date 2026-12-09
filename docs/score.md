@@ -1,23 +1,23 @@
 # Admission score
 
-`POST /v1/score` scores a Protection without creating it. The operator resolves `ruleSetRefs`, CRS precedence, Exclusions, custom rules, and ReferenceGrants with the same cached client the controller uses, then calls `internal/score`. It does not write `status.score` and it does not update the `kubewaf_protection_score` gauge.
+`POST /v1/score` scores a WAFPolicy without creating it. The operator resolves `ruleSetRefs`, CRS precedence, Exclusions, custom rules, and ReferenceGrants with the same cached client the controller uses, then calls `internal/score`. It does not write `status.score` and it does not update the `kubewaf_wafpolicy_score` gauge.
 
 The chart leaves the listener off. Set `score.enabled` to bind `<release>-score` (for a release named `kubewaf` in `kubewaf-system`, `kubewaf-score.kubewaf-system.svc:8090`). The process listens only when `--score-bind-address` is set. An empty flag does not bind a port.
 
-When the listener is on, every request needs `Authorization: Bearer`. The operator reviews the token and allows the call only when that user can get Protections in the object's namespace. The lookup then runs as that user. A missing or rejected token returns `denied` and no score. The chart adds token review, access review, and impersonation only when `score.enabled` is true.
+When the listener is on, every request needs `Authorization: Bearer`. The operator reviews the token and allows the call only when that user can get WAFPolicies in the object's namespace. The lookup then runs as that user. A missing or rejected token returns `denied` and no score. The chart adds token review, access review, and impersonation only when `score.enabled` is true.
 
 The listener is plain HTTP. Kyverno `apiCall.service` can send a `caBundle` when the call is HTTPS. This chart does not terminate TLS on the score port. The NetworkPolicy allows that port from the namespace whose `kubernetes.io/metadata.name` label equals `score.clientNamespace` (default `kyverno`). Health probes and the webhook stay open. Metrics stay closed unless `metrics.clientNamespace` is set.
 
 ## Request
 
-`Content-Type: application/json`. Send `Authorization: Bearer <token>` for a subject that can get Protections in the object's namespace. Any of these bodies is accepted:
+`Content-Type: application/json`. Send `Authorization: Bearer <token>` for a subject that can get WAFPolicies in the object's namespace. Any of these bodies is accepted:
 
-- a Protection
-- `{"object": <Protection>}`
-- `{"request.object": <Protection>}`
-- an AdmissionReview whose `request.object` is a Protection
+- a WAFPolicy
+- `{"object": <WAFPolicy>}`
+- `{"request.object": <WAFPolicy>}`
+- an AdmissionReview whose `request.object` is a WAFPolicy
 
-`metadata.namespace` is required. The Protection does not have to exist in the cluster.
+`metadata.namespace` is required. The WAFPolicy does not have to exist in the cluster.
 
 ## Response
 
@@ -35,7 +35,7 @@ A ref that cannot be resolved, including a missing RuleSet or a cross-namespace 
 
 Enforce runs at admission and sees the object being submitted. It does not see a score the controller has not written yet. The sample denies CREATE, and UPDATE when `spec` changes, if `error` is set or `value` is below 60. DELETE and status updates are skipped.
 
-Audit runs in the background on objects already stored. It reads `status.score.value`. A Protection can pass admission and later drift, for example because a shared RuleSet changed. Audit records that. It does not reject the request.
+Audit runs in the background on objects already stored. It reads `status.score.value`. A WAFPolicy can pass admission and later drift, for example because a shared RuleSet changed. Audit records that. It does not reject the request.
 
 Samples:
 

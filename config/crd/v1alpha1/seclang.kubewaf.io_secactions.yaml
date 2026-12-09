@@ -234,7 +234,7 @@ spec:
               placement:
                 default: AfterCRS
                 description: |-
-                  Placement selects which file a SecPolicy writes the object into.
+                  Placement selects which file a SecLangPolicy writes the object into.
                   BeforeCRS is included first. AfterCRS is included second.
                   CRS itself is an Include object, not a boolean on the policy.
                 enum:

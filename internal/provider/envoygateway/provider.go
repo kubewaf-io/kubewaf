@@ -67,7 +67,7 @@ func (e *Envoy) WatchObjects() []client.Object {
 	return []client.Object{&egv1a1.EnvoyProxy{}, &egv1a1.EnvoyExtensionPolicy{}}
 }
 
-// ExtensionName is the EnvoyExtensionPolicy name for a SecPolicy.
+// ExtensionName is the EnvoyExtensionPolicy name for a SecLangPolicy.
 func ExtensionName(policyName string) string { return "kubewaf-" + policyName }
 
 // CheckEngine reads parametersRef and the EnvoyProxy. It does not write.

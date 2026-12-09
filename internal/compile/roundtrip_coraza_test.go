@@ -140,19 +140,19 @@ func TestOddBackslashBeforeQuoteIsRejected(t *testing.T) {
 	}
 }
 
-func TestProtectionEdgeSampleLoadsWithCRS(t *testing.T) {
-	raw, err := os.ReadFile("../../config/samples/waf/protection-edge.yaml")
+func TestWAFPolicyEdgeSampleLoadsWithCRS(t *testing.T) {
+	raw, err := os.ReadFile("../../config/samples/waf/wafpolicy-edge.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var protection wafv1alpha1.Protection
+	var wafpolicy wafv1alpha1.WAFPolicy
 	decoded, err := yaml.YAMLToJSON(raw)
 	if err != nil {
 		t.Fatal(err)
 	}
 	dec := json.NewDecoder(bytes.NewReader(decoded))
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(&protection); err != nil {
+	if err := dec.Decode(&wafpolicy); err != nil {
 		t.Fatal(err)
 	}
 	rule := seclangv1alpha1.SecRule{Spec: seclangv1alpha1.SecRuleSpec{
@@ -168,10 +168,10 @@ func TestProtectionEdgeSampleLoadsWithCRS(t *testing.T) {
 		}},
 	}}
 	rule.Name = "block-sqlmap"
-	bundle, err := BuildProtection(ProtectionInput{
-		Namespace: protection.Namespace,
-		Name:      protection.Name,
-		Spec:      protection.Spec,
+	bundle, err := BuildWAFPolicy(WAFPolicyInput{
+		Namespace: wafpolicy.Namespace,
+		Name:      wafpolicy.Name,
+		Spec:      wafpolicy.Spec,
 		Rules:     []seclangv1alpha1.SecRule{rule},
 	})
 	if err != nil {

@@ -153,14 +153,14 @@ func TestCrossNamespaceGrant(t *testing.T) {
 			t.Fatalf("leaked existence: %s", msg)
 		}
 	}
-	okGrant := grant("security-team", "feature-team", "SecPolicy", "scanners")
+	okGrant := grant("security-team", "feature-team", "SecLangPolicy", "scanners")
 	in, err := New(testClient(t, rule, set, okGrant)).Policy(context.Background(), missing)
 	if err != nil || len(in.Rules) != 1 {
 		t.Fatal(err, len(in.Rules))
 	}
-	wrongNS := grant("security-team", "other", "SecPolicy", "scanners")
+	wrongNS := grant("security-team", "other", "SecLangPolicy", "scanners")
 	wrongKind := grant("security-team", "feature-team", seclangv1alpha1.KindRuleSet, "scanners")
-	wrongName := grant("security-team", "feature-team", "SecPolicy", "other")
+	wrongName := grant("security-team", "feature-team", "SecLangPolicy", "other")
 	for _, g := range []*gatewayv1.ReferenceGrant{wrongNS, wrongKind, wrongName} {
 		_, err = New(testClient(t, rule, set, g)).Policy(context.Background(), missing)
 		if reason(err) != ReasonRefNotPermitted {
@@ -174,7 +174,7 @@ func TestNestedEdgeNeedsItsOwnGrant(t *testing.T) {
 	inner := ruleSet("leaf-ns", "inner", refNamed(seclangv1alpha1.KindSecRule, "block-sqlmap", ""))
 	outer := ruleSet("security-team", "scanners", refNamed(seclangv1alpha1.KindRuleSet, "inner", "leaf-ns"))
 	pol := policy("feature-team", refNamed(seclangv1alpha1.KindRuleSet, "scanners", "security-team"))
-	policyGrant := grant("security-team", "feature-team", "SecPolicy", "scanners")
+	policyGrant := grant("security-team", "feature-team", "SecLangPolicy", "scanners")
 	_, err := New(testClient(t, rule, inner, outer, policyGrant)).Policy(context.Background(), pol)
 	if reason(err) != ReasonRefNotPermitted {
 		t.Fatal(err)
@@ -197,7 +197,7 @@ func TestRuleSetNamesCRSInTheSameNamespace(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{Name: "allow-immich", Namespace: "waf-security"},
 		Spec: gatewayv1.ReferenceGrantSpec{
 			From: []gatewayv1.ReferenceGrantFrom{{
-				Group: "waf.kubewaf.io", Kind: "Protection", Namespace: "buttah-cloud-prod",
+				Group: "waf.kubewaf.io", Kind: "WAFPolicy", Namespace: "buttah-cloud-prod",
 			}},
 			To: []gatewayv1.ReferenceGrantTo{{
 				Group: seclangv1alpha1.GroupName, Kind: seclangv1alpha1.KindRuleSet, Name: &name,
@@ -205,7 +205,7 @@ func TestRuleSetNamesCRSInTheSameNamespace(t *testing.T) {
 		},
 	}
 	exp, err := New(testClient(t, obj, preset, allow)).Expand(context.Background(), Referrer{
-		Group: "waf.kubewaf.io", Kind: "Protection", Namespace: "buttah-cloud-prod", Name: "immich",
+		Group: "waf.kubewaf.io", Kind: "WAFPolicy", Namespace: "buttah-cloud-prod", Name: "immich",
 	}, []seclangv1alpha1.ObjectRef{refNamed(seclangv1alpha1.KindRuleSet, "preset-immich", "waf-security")})
 	if err != nil || len(exp.CRS) != 1 || exp.CRS[0].Object.Spec.Paranoia != 4 || exp.CRS[0].RuleSetNamespace != "waf-security" {
 		t.Fatal(err, exp.CRS)
@@ -280,10 +280,10 @@ func refNamed(kind, name, namespace string) seclangv1alpha1.ObjectRef {
 	return seclangv1alpha1.ObjectRef{Group: seclangv1alpha1.GroupName, Kind: kind, Name: name, Namespace: namespace}
 }
 
-func policy(namespace string, refs ...seclangv1alpha1.ObjectRef) *seclangv1alpha1.SecPolicy {
-	return &seclangv1alpha1.SecPolicy{
+func policy(namespace string, refs ...seclangv1alpha1.ObjectRef) *seclangv1alpha1.SecLangPolicy {
+	return &seclangv1alpha1.SecLangPolicy{
 		ObjectMeta: metav1.ObjectMeta{Name: "edge", Namespace: namespace},
-		Spec: seclangv1alpha1.SecPolicySpec{
+		Spec: seclangv1alpha1.SecLangPolicySpec{
 			TargetRefs: []gatewayv1.LocalPolicyTargetReference{{
 				Group: "gateway.networking.k8s.io", Kind: "Gateway", Name: "eg",
 			}},

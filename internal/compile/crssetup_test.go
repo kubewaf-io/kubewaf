@@ -27,7 +27,7 @@ func TestCRSSetvars(t *testing.T) {
 	critical, sampling, early := int32(7), int32(80), true
 	utf8, skip := false, true
 	maxArgs, fileSize := int32(300), int32(2048)
-	bundle, err := BuildProtection(ProtectionInput{
+	bundle, err := BuildWAFPolicy(WAFPolicyInput{
 		Namespace: "app", Name: "edge",
 		CRS: &seclangv1alpha1.CRSSpec{
 			Paranoia:                          2,
@@ -98,7 +98,7 @@ func TestCRSInjectionRejected(t *testing.T) {
 		if err := ValidateCRSSpec(&spec); err == nil {
 			t.Fatalf("accepted %+v", spec)
 		}
-		if _, err := BuildProtection(ProtectionInput{
+		if _, err := BuildWAFPolicy(WAFPolicyInput{
 			Namespace: "app", Name: "edge",
 			CRS: &spec,
 		}); err == nil {

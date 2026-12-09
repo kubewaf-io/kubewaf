@@ -21,12 +21,12 @@ import (
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
 )
 
-// SecPolicy binds SecRule, SecAction, Include, and Exclusion objects, and
+// SecLangPolicy binds SecRule, SecAction, Include, and Exclusion objects, and
 // RuleSets named by ruleSetRefs, to a Gateway or HTTPRoute.
 // It does not create an EnvoyProxy and it does not patch a Gateway.
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
-// +kubebuilder:resource:path=secpolicies,scope=Namespaced,shortName=sp,categories=waf;security
+// +kubebuilder:resource:path=seclangpolicies,scope=Namespaced,shortName=slp,categories=waf;security
 // +kubebuilder:printcolumn:name="Ready",type=string,JSONPath=`.status.conditions[?(@.type=="Ready")].status`
 // +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`
 // +kubebuilder:validation:XValidation:rule="self.spec.targetRefs.all(t, t.group == 'gateway.networking.k8s.io' && t.kind in ['Gateway', 'HTTPRoute'])",message="targetRefs must be a Gateway or HTTPRoute in gateway.networking.k8s.io"
@@ -34,16 +34,16 @@ import (
 // +kubebuilder:validation:XValidation:rule="(has(self.spec.rules) && size(self.spec.rules) > 0) || (has(self.spec.ruleSetRefs) && size(self.spec.ruleSetRefs) > 0)",message="set rules or ruleSetRefs"
 // +kubebuilder:validation:XValidation:rule="!has(self.spec.ruleSetRefs) || self.spec.ruleSetRefs.all(r, r.group == 'seclang.kubewaf.io' && r.kind == 'RuleSet' && ((has(r.name) && size(r.name) > 0 && !has(r.selector)) || ((!has(r.name) || size(r.name) == 0) && has(r.selector))) && (!has(r.selector) || !has(r.namespace) || size(r.namespace) == 0))",message="ruleSetRefs are RuleSets, name or selector, selector only in this namespace"
 // +kubebuilder:validation:XValidation:rule="!has(self.spec.dataFiles) || self.spec.dataFiles.all(f, (has(f.content) && !has(f.configMapRef)) || (!has(f.content) && has(f.configMapRef)))",message="each data file sets content or configMapRef, not both"
-type SecPolicy struct {
+type SecLangPolicy struct {
 	metav1.TypeMeta   `json:",inline"`
 	metav1.ObjectMeta `json:"metadata,omitempty"`
 
-	Spec   SecPolicySpec   `json:"spec"`
-	Status SecPolicyStatus `json:"status,omitempty"`
+	Spec   SecLangPolicySpec   `json:"spec"`
+	Status SecLangPolicyStatus `json:"status,omitempty"`
 }
 
-// SecPolicySpec is the attachment.
-type SecPolicySpec struct {
+// SecLangPolicySpec is the attachment.
+type SecLangPolicySpec struct {
 	// TargetRefs attach to a Gateway or an HTTPRoute in this namespace.
 	// EnvoyExtensionPolicy is same-namespace, and so is this policy.
 	// +kubebuilder:validation:MinItems=1
@@ -168,8 +168,8 @@ type DefaultAction struct {
 	Actions string `json:"actions"`
 }
 
-// SecPolicyStatus is the attachment result. The reconciler is not part of M1.
-type SecPolicyStatus struct {
+// SecLangPolicyStatus is the attachment result. The reconciler is not part of M1.
+type SecLangPolicyStatus struct {
 	// +listType=map
 	// +listMapKey=type
 	// +optional
@@ -201,8 +201,8 @@ type SecPolicyStatus struct {
 }
 
 // +kubebuilder:object:root=true
-type SecPolicyList struct {
+type SecLangPolicyList struct {
 	metav1.TypeMeta `json:",inline"`
 	metav1.ListMeta `json:"metadata,omitempty"`
-	Items           []SecPolicy `json:"items"`
+	Items           []SecLangPolicy `json:"items"`
 }

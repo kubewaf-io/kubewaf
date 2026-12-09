@@ -1,5 +1,5 @@
-# Full OWASP CRS on the quickstart HTTPRoute, as a Protection.
-# Protection always emits Include @crs-setup.conf and Include @owasp_crs/*.conf.
+# Full OWASP CRS on the quickstart HTTPRoute, as a WAFPolicy.
+# WAFPolicy always emits Include @crs-setup.conf and Include @owasp_crs/*.conf.
 # The same bundle as a RuleSet is config/samples/seclang/crs.yaml, which
 # hack/local-e2e.sh --crs applies. Do not apply both to HTTPRoute backend.
 # With no CRS object, paranoia is 1 and the inbound threshold stays at the CRS
@@ -8,7 +8,7 @@
 # stays RequestOnly because those checks are request phases.
 # Apply with: kubectl apply -f config/samples/waf/crs.yaml
 apiVersion: waf.kubewaf.io/v1alpha1
-kind: Protection
+kind: WAFPolicy
 metadata:
   name: crs
   namespace: default

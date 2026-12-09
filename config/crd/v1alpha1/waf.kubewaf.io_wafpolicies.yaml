@@ -4,19 +4,19 @@ kind: CustomResourceDefinition
 metadata:
   annotations:
     controller-gen.kubebuilder.io/version: v0.23.0
-  name: protections.waf.kubewaf.io
+  name: wafpolicies.waf.kubewaf.io
 spec:
   group: waf.kubewaf.io
   names:
     categories:
     - waf
     - security
-    kind: Protection
-    listKind: ProtectionList
-    plural: protections
+    kind: WAFPolicy
+    listKind: WAFPolicyList
+    plural: wafpolicies
     shortNames:
-    - prot
-    singular: protection
+    - wafp
+    singular: wafpolicy
   scope: Namespaced
   versions:
   - additionalPrinterColumns:
@@ -39,9 +39,9 @@ spec:
     schema:
       openAPIV3Schema:
         description: |-
-          Protection attaches the embedded CRS, optional custom rules, and a local
+          WAFPolicy attaches the embedded CRS, optional custom rules, and a local
           rate limit to a Gateway or HTTPRoute. It does not create SecRule objects.
-          The controller compiles a SecLang bundle and calls the same provider as SecPolicy.
+          The controller compiles a SecLang bundle and calls the same provider as SecLangPolicy.
         properties:
           apiVersion:
             description: |-
@@ -61,7 +61,7 @@ spec:
           metadata:
             type: object
           spec:
-            description: ProtectionSpec is the developer-facing attachment.
+            description: WAFPolicySpec is the developer-facing attachment.
             properties:
               customRules:
                 description: |-
@@ -180,7 +180,7 @@ spec:
               rateLimit:
                 description: |-
                   RateLimit creates one local Envoy Gateway BackendTrafficPolicy per entry.
-                  It is not a SecLang collection. Deleting the Protection deletes those policies.
+                  It is not a SecLang collection. Deleting the WAFPolicy deletes those policies.
                 items:
                   description: RateLimit is one local BackendTrafficPolicy.
                   properties:
@@ -246,10 +246,10 @@ spec:
                   CRS include and the built-in pseudo-header exclusion, so a shared preset
                   can hold exclusions. CRS setup comes from a CRS object named by one of
                   these sets. A RuleSet in another namespace needs a ReferenceGrant in that
-                  namespace whose from is this Protection.
+                  namespace whose from is this WAFPolicy.
                 items:
                   description: |-
-                    ObjectRef is one ordered entry in RuleSet.spec.ruleRefs or SecPolicy.spec.ruleSetRefs.
+                    ObjectRef is one ordered entry in RuleSet.spec.ruleRefs or SecLangPolicy.spec.ruleSetRefs.
                     Group and kind are an allow-list. There is no apiVersion or version.
                     Exactly one of name or selector is set.
                     A selector is evaluated only in the containing object's own namespace, so it
@@ -338,7 +338,7 @@ spec:
               targetRefs:
                 description: |-
                   TargetRefs attach to a Gateway or an HTTPRoute in this namespace.
-                  An HTTPRoute Protection overrides a Gateway Protection for that route.
+                  An HTTPRoute WAFPolicy overrides a Gateway WAFPolicy for that route.
                 items:
                   description: |-
                     LocalPolicyTargetReference identifies an API object to apply a direct or
@@ -375,7 +375,7 @@ spec:
             - targetRefs
             type: object
           status:
-            description: ProtectionStatus matches SecPolicy's attachment conditions.
+            description: WAFPolicyStatus matches SecLangPolicy's attachment conditions.
             properties:
               actionsLoaded:
                 format: int32

@@ -43,7 +43,7 @@ resources:
   controller: true
   domain: kubewaf.io
   group: seclang
-  kind: SecPolicy
+  kind: SecLangPolicy
   path: github.com/kubewaf-io/kubewaf/api/seclang/v1alpha1
   version: v1alpha1
 - api:
@@ -79,7 +79,7 @@ resources:
   controller: true
   domain: kubewaf.io
   group: waf
-  kind: Protection
+  kind: WAFPolicy
   path: github.com/kubewaf-io/kubewaf/api/waf/v1alpha1
   version: v1alpha1
 version: "3"

@@ -23,7 +23,7 @@ spec:
             value: "403"
 ---
 apiVersion: seclang.kubewaf.io/v1alpha1
-kind: SecPolicy
+kind: SecLangPolicy
 metadata:
   name: edge
 spec:

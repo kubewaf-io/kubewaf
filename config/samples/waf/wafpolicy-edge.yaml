@@ -1,11 +1,11 @@
-# Protection compiles to the same SecLang bundle as a SecPolicy.
+# WAFPolicy compiles to the same SecLang bundle as a SecLangPolicy.
 # Paranoia is a SecAction id 900991 after Include @crs-setup.conf.
 # Id 900990 is already inside that file, so repeating it is rejected.
 # It always includes the embedded CRS. Custom rules are optional.
 # The platform EnvoyProxy in config/samples/envoygateway/platform-envoyproxy.yaml
 # must already register composer. Data files are the only reason to mount kubewaf-seclang.
 apiVersion: waf.kubewaf.io/v1alpha1
-kind: Protection
+kind: WAFPolicy
 metadata:
   name: edge
   namespace: default

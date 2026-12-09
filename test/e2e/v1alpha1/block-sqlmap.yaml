@@ -31,7 +31,7 @@ spec:
           - type: auditlog
 ---
 apiVersion: seclang.kubewaf.io/v1alpha1
-kind: SecPolicy
+kind: SecLangPolicy
 metadata:
   name: edge
   namespace: default

@@ -3,9 +3,11 @@
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 [![Go](https://img.shields.io/badge/Go-1.26-blue)](https://go.dev/)
 
-Kubernetes operator that compiles `SecRule`, `SecAction`, `Include`, `RuleSet`, `CRS`, and `Exclusion` objects into SecLang and attaches them to Envoy Gateway with a dynamic module. `Protection` (`waf.kubewaf.io/v1alpha1`) is the higher-level attachment and always includes the embedded CRS.
+Kubernetes operator that compiles `SecRule`, `SecAction`, `Include`, `RuleSet`, `CRS`, and `Exclusion` objects into SecLang and attaches them to Envoy Gateway with a dynamic module.
 
-The platform team owns the Envoy proxy. kubeWAF does not install Composer, patch `EnvoyProxy`, or patch `Gateway.spec.infrastructure.parametersRef`. It writes one `EnvoyExtensionPolicy` per `SecPolicy` or `Protection`, with the SecLang inline in the filter `directives`. Data files for `@pmFromFile` still go in ConfigMap `kubewaf-seclang`.
+`WAFPolicy` (`waf.kubewaf.io/v1alpha1`, short name `wafp`) is the normal CRS path. It always includes the embedded CRS. `SecLangPolicy` (`seclang.kubewaf.io/v1alpha1`, short name `slp`) is raw-SecLang expert mode. It attaches the `SecRule`, `SecAction`, `Include`, and `RuleSet` objects you select, and it does not add CRS unless those objects include it.
+
+The platform team owns the Envoy proxy. kubeWAF does not install Composer, patch `EnvoyProxy`, or patch `Gateway.spec.infrastructure.parametersRef`. It writes one `EnvoyExtensionPolicy` per `SecLangPolicy` or `WAFPolicy`, with the SecLang inline in the filter `directives`. Data files for `@pmFromFile` still go in ConfigMap `kubewaf-seclang`.
 
 This is a breaking replacement of the 0.1.x / `v1beta1` operator. There is no conversion webhook.
 
@@ -38,7 +40,7 @@ The Deployment runs `cmd/operator` as `/operator`. Metrics are on 8080 and healt
 2. `helm uninstall` the 0.1.x release.
 3. Delete CRDs `secrules`, `secactions`, `phraselists`, `iplists`, `secruleidpools` (`seclang.kubewaf.io`) and `rulesets`, `wafs` (`waf.kubewaf.io`).
 4. Delete objects of those kinds. They are not converted.
-5. Install this chart and re-author rules as v1alpha1. `PhraseList`, `IPList`, `SecRuleIDPool`, `WAF`, and the Wasm / ECDS / extension-server ports are gone. The current kinds are `SecRule`, `SecAction`, `Include`, `RuleSet`, `CRS`, `Exclusion`, `SecPolicy`, and `Protection`. `ClusterProtectionPolicy` and `ClusterRuleSet` are not part of this API.
+5. Install this chart and re-author rules as v1alpha1. `PhraseList`, `IPList`, `SecRuleIDPool`, `WAF`, and the Wasm / ECDS / extension-server ports are gone. The current kinds are `SecRule`, `SecAction`, `Include`, `RuleSet`, `CRS`, `Exclusion`, `SecLangPolicy`, and `WAFPolicy`. `ClusterWAFPolicy` and `ClusterRuleSet` are not part of this API.
 
 ## Attach a rule
 
@@ -69,7 +71,7 @@ spec:
             value: "403"
 ---
 apiVersion: seclang.kubewaf.io/v1alpha1
-kind: SecPolicy
+kind: SecLangPolicy
 metadata:
   name: edge
 spec:
@@ -89,17 +91,17 @@ spec:
 - `@crs-setup.conf`, placement `BeforeCRS`, order 20
 - `@owasp_crs/*.conf`, placement `AfterCRS`, order 10
 
-`config/samples/waf/crs.yaml` is that ruleset as a Protection on the quickstart HTTPRoute: paranoia 1, Blocking, RequestOnly. Paranoia and the other setup fields are a `CRS` object named by a RuleSet. Removals and retargets are an `Exclusion`. `config/samples/seclang/crs.yaml` is the same bundle as a RuleSet the SecPolicy selects with `ruleSetRefs` (`engine: "On"`). `hack/local-e2e.sh --crs` applies `config/samples/seclang/crs.yaml`. Apply only one of them to a given route.
+`config/samples/waf/crs.yaml` is that ruleset as a WAFPolicy on the quickstart HTTPRoute: paranoia 1, Blocking, RequestOnly. Paranoia and the other setup fields are a `CRS` object named by a RuleSet. Removals and retargets are an `Exclusion`. `config/samples/seclang/crs.yaml` is the same bundle as a RuleSet the SecLangPolicy selects with `ruleSetRefs` (`engine: "On"`). `hack/local-e2e.sh --crs` applies `config/samples/seclang/crs.yaml`. Apply only one of them to a given route.
 
-`RuleSet` is an ordered list of references. `SecPolicy.spec.rules` selects `SecRule`, `SecAction`, `Include`, and `Exclusion` in the policy namespace. `ruleSetRefs` name a `RuleSet` only. Cross-namespace names need a `gateway.networking.k8s.io/v1` ReferenceGrant in the target namespace; the chart does not install that CRD. `config/samples/seclang/scanners.yaml` is three scanner SecRules, a RuleSet, the grant, and a SecPolicy in another namespace. Decisions are in `docs/rulesets.md`. CRS setup fields are in `docs/crs.md`. Exclusions are in `docs/exclusions.md`. Shared rules and the 0-100 score are in `docs/shared-rules.md`. Kyverno can call `POST /v1/score` at admission; that endpoint and the sample policies are in `docs/score.md`.
+`RuleSet` is an ordered list of references. `SecLangPolicy.spec.rules` selects `SecRule`, `SecAction`, `Include`, and `Exclusion` in the policy namespace. `ruleSetRefs` name a `RuleSet` only. Cross-namespace names need a `gateway.networking.k8s.io/v1` ReferenceGrant in the target namespace; the chart does not install that CRD. `config/samples/seclang/scanners.yaml` is three scanner SecRules, a RuleSet, the grant, and a SecLangPolicy in another namespace. Decisions are in `docs/rulesets.md`. CRS setup fields are in `docs/crs.md`. Exclusions are in `docs/exclusions.md`. Shared rules and the 0-100 score are in `docs/shared-rules.md`. Kyverno can call `POST /v1/score` at admission; that endpoint and the sample policies are in `docs/score.md`.
 
 ## How a change reaches Envoy
 
-The operator watches `SecRule`, `SecAction`, `Include`, `RuleSet`, `CRS`, `Exclusion`, `SecPolicy`, `Protection`, and, when the cluster serves it, `ReferenceGrant`. A spec change is compiled into SecLang and written as the `directives` list on one `EnvoyExtensionPolicy` (`kubewaf-<name>` for a SecPolicy, `kubewaf-p-<name>` for a Protection). Envoy Gateway sends that policy to Envoy over xDS. The operator does not push xDS itself. `@pmFromFile` bodies are the exception: they are keys in ConfigMap `kubewaf-seclang` in the proxy namespace, and Envoy re-reads them when the filter config's `SecMarker` hash changes.
+The operator watches `SecRule`, `SecAction`, `Include`, `RuleSet`, `CRS`, `Exclusion`, `SecLangPolicy`, `WAFPolicy`, and, when the cluster serves it, `ReferenceGrant`. A spec change is compiled into SecLang and written as the `directives` list on one `EnvoyExtensionPolicy` (`kubewaf-<name>` for a SecLangPolicy, `kubewaf-p-<name>` for a WAFPolicy). Envoy Gateway sends that policy to Envoy over xDS. The operator does not push xDS itself. `@pmFromFile` bodies are the exception: they are keys in ConfigMap `kubewaf-seclang` in the proxy namespace, and Envoy re-reads them when the filter config's `SecMarker` hash changes.
 
 A ConfigMap include is mounted under `/etc/kubewaf/seclang`. `@coraza.conf` stays in the filter preamble.
 
-An HTTPRoute `SecPolicy` replaces the Gateway policy for that route. It does not stack a second filter.
+An HTTPRoute `SecLangPolicy` replaces the Gateway policy for that route. It does not stack a second filter.
 
 ## Reload
 
@@ -115,11 +117,11 @@ bash test/e2e/v1alpha1/run.sh
 
 The CI Kind script needs Docker, kind, kubectl, and Helm. It installs Envoy Gateway v1.10.0 and expects a clean GET to return 200 and `User-Agent: sqlmap/1.0` to return 403.
 
-`hack/local-e2e.sh` is the same stack for a machine you can reuse. Run it from anywhere inside the checkout (`make local-e2e` does the same). It keeps the Kind cluster unless you pass `--no-keep`. `--fresh` deletes that cluster first, `--protection` adds the Protection 200/403 case, `--crs` applies `config/samples/waf/crs.yaml` to the quickstart route and expects a clean GET 200 and SQLi, XSS, path traversal, and a scanner User-Agent to return 403, `--port-forward` reaches the Gateway through kubectl, and `--cleanup` deletes the cluster and exits. The runtime is Docker when `docker info` succeeds, otherwise Podman (`KIND_EXPERIMENTAL_PROVIDER=podman`). Override with `--runtime docker|podman` or `CONTAINER_RUNTIME`. Rootless Podman uses port-forward, same as rootless Docker. On NixOS, `nix-shell -p podman` supplies a missing runtime. Kind on rootless Podman needs cgroup v2 delegated to the user; if create fails, rerun under `systemd-run --scope --user`.
+`hack/local-e2e.sh` is the same stack for a machine you can reuse. Run it from anywhere inside the checkout (`make local-e2e` does the same). It keeps the Kind cluster unless you pass `--no-keep`. `--fresh` deletes that cluster first, `--wafpolicy` adds the WAFPolicy 200/403 case, `--crs` applies `config/samples/waf/crs.yaml` to the quickstart route and expects a clean GET 200 and SQLi, XSS, path traversal, and a scanner User-Agent to return 403, `--port-forward` reaches the Gateway through kubectl, and `--cleanup` deletes the cluster and exits. The runtime is Docker when `docker info` succeeds, otherwise Podman (`KIND_EXPERIMENTAL_PROVIDER=podman`). Override with `--runtime docker|podman` or `CONTAINER_RUNTIME`. Rootless Podman uses port-forward, same as rootless Docker. On NixOS, `nix-shell -p podman` supplies a missing runtime. Kind on rootless Podman needs cgroup v2 delegated to the user; if create fails, rerun under `systemd-run --scope --user`.
 
 ```bash
 hack/local-e2e.sh
-hack/local-e2e.sh --fresh --protection
+hack/local-e2e.sh --fresh --wafpolicy
 hack/local-e2e.sh --crs
 hack/local-e2e.sh --runtime podman
 CONTAINER_RUNTIME=podman make local-e2e ARGS='--crs'

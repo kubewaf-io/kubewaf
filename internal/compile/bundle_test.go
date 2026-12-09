@@ -55,9 +55,9 @@ func TestBuildOrdersIncludesAndRewritesFiles(t *testing.T) {
 	}
 
 	b, err := Build(Input{
-		Policy: seclangv1alpha1.SecPolicy{
+		Policy: seclangv1alpha1.SecLangPolicy{
 			ObjectMeta: metav1.ObjectMeta{Name: "edge", Namespace: "default"},
-			Spec: seclangv1alpha1.SecPolicySpec{
+			Spec: seclangv1alpha1.SecLangPolicySpec{
 				Engine: "On", Inspection: "RequestOnly", ModuleName: "composer",
 				DefaultActions: []seclangv1alpha1.DefaultAction{{Phase: 1, Actions: "log,auditlog,deny,status:403"}},
 				PostDirectives: []string{"SecRuleRemoveById 942100"},
@@ -109,7 +109,7 @@ func TestBuildOrdersIncludesAndRewritesFiles(t *testing.T) {
 	}
 
 	b2, err := Build(Input{
-		Policy: seclangv1alpha1.SecPolicy{ObjectMeta: metav1.ObjectMeta{Name: "edge", Namespace: "default"}},
+		Policy: seclangv1alpha1.SecLangPolicy{ObjectMeta: metav1.ObjectMeta{Name: "edge", Namespace: "default"}},
 		Rules:  []seclangv1alpha1.SecRule{rule},
 	})
 	if err != nil {
@@ -122,9 +122,9 @@ func TestBuildOrdersIncludesAndRewritesFiles(t *testing.T) {
 
 func TestBuildRejectsUnresolvedData(t *testing.T) {
 	_, err := Build(Input{
-		Policy: seclangv1alpha1.SecPolicy{
+		Policy: seclangv1alpha1.SecLangPolicy{
 			ObjectMeta: metav1.ObjectMeta{Name: "edge", Namespace: "default"},
-			Spec: seclangv1alpha1.SecPolicySpec{
+			Spec: seclangv1alpha1.SecLangPolicySpec{
 				DataFiles: []seclangv1alpha1.DataFile{{Name: "a.data", ConfigMapRef: &seclangv1alpha1.ConfigMapKeyRef{Name: "c", Key: "a.data"}}},
 			},
 		},

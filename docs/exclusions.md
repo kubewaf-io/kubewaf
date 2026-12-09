@@ -1,6 +1,6 @@
 # Exclusions
 
-An `Exclusion` removes a CRS rule or drops one variable from it. Teams that should not write `SecRule` or `SecAction` objects can still be granted `crs` and `exclusions`. A `RuleSet` names an `Exclusion` the same way it names a `SecRule`. A `Protection` can also select one in its own namespace with `customRules`. Sharing that RuleSet with another namespace needs a ReferenceGrant.
+An `Exclusion` removes a CRS rule or drops one variable from it. Teams that should not write `SecRule` or `SecAction` objects can still be granted `crs` and `exclusions`. A `RuleSet` names an `Exclusion` the same way it names a `SecRule`. A `WAFPolicy` can also select one in its own namespace with `customRules`. Sharing that RuleSet with another namespace needs a ReferenceGrant.
 
 `spec.rules` is ids or tags, not both. `spec.targets` are `collection:key` values such as `ARGS:c` or `REQUEST_COOKIES:Session-A`. An empty target list removes the whole rule. A bare collection such as `ARGS` is rejected. `spec.reason` is required. `spec.expiresAt` drops the exclusion from the bundle after that time; status condition `Expired` becomes True and the controller requeues at `expiresAt`.
 

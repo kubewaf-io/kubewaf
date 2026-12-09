@@ -1,23 +1,23 @@
 # kubeWAF rewrite plan
 
-Status: historical design, written before the v1alpha1 operator on this branch. It is not the operator manual. Current behavior is [the README](../README.md), [rulesets.md](rulesets.md), [crs.md](crs.md), [exclusions.md](exclusions.md), and [shared-rules.md](shared-rules.md). Where this plan says there is no `RuleSet` CRD, or that `Protection.spec.crs` has `removeIds`, `removeTags`, or `updateTargets`, the code does not. `RuleSet`, `CRS`, and `Exclusion` shipped. Removals are `Exclusion` objects. `ClusterProtectionPolicy` and `ClusterRuleSet` were not shipped.
+Status: historical design, written before the v1alpha1 operator on this branch. It is not the operator manual. Current behavior is [the README](../README.md), [rulesets.md](rulesets.md), [crs.md](crs.md), [exclusions.md](exclusions.md), and [shared-rules.md](shared-rules.md). Where this plan says there is no `RuleSet` CRD, or that `WAFPolicy.spec.crs` has `removeIds`, `removeTags`, or `updateTargets`, the code does not. `RuleSet`, `CRS`, and `Exclusion` shipped. Removals are `Exclusion` objects. `ClusterWAFPolicy` and `ClusterRuleSet` were not shipped.
 
 Status when written: planning only. This document did not change operator code.
 
 Source tree: `github.com/kubewaf-io/kubewaf` at `v0.1.0-beta.5` (`git describe` → `v0.1.0-beta.5-1-g6d4cabc` on `main`). Latest release named by the owner: `v0.1.0-beta.5`.
 
-The rewrite is a breaking replacement of the API and the data-plane integration. SecRule and SecAction stay, and they map 1:1 onto SecLang. Everything that exists to push Wasm over xDS goes away. The platform team registers a Coraza dynamic module on their `EnvoyProxy` and points the Gateway at it. kubeWAF writes a SecLang ConfigMap and an `EnvoyExtensionPolicy` that references that module by name. Istio and Cilium are a Go interface with no implementation in this stage. A higher-level Protection API is phase 2 and compiles down to the same SecLang bundle.
+The rewrite is a breaking replacement of the API and the data-plane integration. SecRule and SecAction stay, and they map 1:1 onto SecLang. Everything that exists to push Wasm over xDS goes away. The platform team registers a Coraza dynamic module on their `EnvoyProxy` and points the Gateway at it. kubeWAF writes a SecLang ConfigMap and an `EnvoyExtensionPolicy` that references that module by name. Istio and Cilium are a Go interface with no implementation in this stage. A higher-level WAFPolicy API is phase 2 and compiles down to the same SecLang bundle.
 
 ## 1. Goals and non-goals
 
 ### Goals
 
 1. One SecLang API, `seclang.kubewaf.io/v1alpha1`, with `SecRule`, `SecAction`, and `Include` that emit SecLang and nothing else. One directive per object. Chains, targets, operators, transformations, and the five SecLang action classes are fields, not free-form blobs and not a second legacy bag.
-2. One attachment object, `SecPolicy`, that selects those rules and binds them to an Envoy Gateway `Gateway` or `HTTPRoute`.
+2. One attachment object, `SecLangPolicy`, that selects those rules and binds them to an Envoy Gateway `Gateway` or `HTTPRoute`.
 3. The operator writes two Kubernetes objects and then stops: a ConfigMap of SecLang files, and an `EnvoyExtensionPolicy` whose `dynamicModule` names the platform's preinstalled module (`composer`) and filter (`coraza-waf`). kubeWAF never creates, patches, or merges an `EnvoyProxy`, and never patches `Gateway.spec.infrastructure.parametersRef`. Envoy Gateway's own xDS server programs Envoy.
 4. The request path contains Envoy and the in-process Coraza module. The operator is not in that path.
 5. A provider interface so a later Istio or Cilium backend consumes the same compiled bundle and leaves `api/` and `internal/compile` untouched.
-6. A phase-2 `Protection` CRD with CRS presets and exclusions that compiles to SecLang plus the same provider call.
+6. A phase-2 `WAFPolicy` CRD with CRS presets and exclusions that compiles to SecLang plus the same provider call.
 7. Tests that lock the language mapping (SecLang round trip) and a Kind test that proves a clean `GET` returns 200 and `User-Agent: sqlmap/1.0` returns 403.
 
 ### Non-goals (this stage)
@@ -44,9 +44,9 @@ These are the defaults an implementer should follow. Section 13 lists the ones t
 | Targets | One `Target` type. Delete the separate Variable and Collection structs. |
 | Chain action | The emitter writes `chain`. The user does not set it. CEL rejects a hand-written `chain`. |
 | IDs | `metadata.id` is required. Delete `SecRuleIDPool`. |
-| Phrase and IP lists | Delete the CRDs. Bodies live on `SecPolicy.spec.dataFiles` and are mounted next to the conf. |
+| Phrase and IP lists | Delete the CRDs. Bodies live on `SecLangPolicy.spec.dataFiles` and are mounted next to the conf. |
 | CRS default | Bundled virtual includes inside the Coraza module. Generated CRDs are an opt-in converter output, not a default Helm install. |
-| Attachment namespace | `SecPolicy`, its Gateway or HTTPRoute, and the `EnvoyExtensionPolicy` are the same namespace. Rule selectors are the same namespace. The SecLang ConfigMap lives in the Envoy proxy namespace, because that is where the pod runs. |
+| Attachment namespace | `SecLangPolicy`, its Gateway or HTTPRoute, and the `EnvoyExtensionPolicy` are the same namespace. Rule selectors are the same namespace. The SecLang ConfigMap lives in the Envoy proxy namespace, because that is where the pod runs. |
 | EnvoyProxy | Platform-owned. kubeWAF never creates, patches, or merges an `EnvoyProxy`, and never sets `Gateway.spec.infrastructure.parametersRef` or `GatewayClass.spec.parametersRef`. |
 | Rule delivery | SecLang lines are inline in `EnvoyExtensionPolicy` `directives`. CRS stays `Include @crs-setup.conf` and `Include @owasp_crs/*.conf`. `@pmFromFile` bodies still use ConfigMap `kubewaf-seclang`. |
 | Module delivery | The platform loads `composer:0.13.0`. The Composer image is scratch, so `cp` cannot be the init command on that image. M0 used a busybox wrapper. An image volume was not run. kubeWAF has no image and no delivery setting. |
@@ -79,11 +79,11 @@ Legend: **Delete** means the rewrite does not carry it forward. **Rewrite** mean
 | --- | --- | --- |
 | `api/seclang/v1beta1/secrule_types.go`, `secaction_types.go`, `secrule_metadata.go`, `secrule_actions.go`, `secrule_operator.go`, `secrule_transformations.go`, `secrule_variables.go`, `secrule_collections.go`, `secrule_conditions.go` | Rewrite | Vocabulary is the SecLang catalog and is reused as enums. Shape changes: one target type, required id, no legacy bag, metadata fields match metadata actions including `accuracy`. |
 | `api/seclang/v1beta1/convert/` (goverter, `zz_generated_*.go`, crslang mapping) | Delete | A direct emitter replaces the converter. Golden strings are the contract. |
-| `api/seclang/v1beta1/phraselist_types.go`, `iplist_types.go` | Delete | Folded into `SecPolicy.spec.dataFiles`. |
+| `api/seclang/v1beta1/phraselist_types.go`, `iplist_types.go` | Delete | Folded into `SecLangPolicy.spec.dataFiles`. |
 | `api/seclang/v1beta1/secrule_id_pool_types.go`, `labels.go` | Delete | Ids are author-supplied. Tag label mirroring existed for RuleSet selectors; selectors match `metadata.tags` via an index the controller maintains, or plain user labels. The controller does not rewrite rule labels. |
 | `api/seclang/v1beta1/seclang.go` (`SecLang` interface, `RuleSetRef`) | Delete | No back-references. |
-| `api/waf/v1beta1/waf_types.go` | Delete | Provider, ECDS, challenge, CRS Path A/B, telemetry, block headers, and phrase policy are control-plane surface. Attachment becomes `SecPolicy`. Block status and message, if still wanted, are SecLang (`status`, `msg`) plus the module's own 403. |
-| `api/waf/v1beta1/ruleset_types.go` | Delete | `SecPolicy.spec.rules` is a name or a label selector. No intermediate object, no recursion. |
+| `api/waf/v1beta1/waf_types.go` | Delete | Provider, ECDS, challenge, CRS Path A/B, telemetry, block headers, and phrase policy are control-plane surface. Attachment becomes `SecLangPolicy`. Block status and message, if still wanted, are SecLang (`status`, `msg`) plus the module's own 403. |
+| `api/waf/v1beta1/ruleset_types.go` | Delete | `SecLangPolicy.spec.rules` is a name or a label selector. No intermediate object, no recursion. |
 | `api/waf/v1beta1/workload_types.go` | Delete | Unused workload-template scaffolding. Not referenced by a CRD. |
 | `api/waf/v1beta1/waf_interfaces.go` | Delete | Goes away with RuleSet. |
 | `api/subresources/v1alpha1/` | Delete | Probe types for the aggregated API. |
@@ -94,7 +94,7 @@ Legend: **Delete** means the rewrite does not carry it forward. **Rewrite** mean
 | --- | --- | --- |
 | `internal/controller/seclang/` (`secrule_controller.go`, `secaction_controller.go`) | Rewrite | Render `status.secLang` and set Ready. Drop ID allocation and label sync. |
 | `internal/controller/seclang/id_pool.go`, `iplist_controller.go`, `phraselist_controller.go`, `labels_sync.go` | Delete | The CRDs they own are gone. |
-| `internal/controller/waf/` | Delete | Replaced by one `SecPolicy` reconciler. |
+| `internal/controller/waf/` | Delete | Replaced by one `SecLangPolicy` reconciler. |
 | `internal/seclang/render.go` | Rewrite | Becomes `internal/compile`. |
 | `internal/coraza/` | Keep, slim | Coraza as a library for admission and unit tests. Delete `internal/coraza/crsdata/` (phrase files embedded for the Wasm path). The dynamic module carries CRS data. |
 | `internal/webhook/` | Rewrite | One validator: render the rule, ask Coraza to parse it. Delete PhraseList, IPList, RuleSet, and WAF webhooks. Structural rules move to CEL. |
@@ -151,12 +151,12 @@ flowchart TD
   subgraph authors [Authors]
     SR[SecRule]
     SA[SecAction]
-    SP[SecPolicy]
+    SP[SecLangPolicy]
   end
 
   subgraph operator [kubeWAF operator]
     REC[SecRule and SecAction reconcilers]
-    POL[SecPolicy reconciler]
+    POL[SecLangPolicy reconciler]
     COMP[internal/compile]
     EG[internal/provider/envoygateway]
   end
@@ -192,7 +192,7 @@ flowchart TD
 
 Request path: client to Envoy, in-process `coraza-waf`, then upstream or a local 403. Envoy Gateway programs the filter from `EnvoyExtensionPolicy`. kubeWAF does not open an xDS stream.
 
-Reconcile path for a `SecPolicy`:
+Reconcile path for a `SecLangPolicy`:
 
 1. Resolve `spec.rules` in the policy namespace. A missing name or a selector match that is not Ready fails the policy with `RulesResolved=False` and leaves the last good ConfigMap in place.
 2. Sort ready rules by `spec.order` ascending, then by name.
@@ -305,7 +305,7 @@ type SecRule struct {
 }
 
 type SecRuleSpec struct {
-    // Order is the sort key inside a SecPolicy. Lower runs first.
+    // Order is the sort key inside a SecLangPolicy. Lower runs first.
     // Ties break by object name. Zero is a real value.
     // +optional
     // +kubebuilder:default=1000
@@ -1003,7 +1003,7 @@ Delete all three CRDs.
 
 **Ids.** SecLang rules that other directives remove by id need a stable number. A cluster allocator hides that number in status and races under leadership changes. Authors set `metadata.id`. Convention, documented and not enforced: CRS keeps the upstream ids (under 100000); custom rules use 100000 and above. Two rules in one policy with the same id fail `RulesResolved` with `DuplicateID`.
 
-**Phrase and IP bodies.** `@pmFromFile` and `@ipMatchFromFile` need a file the process can open. The module already embeds CRS data files for `@owasp_crs`. Custom bodies are `SecPolicy.spec.dataFiles` (section 6). The compiler rewrites the basename to the mount path in the file it writes. There is no per-list controller, no Ready hash on a second object, and no `allow-crs-override` annotation. A user who needs a large list puts it in a ConfigMap and references the key. The 1 MiB ConfigMap budget in section 6 is the limit.
+**Phrase and IP bodies.** `@pmFromFile` and `@ipMatchFromFile` need a file the process can open. The module already embeds CRS data files for `@owasp_crs`. Custom bodies are `SecLangPolicy.spec.dataFiles` (section 6). The compiler rewrites the basename to the mount path in the file it writes. There is no per-list controller, no Ready hash on a second object, and no `allow-crs-override` annotation. A user who needs a large list puts it in a ConfigMap and references the key. The 1 MiB ConfigMap budget in section 6 is the limit.
 
 **Why this is simpler.** v1beta1 has two CRDs with the same shape (`content` / `configMapRef` / `parts`), a discovery index, a fail-closed policy, and injection into Wasm JSON. The dynamic module reads ordinary files. A field on the policy that already owns the mount is the whole feature.
 
@@ -1033,7 +1033,7 @@ type IncludeSpec struct {
 
 CEL requires exactly one of `virtualPath` and `configMapRef`. The virtual-path pattern allows a single `*`. The ConfigMap key pattern does not, so a glob is legal only on a virtual path.
 
-`SecPolicy.spec.rules` selects `Include` the same way it selects `SecRule` and `SecAction` (`kind: Include`, plus a name or a label selector). The compiler sorts the selected objects by `order`, then name, and writes `Include <path>` into the before or after file at that position.
+`SecLangPolicy.spec.rules` selects `Include` the same way it selects `SecRule` and `SecAction` (`kind: Include`, plus a name or a label selector). The compiler sorts the selected objects by `order`, then name, and writes `Include <path>` into the before or after file at that position.
 
 A virtual path is emitted as written (`Include @crs-setup.conf`). A ConfigMap include is copied to `<namespace>_<policy>_<include-name>.conf` and emitted as `Include /etc/kubewaf/seclang/<that key>`. The object's own `status.secLang` uses `/etc/kubewaf/seclang/<configMap key>` so the object does not name a policy.
 
@@ -1068,19 +1068,19 @@ spec:
 | `virtualPath: "@owasp_crs/*.conf"` | `Include @owasp_crs/*.conf` |
 | `configMapRef` key `custom.conf` | `Include /etc/kubewaf/seclang/<namespace>_<policy>_<name>.conf` in the bundle file |
 
-## 6. SecPolicy, the attachment
+## 6. SecLangPolicy, the attachment
 
-`SecPolicy` binds `SecRule`, `SecAction`, and `Include` objects to a dataplane. It lives in `seclang.kubewaf.io/v1alpha1` so phase 1 has one API group.
+`SecLangPolicy` binds `SecRule`, `SecAction`, and `Include` objects to a dataplane. It lives in `seclang.kubewaf.io/v1alpha1` so phase 1 has one API group.
 
 ```go
-type SecPolicy struct {
+type SecLangPolicy struct {
     metav1.TypeMeta   `json:",inline"`
     metav1.ObjectMeta `json:"metadata,omitempty"`
-    Spec              SecPolicySpec   `json:"spec"`
-    Status            SecPolicyStatus `json:"status,omitempty"`
+    Spec              SecLangPolicySpec   `json:"spec"`
+    Status            SecLangPolicyStatus `json:"status,omitempty"`
 }
 
-type SecPolicySpec struct {
+type SecLangPolicySpec struct {
     // TargetRefs attach to a Gateway or an HTTPRoute in this namespace.
     // EnvoyExtensionPolicy is same-namespace, and so is this policy.
     // +kubebuilder:validation:MinItems=1
@@ -1170,7 +1170,7 @@ type DefaultAction struct {
 
 CEL: each `targetRefs` entry has group `gateway.networking.k8s.io` and kind `Gateway` or `HTTPRoute`. Each rule selector has exactly one of `name` and `selector`. Each data file has exactly one of `content` and `configMapRef`.
 
-`SecPolicyStatus` conditions (standard `metav1.Condition`, `observedGeneration` set):
+`SecLangPolicyStatus` conditions (standard `metav1.Condition`, `observedGeneration` set):
 
 | Type | True when |
 | --- | --- |
@@ -1193,11 +1193,11 @@ Status fields next to conditions: `secLangHash`, `rulesLoaded`, `actionsLoaded`,
 
 There is no `renderedDirectives` dump of the full CRS. The hash and the ConfigMap are the artifact. That avoids multi-megabyte status.
 
-### Example SecPolicy
+### Example SecLangPolicy
 
 ```yaml
 apiVersion: seclang.kubewaf.io/v1alpha1
-kind: SecPolicy
+kind: SecLangPolicy
 metadata:
   name: edge
   namespace: default
@@ -1224,7 +1224,7 @@ kubeWAF writes these and nothing else in the data plane:
 | Object | Namespace | Name | Lifetime |
 | --- | --- | --- | --- |
 | ConfigMap | Envoy proxy namespace, default `envoy-gateway-system` | `kubewaf-seclang` | one object for the cluster; keys per policy |
-| EnvoyExtensionPolicy | same namespace as the SecPolicy | `kubewaf-<policy>` | one per SecPolicy |
+| EnvoyExtensionPolicy | same namespace as the SecLangPolicy | `kubewaf-<policy>` | one per SecLangPolicy |
 
 The platform owns `EnvoyProxy` and `Gateway.spec.infrastructure.parametersRef`. kubeWAF does not create them, patch them, merge into them, or set an annotation on the Gateway. There is no `ForeignEnvoyProxy` condition and no managed-parameters-ref annotation, because the operator never has a proxy of its own to reconcile against.
 
@@ -1322,7 +1322,7 @@ The Gateway document is a merge patch of `spec.infrastructure.parametersRef` on 
 
 `doNotClose: true` and `GODEBUG=cgocheck=0` are what the Envoy Gateway Coraza example sets. The module is a Go `c-shared` library. `dlclose` and the cgo pointer check break that combination. `loadGlobally: false` matches the example (`RTLD_LOCAL`).
 
-`dynamicModules[].name` must match `^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$`. `composer` is the name the Envoy Gateway task uses and the default of `SecPolicy.spec.moduleName`. The `EnvoyExtensionPolicy` references that name. A name that is not in this allowlist is rejected by Envoy Gateway, which is why `EngineReady` checks for it before kubeWAF writes the policy.
+`dynamicModules[].name` must match `^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$`. `composer` is the name the Envoy Gateway task uses and the default of `SecLangPolicy.spec.moduleName`. The `EnvoyExtensionPolicy` references that name. A name that is not in this allowlist is rejected by Envoy Gateway, which is why `EngineReady` checks for it before kubeWAF writes the policy.
 
 On Kubernetes 1.35 and later the platform may replace the init container and the emptyDir with an image volume. kubeWAF does not select this. The ConfigMap mount and `dynamicModules` entry stay the same:
 
@@ -1382,7 +1382,7 @@ CRS includes are lines inside those two files, not extra entries in `directives`
 
 An HTTPRoute target uses `kind: HTTPRoute` and the route name. The provider reads `HTTPRoute.spec.parentRefs` to find the Gateway whose `EnvoyProxy` it checks for `EngineReady`. It does not create or patch that proxy. v1alpha1 supports a single parent Gateway in the same namespace. More than one parent sets `Accepted=False`, reason `MultipleParents`.
 
-A Gateway `EnvoyExtensionPolicy` and an HTTPRoute `EnvoyExtensionPolicy` are both Accepted. Envoy Gateway does not put both Coraza filters on the chain that serves that route. M0 measured one filter per chain: requests to the route hit only the route policy, and deleting the route policy restored the gateway policy. `StackedPolicy` is not a rejection. The route policy overrides the gateway policy for that HTTPRoute. Routes with no policy of their own keep the gateway policy. A `Protection` and a `SecPolicy` on the same target still conflict, because both would write an `EnvoyExtensionPolicy` with the same role. That conflict stays, under reason `DualAttachment`.
+A Gateway `EnvoyExtensionPolicy` and an HTTPRoute `EnvoyExtensionPolicy` are both Accepted. Envoy Gateway does not put both Coraza filters on the chain that serves that route. M0 measured one filter per chain: requests to the route hit only the route policy, and deleting the route policy restored the gateway policy. `StackedPolicy` is not a rejection. The route policy overrides the gateway policy for that HTTPRoute. Routes with no policy of their own keep the gateway policy. A `WAFPolicy` and a `SecLangPolicy` on the same target still conflict, because both would write an `EnvoyExtensionPolicy` with the same role. That conflict stays, under reason `DualAttachment`.
 
 ### Reload
 
@@ -1392,7 +1392,7 @@ A Gateway `EnvoyExtensionPolicy` and an HTTPRoute `EnvoyExtensionPolicy` are bot
 4. A ConfigMap update that does not change the policy spec is invisible to Envoy. The hash exists so step 2 always happens together with step 1.
 5. The operator writes the files and a `kubewaf-version` key first. A per-node agent mounts that ConfigMap and records the bytes it sees. The operator publishes the `EnvoyExtensionPolicy` only after every Ready Envoy pod that mounts the volume is on a node that reports those bytes. It does not read Envoy logs. `Programmed` is the EnvoyExtensionPolicy Accepted condition, and a Programmed condition when Envoy Gateway sets one. The filter is not published until a Ready Envoy pod has the SecLang volume, which means the platform init container has finished copying `libcomposer.so`.
 
-Adding a policy adds keys to the existing ConfigMap. The platform pod template does not change, so Envoy does not roll. The `.so` mount is already there because the platform put it on the `EnvoyProxy` before any SecPolicy existed.
+Adding a policy adds keys to the existing ConfigMap. The platform pod template does not change, so Envoy does not roll. The `.so` mount is already there because the platform put it on the `EnvoyProxy` before any SecLangPolicy existed.
 
 ## 7. Engine and distribution
 
@@ -1441,28 +1441,28 @@ internal/provider/registry.go          map[string]Provider, New() returns envoyg
 
 `internal/compile` returns a `Bundle`. It imports `api/seclang/v1alpha1` and the Coraza parser used by tests. It does not import Envoy Gateway.
 
-`internal/controller/secpolicy` imports the registry. It does not import `envoygateway` types except through the interface. The controller picks the provider with `registry.Get("envoygateway")`. There is no `spec.provider` field. A field with one legal value is a promise to support more than one, and the CRD would then grow Istio workload selectors the way `WAF.spec.provider` did.
+`internal/controller/seclangpolicy` imports the registry. It does not import `envoygateway` types except through the interface. The controller picks the provider with `registry.Get("envoygateway")`. There is no `spec.provider` field. A field with one legal value is a promise to support more than one, and the CRD would then grow Istio workload selectors the way `WAF.spec.provider` did.
 
 Adding Istio later:
 
 1. New package `internal/provider/istio` with `Apply` and `Delete` on the same `Bundle`.
 2. Register it.
-3. Extend `SecPolicy` target kinds, or add `spec.provider`, in a new API version if the schema change is breaking.
+3. Extend `SecLangPolicy` target kinds, or add `spec.provider`, in a new API version if the schema change is breaking.
 4. Do not edit `SecRule`, `SecAction`, or `internal/compile`.
 
 The Istio package will not be able to open `@owasp_crs` unless that engine has the same virtual filesystem. A provider that cannot honor an `Include` of an `@` path returns an error, and the policy condition is `Programmed=False`, reason `ProviderRejected`. The Envoy Gateway provider honors those paths because Composer embeds them. Cilium follows the same steps when a Cilium build can load this dynamic module or another SecLang engine. Until then the registry has one entry, and a request to add a second provider is a new package, not a change to rule compilation.
 
 What the seam deliberately does not include: a Go interface per Envoy filter, a portable xDS protobuf, or a slot registry with `Ensure`/`Delete` per mesh. Those are the abstractions that produced `internal/dataplane/slot`. The bundle is SecLang text plus flags. The Envoy Gateway provider renders two objects, the ConfigMap and the `EnvoyExtensionPolicy`. It has no client method that updates `EnvoyProxy` or `Gateway`. A later provider is held to the same rule: it attaches by the objects that platform already supports, and it does not take ownership of that platform's proxy CR.
 
-## 9. Phase 2 Protection API
+## 9. Phase 2 WAFPolicy API
 
 Shipped in the v1alpha1 chart. The YAML below is the original sketch. `spec.crs` no longer has `removeIds`, `removeTags`, or `updateTargets`; those are `Exclusion` objects. See [exclusions.md](exclusions.md) and [crs.md](crs.md).
 
-Group `waf.kubewaf.io/v1alpha1`, kind `Protection`. It does not create `SecRule` objects. It builds a `Bundle` with `internal/compile` helpers and calls the same `Provider.Apply`. Users who outgrow a preset write `SecRule` and `SecPolicy`. A Gateway or HTTPRoute that already has a `SecPolicy` cannot also have a `Protection` (`DualAttachment`). An HTTPRoute policy overrides a Gateway policy for that route. It does not stack a second Coraza filter.
+Group `waf.kubewaf.io/v1alpha1`, kind `WAFPolicy`. It does not create `SecRule` objects. It builds a `Bundle` with `internal/compile` helpers and calls the same `Provider.Apply`. Users who outgrow a preset write `SecRule` and `SecLangPolicy`. A Gateway or HTTPRoute that already has a `SecLangPolicy` cannot also have a `WAFPolicy` (`DualAttachment`). An HTTPRoute policy overrides a Gateway policy for that route. It does not stack a second Coraza filter.
 
 ```yaml
 apiVersion: waf.kubewaf.io/v1alpha1
-kind: Protection
+kind: WAFPolicy
 metadata:
   name: edge
   namespace: default
@@ -1498,7 +1498,7 @@ spec:
       unit: Second
 ```
 
-Compilation, all inside the Protection controller, all text in the bundle files. Protection does not set a field on `SecPolicy`. Its `crs` block compiles to the two `Include` objects in section 5.6 plus the setup `SecAction`.
+Compilation, all inside the WAFPolicy controller, all text in the bundle files. WAFPolicy does not set a field on `SecLangPolicy`. Its `crs` block compiles to the two `Include` objects in section 5.6 plus the setup `SecAction`.
 
 | Preset field | SecLang or other object |
 | --- | --- |
@@ -1509,12 +1509,12 @@ Compilation, all inside the Protection controller, all text in the bundle files.
 | `removeIds` | `SecRuleRemoveById <id>` in the after file, after the CRS include |
 | `removeTags` | `SecRuleRemoveByTag <tag>` in the after file |
 | `updateTargets` | `SecRuleUpdateTargetById <id> "!<target>"` in the after file |
-| `customRules` | the same selector resolution as `SecPolicy.spec.rules`, appended in the after file |
-| CRS bundle | always on for Protection. A Protection that does not want CRS is a SecPolicy. |
+| `customRules` | the same selector resolution as `SecLangPolicy.spec.rules`, appended in the after file |
+| CRS bundle | always on for WAFPolicy. A WAFPolicy that does not want CRS is a SecLangPolicy. |
 
-`SecRuleRemoveById` is config-time and must follow the include that added the rule. `setvar` is request-time and must run in an earlier phase than the rules that read the variable. The before/after split already does both. Protection does not invent a third file.
+`SecRuleRemoveById` is config-time and must follow the include that added the rule. `setvar` is request-time and must run in an earlier phase than the rules that read the variable. The before/after split already does both. WAFPolicy does not invent a third file.
 
-Rate limit does not become SecLang. `initcol:IP` needs a persistent store the module does not have, so a SecLang rate limit would reset on every Envoy restart and would not be shared across replicas. The controller creates an Envoy Gateway `BackendTrafficPolicy` named `kubewaf-ratelimit-<protection>-<name>` targeting that HTTPRoute, with the local rate limit the user asked for. Deleting the Protection deletes that policy. Users who need a global limit use Envoy Gateway's existing rate-limit service and own that `BackendTrafficPolicy` themselves; Protection does not embed a rate-limit deployment.
+Rate limit does not become SecLang. `initcol:IP` needs a persistent store the module does not have, so a SecLang rate limit would reset on every Envoy restart and would not be shared across replicas. The controller creates an Envoy Gateway `BackendTrafficPolicy` named `kubewaf-ratelimit-<wafpolicy>-<name>` targeting that HTTPRoute, with the local rate limit the user asked for. Deleting the WAFPolicy deletes that policy. Users who need a global limit use Envoy Gateway's existing rate-limit service and own that `BackendTrafficPolicy` themselves; WAFPolicy does not embed a rate-limit deployment.
 
 Exclusions and paranoia are the whole phase-2 "developer API". More presets (WordPress, allow-list a path) wait until someone asks. Each new preset has to compile to SecLang the round-trip suite can see, or to an Envoy Gateway policy the provider already knows how to write.
 
@@ -1523,14 +1523,14 @@ Exclusions and paranoia are the whole phase-2 "developer API". More presets (Wor
 ### Layout after the rewrite
 
 ```text
-api/seclang/v1alpha1/          SecRule, SecAction, SecPolicy
+api/seclang/v1alpha1/          SecRule, SecAction, SecLangPolicy
 internal/compile/              structs → SecLang, bundle builder, quoter
 internal/compile/testdata/     YAML fixtures and golden .seclang files
 internal/provider/             interface and registry
 internal/provider/envoygateway/
 internal/controller/secrule/
 internal/controller/secaction/
-internal/controller/secpolicy/
+internal/controller/seclangpolicy/
 internal/webhook/              Coraza parse of one object
 cmd/operator/main.go
 cmd/crs-converter/main.go
@@ -1540,7 +1540,7 @@ config/crd/, config/rbac/, config/samples/
 test/e2e/
 ```
 
-`PROJECT` stays kubebuilder multi-group. Phase 2 adds `api/waf/v1alpha1` when Protection is implemented. It is not scaffolded in the first implementation, so an empty group does not ship.
+`PROJECT` stays kubebuilder multi-group. Phase 2 adds `api/waf/v1alpha1` when WAFPolicy is implemented. It is not scaffolded in the first implementation, so an empty group does not ship.
 
 v1alpha1 CRDs are generated into `config/crd/v1alpha1/` and copied into `charts/kubewaf/crds`. v1beta1 is not served. Uninstall a 0.1.x release and delete the v1beta1 CRDs before installing this chart. There is no conversion webhook.
 
@@ -1556,7 +1556,7 @@ Values that go away: ecds, wasm serve, extension server, otel, victoria metrics,
 
 RBAC:
 
-- `secrules`, `secactions`, `includes`, `secpolicies` in `seclang.kubewaf.io`: `*`, plus status subresource
+- `secrules`, `secactions`, `includes`, `seclangpolicies` in `seclang.kubewaf.io`: `*`, plus status subresource
 - `configmaps` in `proxyNamespace`: get, list, watch, create, update, patch, delete, bound with a Role in that namespace so the operator can write `kubewaf-seclang` and nothing else there
 - `configmaps` elsewhere: get, list, watch, for `spec.dataFiles[].configMapRef`
 - `envoyextensionpolicies` in `gateway.envoyproxy.io`: get, list, watch, create, update, patch, delete
@@ -1575,7 +1575,7 @@ One manager, leader election on. Three reconcilers, all leader-only. No second b
 
 `SecRule` and `SecAction`: compile, set `status.secLang`, set `Ready`. On a compile or parse error, `Ready=False` and clear `secLang` so a policy cannot keep a stale string. They do not write other objects. They do not allocate ids. They do not copy tags onto labels.
 
-`SecPolicy`: the algorithm in section 4. Watches SecRule, SecAction, ConfigMap (data-file sources and `kubewaf-seclang`), Gateway, GatewayClass, HTTPRoute, EnvoyProxy, and EnvoyExtensionPolicy. A rule change enqueues policies whose selector matches, using a label index and a name index. Finalizer `seclang.kubewaf.io/policy` deletes this policy's `EnvoyExtensionPolicy` and its ConfigMap keys. It does not delete an `EnvoyProxy` and it does not patch a Gateway.
+`SecLangPolicy`: the algorithm in section 4. Watches SecRule, SecAction, ConfigMap (data-file sources and `kubewaf-seclang`), Gateway, GatewayClass, HTTPRoute, EnvoyProxy, and EnvoyExtensionPolicy. A rule change enqueues policies whose selector matches, using a label index and a name index. Finalizer `seclang.kubewaf.io/policy` deletes this policy's `EnvoyExtensionPolicy` and its ConfigMap keys. It does not delete an `EnvoyProxy` and it does not patch a Gateway.
 
 There is no shared `EnvoyProxy` render. The platform object is an input to `EngineReady` and is not part of the reconcile output.
 
@@ -1583,7 +1583,7 @@ There is no shared `EnvoyProxy` render. The platform object is an input to `Engi
 
 CEL on the CRDs does the structural checks in sections 5 and 6. That covers types, enums, mutually exclusive fields, chain shape, and target refs.
 
-The webhook does one thing CEL cannot: render the object and call Coraza `WAF.New` with that directive plus a two-line preamble (`SecRuleEngine On`, `SecRequestBodyAccess On`). Failure denies admission with the parser message. The webhook does not load the CRS and does not look at other objects. Cross-object checks (duplicate ids, missing rule names, ConfigMap size) are status conditions on `SecPolicy`, because admission webhooks that list the cluster are slow and racy.
+The webhook does one thing CEL cannot: render the object and call Coraza `WAF.New` with that directive plus a two-line preamble (`SecRuleEngine On`, `SecRequestBodyAccess On`). Failure denies admission with the parser message. The webhook does not load the CRS and does not look at other objects. Cross-object checks (duplicate ids, missing rule names, ConfigMap size) are status conditions on `SecLangPolicy`, because admission webhooks that list the cluster are slow and racy.
 
 Default actions' raw action strings are parsed by the same webhook as a synthetic `SecAction`, so a typo fails at apply time.
 
@@ -1606,8 +1606,8 @@ Default actions' raw action strings are parsed by the same webhook as a syntheti
 4. Apply `config/samples/envoygateway/platform-envoyproxy.yaml` from the test harness. That is the platform prerequisite: it registers `composer`, mounts `kubewaf-seclang`, and sets `Gateway/eg` `spec.infrastructure.parametersRef`. The operator is not running yet.
 5. Record the `EnvoyProxy` spec and the Gateway `infrastructure.parametersRef`.
 6. Install the kubeWAF chart.
-7. Apply `SecRule/block-sqlmap` and `SecPolicy/edge` with no CRS `Include` selected, target Gateway `eg`.
-8. Wait until `SecPolicy` Ready is True and `EnvoyExtensionPolicy/kubewaf-edge` is Accepted.
+7. Apply `SecRule/block-sqlmap` and `SecLangPolicy/edge` with no CRS `Include` selected, target Gateway `eg`.
+8. Wait until `SecLangPolicy` Ready is True and `EnvoyExtensionPolicy/kubewaf-edge` is Accepted.
 9. `curl -H 'Host: www.example.com' http://$GATEWAY/` returns 200.
 10. `curl -H 'Host: www.example.com' -H 'User-Agent: sqlmap/1.0' http://$GATEWAY/` returns 403.
 11. Assert no Service listens on 18001, 18002, or 5005 in the operator namespace.
@@ -1624,7 +1624,7 @@ A second, optional, non-gating test selects `Include/crs-setup` and `Include/owa
 
 **Default: two Include objects.** There is no `spec.crs` field. Attaching `Include` `@crs-setup.conf` (BeforeCRS, after setup actions) and `Include` `@owasp_crs/*.conf` (AfterCRS, before custom rules) is how a policy loads the embedded CRS. The files and the `*.data` phrase files are inside the module, from `github.com/corazawaf/coraza-coreruleset`, which Composer already links. The cluster stores no CRS CRDs. Upgrading CRS means the platform upgrades the Composer image in their `EnvoyProxy`. Samples ship those two objects. A policy that does not select them runs only the rules it names.
 
-**Tuning** of that bundle is phase 2's Protection fields, which emit setup `setvar`s and `SecRuleRemove*` / `SecRuleUpdateTargetById`. A v1alpha1 user who needs the same thing before phase 2 ships writes the `SecAction` and uses `placement: BeforeCRS`, and puts removal directives in `spec.defaultActions` only where that field fits. Removals are not default actions. v1alpha1 therefore allows a small raw escape on the policy:
+**Tuning** of that bundle is phase 2's WAFPolicy fields, which emit setup `setvar`s and `SecRuleRemove*` / `SecRuleUpdateTargetById`. A v1alpha1 user who needs the same thing before phase 2 ships writes the `SecAction` and uses `placement: BeforeCRS`, and puts removal directives in `spec.defaultActions` only where that field fits. Removals are not default actions. v1alpha1 therefore allows a small raw escape on the policy:
 
 ```go
 // PostDirectives are SecLang lines written at the end of the after file.
@@ -1634,9 +1634,9 @@ A second, optional, non-gating test selects `Include/crs-setup` and `Include/owa
 PostDirectives []string `json:"postDirectives,omitempty"`
 ```
 
-Each line is parsed by the webhook as its own directive. This is the v1alpha1 exclusion mechanism. Protection replaces it with structured fields and can keep accepting `postDirectives` by compiling them into the same lines. Sixty-four lines is enough for real exclusions and small enough that the field cannot become a second ruleset.
+Each line is parsed by the webhook as its own directive. This is the v1alpha1 exclusion mechanism. WAFPolicy replaces it with structured fields and can keep accepting `postDirectives` by compiling them into the same lines. Sixty-four lines is enough for real exclusions and small enough that the field cannot become a second ruleset.
 
-**Generated CRDs: opt-in, off by default.** `cmd/crs-converter` reads an upstream CRS checkout and writes `SecRule` and `SecAction` YAML, one object per logical rule, preserving ids, phases, chains, and `SecMarker` via `markerAfter`. Users who want to delete a rule by deleting a Kubernetes object run the converter, commit the YAML, and attach it with a `SecPolicy` that does not select the CRS `Include` objects. They own the upgrade. The operator does not ship `charts/kubewaf-crs`. Running the converter in CI of this repo, against one pinned CRS tag, is the fixture source for the round-trip test. It is not a release artifact.
+**Generated CRDs: opt-in, off by default.** `cmd/crs-converter` reads an upstream CRS checkout and writes `SecRule` and `SecAction` YAML, one object per logical rule, preserving ids, phases, chains, and `SecMarker` via `markerAfter`. Users who want to delete a rule by deleting a Kubernetes object run the converter, commit the YAML, and attach it with a `SecLangPolicy` that does not select the CRS `Include` objects. They own the upgrade. The operator does not ship `charts/kubewaf-crs`. Running the converter in CI of this repo, against one pinned CRS tag, is the fixture source for the round-trip test. It is not a release artifact.
 
 Why bundled is the default: the current CRS chart is tens of thousands of lines of generated YAML, a phrase-list chart, and a RuleSet per file. The module already contains those rules. Generating them back into etcd spends the 1 MiB ConfigMap budget and recreates the complexity this rewrite removes. Users who need line-level GitOps still have the converter.
 
@@ -1651,15 +1651,15 @@ Steps for an existing cluster:
 1. `kubectl get secrules,secactions -A -o yaml` and save it. On v1beta1 the rendered text is `status.secRuleString`. That string is the migration source. The new API stores the same kind of text in `status.secLang`.
 2. Uninstall the `0.1.x` Helm release.
 3. Delete CRDs `secrules`, `secactions`, `phraselists`, `iplists`, `secruleidpools.seclang.kubewaf.io` and `rulesets`, `wafs.waf.kubewaf.io`.
-4. Install the new chart. Install Envoy Gateway v1.10 if the cluster is still on an older Gateway that cannot load dynamic modules. The platform team applies the `EnvoyProxy` sample and the Gateway `parametersRef` from section 6 before any `SecPolicy` can become Ready. kubeWAF does not do that step.
+4. Install the new chart. Install Envoy Gateway v1.10 if the cluster is still on an older Gateway that cannot load dynamic modules. The platform team applies the `EnvoyProxy` sample and the Gateway `parametersRef` from section 6 before any `SecLangPolicy` can become Ready. kubeWAF does not do that step.
 5. Re-author rules as v1alpha1, or run a one-shot helper that wraps each saved `status.secLang` line in a SecRule. A helper is optional and is spike 13.4. Hand conversion is acceptable because the owner accepted a breaking release. The helper, if built, shells out to the same parser the converter uses and emits YAML. It is not a controller.
-6. Replace each `WAF` with a `SecPolicy` targeting the same Gateway or HTTPRoute. Drop `spec.provider`, `spec.challenge`, `spec.telemetry`, and `spec.crsEnable`. CRS comes back as the two `Include` objects in section 5.6.
+6. Replace each `WAF` with a `SecLangPolicy` targeting the same Gateway or HTTPRoute. Drop `spec.provider`, `spec.challenge`, `spec.telemetry`, and `spec.crsEnable`. CRS comes back as the two `Include` objects in section 5.6.
 7. Delete PhraseList and IPList objects after copying their bodies into `spec.dataFiles`.
 8. Remove Cilium bootstrap edits and Istio `EnvoyFilter`s the old chart created. Those data planes are unsupported until a provider exists.
 
-Objects that do not come back: `RuleSet` (inline the selector on `SecPolicy`), `SecRuleIDPool` (write the ids down from `status.ruleId` before uninstall), challenge Secrets, ECDS Services.
+Objects that do not come back: `RuleSet` (inline the selector on `SecLangPolicy`), `SecRuleIDPool` (write the ids down from `status.ruleId` before uninstall), challenge Secrets, ECDS Services.
 
-API group change: rules stay in `seclang.kubewaf.io` and move from `v1beta1` to `v1alpha1`. The old version is not served. `waf.kubewaf.io/v1beta1` is removed. Phase 2 reuses `waf.kubewaf.io` at `v1alpha1` for `Protection` only.
+API group change: rules stay in `seclang.kubewaf.io` and move from `v1beta1` to `v1alpha1`. The old version is not served. `waf.kubewaf.io/v1beta1` is removed. Phase 2 reuses `waf.kubewaf.io` at `v1alpha1` for `WAFPolicy` only.
 
 Helm major: chart version `0.2.0-alpha.1` (or `1.0.0-alpha.1` if the owner wants the break to show in the major). `appVersion` matches the operator image. Artifact Hub prerelease stays set.
 
@@ -1673,10 +1673,10 @@ Sizing is the amount of code, not a calendar.
 | --- | --- | --- |
 | M0 | Spikes 13.1–13.3. No product code. A short note appended to this doc with the pin and the `.so` path. | A Kind cluster and a Composer image. |
 | M1 | `api/seclang/v1alpha1`, `internal/compile`, round-trip suite, webhook parse. `kubebuilder` CRDs generate. No Envoy. | The enums are mostly a move. The emitter and goldens are the new code. |
-| M2 | `internal/provider/envoygateway`, `SecPolicy` reconciler, read-only `EngineReady`, unit tests with a fake client. The provider writes a ConfigMap and an `EnvoyExtensionPolicy` only. | One controller and one YAML renderer. |
+| M2 | `internal/provider/envoygateway`, `SecLangPolicy` reconciler, read-only `EngineReady`, unit tests with a fake client. The provider writes a ConfigMap and an `EnvoyExtensionPolicy` only. | One controller and one YAML renderer. |
 | M3 | Helm chart stripped to the operator, with no Composer image values. Kind e2e applies the platform `EnvoyProxy` fixture first, then GET 200 and `User-Agent: sqlmap/1.0` returns 403. Ports 18001/18002/5005 absent. Gateway and `EnvoyProxy` specs unchanged. | The cluster bring-up is the large part. The chart shrinks. |
 | M4 | Delete the inventory rows marked Delete. `go.mod` drops `go-control-plane` and `crslang`. README describes the new path. | Large diff, almost all removals. Do this only after M3 is green, in the same release branch, so main is never half-deleted. |
-| M5 | Phase 2 `Protection` and `BackendTrafficPolicy` rate limit. Converter emits v1alpha1. Optional nightly CRS bundle test. | A compiler in front of M2. Starts after M3, can overlap M4. |
+| M5 | Phase 2 `WAFPolicy` and `BackendTrafficPolicy` rate limit. Converter emits v1alpha1. Optional nightly CRS bundle test. | A compiler in front of M2. Starts after M3, can overlap M4. |
 
 M1 through M3 are the rewrite the owner asked for. M4 is the cleanup that makes the simplification real. M5 is the higher-level API and waits until the low-level path is proven.
 
@@ -1691,7 +1691,7 @@ M1 through M3 are the rewrite the owner asked for. M4 is the cleanup that makes 
 | ConfigMap 1 MiB | One cluster-wide `kubewaf-seclang` holds every policy. A full CRS checkout as SecRules does not fit. | Bundled CRS is the default. Budget check at 900 KiB. |
 | Module or mount absent | The platform `EnvoyProxy` has no `composer` entry, or it does not mount `kubewaf-seclang`. Traffic is not filtered, and kubeWAF must not paper over that by editing the proxy. | `EngineReady=False` with `ModuleMissing` or `MountMissing`. No `EnvoyExtensionPolicy` is written. |
 | Wrong proxy namespace | `--proxy-namespace` does not match the namespace Envoy Gateway runs pods in, so the mount stays empty. | Default `envoy-gateway-system`. `MountMissing` when the volume is absent. Document the flag next to the platform sample. |
-| Route policy hides the gateway policy | An HTTPRoute `EnvoyExtensionPolicy` replaces the Gateway policy for that route. A route policy that forgets the gateway rules drops them. | Document the override. Do not emit two policies for one route. `Protection` and `SecPolicy` on the same target stay `DualAttachment`. |
+| Route policy hides the gateway policy | An HTTPRoute `EnvoyExtensionPolicy` replaces the Gateway policy for that route. A route policy that forgets the gateway rules drops them. | Document the override. Do not emit two policies for one route. `WAFPolicy` and `SecLangPolicy` on the same target stay `DualAttachment`. |
 | Image volumes vs Kubernetes 1.34 | Envoy Gateway v1.10 still supports 1.34. The task's image volume is 1.35+. | The platform sample uses an init container. An image volume is their edit on 1.35+. |
 | Persistent collections | `initcol` and IP rate limits look like they work and then reset per pod. | Documented unsupported. Phase 2 rate limit is `BackendTrafficPolicy`. |
 | Admission cost | Parsing every rule with Coraza on apply. | One rule per admission, no CRS load. Bundle parse happens in the reconciler. |
@@ -1822,7 +1822,7 @@ Deleting `kubewaf-route` restored the gateway rule:
 | `User-Agent: blockme-v2` | 403 |
 | `X-Spike: route` | 200 |
 
-Decision: a route policy overrides the gateway policy for that HTTPRoute. It does not double-evaluate. The plan no longer rejects that pair with `StackedPolicy`. Two kubeWAF owners of the same attachment (`SecPolicy` and `Protection`) remain `DualAttachment`, because they would fight over one extension policy.
+Decision: a route policy overrides the gateway policy for that HTTPRoute. It does not double-evaluate. The plan no longer rejects that pair with `StackedPolicy`. Two kubeWAF owners of the same attachment (`SecLangPolicy` and `WAFPolicy`) remain `DualAttachment`, because they would fight over one extension policy.
 
 ### What this does not block
 

@@ -26,7 +26,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
-func TestBuildProtectionOrdersCRSAndExclusions(t *testing.T) {
+func TestBuildWAFPolicyOrdersCRSAndExclusions(t *testing.T) {
 	inbound := int32(5)
 	rule := seclangv1alpha1.SecRule{Spec: seclangv1alpha1.SecRuleSpec{
 		Order:    1000,
@@ -38,10 +38,10 @@ func TestBuildProtectionOrdersCRSAndExclusions(t *testing.T) {
 		}},
 	}}
 	rule.Name = "block-sqlmap"
-	bundle, err := BuildProtection(ProtectionInput{
+	bundle, err := BuildWAFPolicy(WAFPolicyInput{
 		Namespace: "default",
 		Name:      "edge",
-		Spec: wafv1alpha1.ProtectionSpec{
+		Spec: wafv1alpha1.WAFPolicySpec{
 			Mode:       "Blocking",
 			Inspection: "RequestOnly",
 		},
@@ -88,10 +88,10 @@ func TestBuildProtectionOrdersCRSAndExclusions(t *testing.T) {
 	if !strings.HasPrefix(before, "SecDebugLogLevel 0\n") {
 		t.Fatalf("debug log level\n%s", before)
 	}
-	if !strings.Contains(after, `"event":"kubewaf.block"`) || !strings.Contains(after, `"policy_kind":"Protection"`) {
+	if !strings.Contains(after, `"event":"kubewaf.block"`) || !strings.Contains(after, `"policy_kind":"WAFPolicy"`) {
 		t.Fatalf("summary line\n%s", after)
 	}
-	if err := ParseProtection(bundle); err != nil {
+	if err := ParseWAFPolicy(bundle); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -105,9 +105,9 @@ func TestRuleSetLinesFollowThePseudoHeader(t *testing.T) {
 		},
 	}}
 	action.Name = "args-c"
-	bundle, err := BuildProtection(ProtectionInput{
+	bundle, err := BuildWAFPolicy(WAFPolicyInput{
 		Namespace: "buttah-cloud-prod", Name: "immich",
-		Spec:           wafv1alpha1.ProtectionSpec{Mode: "Blocking"},
+		Spec:           wafv1alpha1.WAFPolicySpec{Mode: "Blocking"},
 		CRS:            &seclangv1alpha1.CRSSpec{Paranoia: 4},
 		RuleSetActions: []seclangv1alpha1.SecAction{action},
 		Exclusions: []seclangv1alpha1.Exclusion{
@@ -128,9 +128,9 @@ func TestRuleSetLinesFollowThePseudoHeader(t *testing.T) {
 
 func TestDetectionParanoiaAndRemovals(t *testing.T) {
 	detection := int32(4)
-	bundle, err := BuildProtection(ProtectionInput{
+	bundle, err := BuildWAFPolicy(WAFPolicyInput{
 		Namespace: "buttah-cloud-prod", Name: "immich",
-		Spec: wafv1alpha1.ProtectionSpec{Mode: "Blocking"},
+		Spec: wafv1alpha1.WAFPolicySpec{Mode: "Blocking"},
 		CRS:  &seclangv1alpha1.CRSSpec{Paranoia: 2, DetectionParanoia: &detection},
 		Exclusions: []seclangv1alpha1.Exclusion{
 			exclusion("buttah-cloud-prod", "strict-chars", nil, []int32{920273}, nil, nil),
@@ -149,7 +149,7 @@ func TestDetectionParanoiaAndRemovals(t *testing.T) {
 		t.Fatalf("removal must follow the CRS include\n%s", bundle.After)
 	}
 	low := int32(1)
-	if _, err := BuildProtection(ProtectionInput{
+	if _, err := BuildWAFPolicy(WAFPolicyInput{
 		Namespace: "ns", Name: "bad",
 		CRS: &seclangv1alpha1.CRSSpec{Paranoia: 3, DetectionParanoia: &low},
 	}); err == nil {
@@ -178,9 +178,9 @@ func TestCustomRuleWithCRSOrderStillFollowsTheInclude(t *testing.T) {
 		}},
 	}}
 	rule.Name = "block-sqlmap"
-	bundle, err := BuildProtection(ProtectionInput{
+	bundle, err := BuildWAFPolicy(WAFPolicyInput{
 		Namespace: "default", Name: "edge",
-		Spec:  wafv1alpha1.ProtectionSpec{Mode: "Blocking"},
+		Spec:  wafv1alpha1.WAFPolicySpec{Mode: "Blocking"},
 		Rules: []seclangv1alpha1.SecRule{rule},
 	})
 	if err != nil {
@@ -194,7 +194,7 @@ func TestCustomRuleWithCRSOrderStillFollowsTheInclude(t *testing.T) {
 }
 
 func TestUpdateAfterRemoveIsRejected(t *testing.T) {
-	_, err := BuildProtection(ProtectionInput{
+	_, err := BuildWAFPolicy(WAFPolicyInput{
 		Namespace: "default", Name: "edge",
 		Exclusions: []seclangv1alpha1.Exclusion{
 			exclusion("default", "drop", nil, []int32{942100}, nil, nil),
@@ -228,7 +228,7 @@ func TestManyExclusionsCompile(t *testing.T) {
 	for i := range items {
 		items[i] = exclusion("default", fmt.Sprintf("drop-%d", i), nil, []int32{int32(100000 + i)}, nil, nil)
 	}
-	if _, err := BuildProtection(ProtectionInput{
+	if _, err := BuildWAFPolicy(WAFPolicyInput{
 		Namespace: "default", Name: "edge",
 		Exclusions: items,
 	}); err != nil {
@@ -238,7 +238,7 @@ func TestManyExclusionsCompile(t *testing.T) {
 
 func TestDuplicateExclusionIsEmittedOnce(t *testing.T) {
 	one := exclusion("default", "drop", &seclangv1alpha1.ExclusionMatch{Paths: []seclangv1alpha1.ExclusionPath{{Exact: "/api"}}}, []int32{942100}, nil, nil)
-	bundle, err := BuildProtection(ProtectionInput{
+	bundle, err := BuildWAFPolicy(WAFPolicyInput{
 		Namespace: "default", Name: "edge",
 		Exclusions: []seclangv1alpha1.Exclusion{one, one},
 	})
@@ -251,8 +251,8 @@ func TestDuplicateExclusionIsEmittedOnce(t *testing.T) {
 	}
 }
 
-func TestParseProtectionSeesADuplicateRuleID(t *testing.T) {
-	err := ParseProtection(Bundle{
+func TestParseWAFPolicySeesADuplicateRuleID(t *testing.T) {
+	err := ParseWAFPolicy(Bundle{
 		Before: "SecRule ARGS \"@rx a\" \"id:1,phase:1,pass,nolog\"\n",
 		After:  "SecRule ARGS \"@rx b\" \"id:2,phase:1,pass,nolog\"\nSecRule ARGS \"@rx c\" \"id:2,phase:1,pass,nolog\"\n",
 	})

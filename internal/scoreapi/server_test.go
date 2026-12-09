@@ -33,13 +33,13 @@ import (
 	ctrlmetrics "sigs.k8s.io/controller-runtime/pkg/metrics"
 )
 
-func TestEmptyProtectionScores47(t *testing.T) {
+func TestEmptyWAFPolicyScores47(t *testing.T) {
 	srv := newServer(t)
 	for _, body := range []string{
-		protectionBody(t, nil),
-		`{"object":` + protectionBody(t, nil) + `}`,
-		`{"request.object":` + protectionBody(t, nil) + `}`,
-		`{"kind":"AdmissionReview","request":{"object":` + protectionBody(t, nil) + `}}`,
+		wafpolicyBody(t, nil),
+		`{"object":` + wafpolicyBody(t, nil) + `}`,
+		`{"request.object":` + wafpolicyBody(t, nil) + `}`,
+		`{"kind":"AdmissionReview","request":{"object":` + wafpolicyBody(t, nil) + `}}`,
 	} {
 		got := post(t, srv, body)
 		if got.Code != http.StatusOK {
@@ -63,7 +63,7 @@ func TestMissingRuleSetIs200(t *testing.T) {
 	refs := []seclangv1alpha1.ObjectRef{{
 		Group: seclangv1alpha1.GroupName, Kind: seclangv1alpha1.KindRuleSet, Name: "missing",
 	}}
-	got := post(t, srv, protectionBody(t, refs))
+	got := post(t, srv, wafpolicyBody(t, refs))
 	if got.Code != http.StatusOK {
 		t.Fatalf("status %d", got.Code)
 	}
@@ -78,9 +78,9 @@ func TestMissingRuleSetIs200(t *testing.T) {
 
 func TestBaselineRuleSetScores100(t *testing.T) {
 	req, resp := true, true
-	obj := &wafv1alpha1.Protection{
+	obj := &wafv1alpha1.WAFPolicy{
 		ObjectMeta: metav1.ObjectMeta{Name: "edge", Namespace: "app"},
-		Spec: wafv1alpha1.ProtectionSpec{
+		Spec: wafv1alpha1.WAFPolicySpec{
 			Mode: "Blocking", Inspection: "Full",
 			RequestBodyAccess: &req, ResponseBodyAccess: &resp,
 			RuleSetRefs: []seclangv1alpha1.ObjectRef{{Group: seclangv1alpha1.GroupName, Kind: seclangv1alpha1.KindRuleSet, Name: "baseline"}},
@@ -112,7 +112,7 @@ func TestBaselineRuleSetScores100(t *testing.T) {
 }
 
 func TestNamespaceRequired(t *testing.T) {
-	body := `{"apiVersion":"waf.kubewaf.io/v1alpha1","kind":"Protection","metadata":{"name":"edge"},"spec":{}}`
+	body := `{"apiVersion":"waf.kubewaf.io/v1alpha1","kind":"WAFPolicy","metadata":{"name":"edge"},"spec":{}}`
 	got := post(t, newServer(t), body)
 	var out response
 	if err := json.Unmarshal(got.Body.Bytes(), &out); err != nil {
@@ -156,12 +156,12 @@ func testClient(t *testing.T, objs ...client.Object) client.Client {
 	return fake.NewClientBuilder().WithScheme(scheme).WithObjects(objs...).Build()
 }
 
-func protectionBody(t *testing.T, refs []seclangv1alpha1.ObjectRef) string {
+func wafpolicyBody(t *testing.T, refs []seclangv1alpha1.ObjectRef) string {
 	t.Helper()
-	obj := &wafv1alpha1.Protection{
-		TypeMeta:   metav1.TypeMeta{APIVersion: "waf.kubewaf.io/v1alpha1", Kind: "Protection"},
+	obj := &wafv1alpha1.WAFPolicy{
+		TypeMeta:   metav1.TypeMeta{APIVersion: "waf.kubewaf.io/v1alpha1", Kind: "WAFPolicy"},
 		ObjectMeta: metav1.ObjectMeta{Name: "edge", Namespace: "app"},
-		Spec:       wafv1alpha1.ProtectionSpec{RuleSetRefs: refs},
+		Spec:       wafv1alpha1.WAFPolicySpec{RuleSetRefs: refs},
 	}
 	raw, err := json.Marshal(obj)
 	if err != nil {
@@ -191,7 +191,7 @@ func (g stubGate) Allow(context.Context, string, string) (client.Client, error) 
 func TestScoreRequiresACaller(t *testing.T) {
 	open := newServer(t)
 	srv := &Server{Client: open.Client, RequireAuth: true, Gate: stubGate{c: open.Client}}
-	body := protectionBody(t, nil)
+	body := wafpolicyBody(t, nil)
 	denied := post(t, srv, body)
 	if denied.Code != http.StatusUnauthorized || !strings.Contains(denied.Body.String(), "denied") {
 		t.Fatalf("missing token: %d %s", denied.Code, denied.Body.String())
@@ -219,7 +219,7 @@ func scoreSeries() int {
 		return -1
 	}
 	for _, family := range families {
-		if family.GetName() == "kubewaf_protection_score" {
+		if family.GetName() == "kubewaf_wafpolicy_score" {
 			return len(family.GetMetric())
 		}
 	}

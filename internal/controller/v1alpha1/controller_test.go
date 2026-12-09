@@ -70,7 +70,7 @@ func TestSecRuleSetsSecLang(t *testing.T) {
 	}
 }
 
-func TestSecPolicyProgramsAndLeavesTheProxyAlone(t *testing.T) {
+func TestSecLangPolicyProgramsAndLeavesTheProxyAlone(t *testing.T) {
 	rule := readyRule()
 	proxy := platformProxy()
 	gw := platformGateway()
@@ -85,7 +85,7 @@ func TestSecPolicyProgramsAndLeavesTheProxyAlone(t *testing.T) {
 	if _, err := r.Reconcile(ctx, req("default", "edge")); err != nil {
 		t.Fatal(err)
 	}
-	got := &seclangv1alpha1.SecPolicy{}
+	got := &seclangv1alpha1.SecLangPolicy{}
 	if err := c.Get(ctx, types.NamespacedName{Namespace: "default", Name: "edge"}, got); err != nil {
 		t.Fatal(err)
 	}
@@ -146,7 +146,7 @@ func TestSecPolicyProgramsAndLeavesTheProxyAlone(t *testing.T) {
 	}
 }
 
-func TestSecPolicyPublishesRulesInline(t *testing.T) {
+func TestSecLangPolicyPublishesRulesInline(t *testing.T) {
 	c := testClient(t, readyRule(), platformProxy(), platformGateway())
 	ctx := context.Background()
 	if err := c.Create(ctx, policy("edge", "block-sqlmap")); err != nil {
@@ -200,7 +200,7 @@ func TestDualAttachmentAndRouteOverride(t *testing.T) {
 	if _, err := r.Reconcile(ctx, req("default", "route")); err != nil {
 		t.Fatal(err)
 	}
-	gotRoute := &seclangv1alpha1.SecPolicy{}
+	gotRoute := &seclangv1alpha1.SecLangPolicy{}
 	if err := c.Get(ctx, types.NamespacedName{Namespace: "default", Name: "route"}, gotRoute); err != nil {
 		t.Fatal(err)
 	}
@@ -222,7 +222,7 @@ func TestDualAttachmentAndRouteOverride(t *testing.T) {
 	if _, err := r.Reconcile(ctx, req("default", "other")); err != nil {
 		t.Fatal(err)
 	}
-	got := &seclangv1alpha1.SecPolicy{}
+	got := &seclangv1alpha1.SecLangPolicy{}
 	if err := c.Get(ctx, types.NamespacedName{Namespace: "default", Name: "other"}, got); err != nil {
 		t.Fatal(err)
 	}
@@ -233,14 +233,14 @@ func TestDualAttachmentAndRouteOverride(t *testing.T) {
 
 	prot := &unstructured.Unstructured{Object: map[string]any{
 		"apiVersion": "waf.kubewaf.io/v1alpha1",
-		"kind":       "Protection",
+		"kind":       "WAFPolicy",
 		"metadata":   map[string]any{"name": "prot", "namespace": "ns2"},
 		"spec": map[string]any{"targetRefs": []any{map[string]any{
 			"group": "gateway.networking.k8s.io", "kind": "Gateway", "name": "eg",
 		}}},
 	}}
 	prot.SetAPIVersion("waf.kubewaf.io/v1alpha1")
-	prot.SetKind("Protection")
+	prot.SetKind("WAFPolicy")
 	alone := policy("solo", "block-sqlmap")
 	alone.Namespace = "ns2"
 	rule2 := rule.DeepCopy()
@@ -254,13 +254,13 @@ func TestDualAttachmentAndRouteOverride(t *testing.T) {
 	if _, err := r2.Reconcile(ctx, req("ns2", "solo")); err != nil {
 		t.Fatal(err)
 	}
-	got = &seclangv1alpha1.SecPolicy{}
+	got = &seclangv1alpha1.SecLangPolicy{}
 	if err := c2.Get(ctx, types.NamespacedName{Namespace: "ns2", Name: "solo"}, got); err != nil {
 		t.Fatal(err)
 	}
 	cond = meta.FindStatusCondition(got.Status.Conditions, conditionAccepted)
 	if cond == nil || cond.Reason != reasonDualAttachment || cond.Status != metav1.ConditionFalse {
-		t.Fatalf("protection %+v", got.Status.Conditions)
+		t.Fatalf("wafpolicy %+v", got.Status.Conditions)
 	}
 }
 
@@ -270,7 +270,7 @@ func TestMissingRuleLeavesConfigMapAlone(t *testing.T) {
 	if _, err := r.Reconcile(context.Background(), req("default", "edge")); err != nil {
 		t.Fatal(err)
 	}
-	got := &seclangv1alpha1.SecPolicy{}
+	got := &seclangv1alpha1.SecLangPolicy{}
 	if err := c.Get(context.Background(), types.NamespacedName{Namespace: "default", Name: "edge"}, got); err != nil {
 		t.Fatal(err)
 	}
@@ -294,7 +294,7 @@ func TestFinalizerDeletesExtensionPolicy(t *testing.T) {
 	if _, err := r.Reconcile(ctx, req("default", "edge")); err != nil {
 		t.Fatal(err)
 	}
-	got := &seclangv1alpha1.SecPolicy{}
+	got := &seclangv1alpha1.SecLangPolicy{}
 	if err := c.Get(ctx, types.NamespacedName{Namespace: "default", Name: "edge"}, got); err != nil {
 		t.Fatal(err)
 	}
@@ -326,7 +326,7 @@ func TestGrantRemovalRetractsTheExtensionPolicy(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{Name: "feature-team-scanners", Namespace: "security-team"},
 		Spec: gatewayv1.ReferenceGrantSpec{
 			From: []gatewayv1.ReferenceGrantFrom{{
-				Group: seclangv1alpha1.GroupName, Kind: "SecPolicy", Namespace: "feature-team",
+				Group: seclangv1alpha1.GroupName, Kind: "SecLangPolicy", Namespace: "feature-team",
 			}},
 			To: []gatewayv1.ReferenceGrantTo{{
 				Group: seclangv1alpha1.GroupName, Kind: "RuleSet", Name: &name,
@@ -349,7 +349,7 @@ func TestGrantRemovalRetractsTheExtensionPolicy(t *testing.T) {
 	if _, err := r.Reconcile(ctx, req("feature-team", "edge")); err != nil {
 		t.Fatal(err)
 	}
-	got := &seclangv1alpha1.SecPolicy{}
+	got := &seclangv1alpha1.SecLangPolicy{}
 	if err := c.Get(ctx, types.NamespacedName{Namespace: "feature-team", Name: "edge"}, got); err != nil {
 		t.Fatal(err)
 	}
@@ -388,8 +388,8 @@ func TestNameAndLabelIndex(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := fake.NewClientBuilder().WithScheme(s).WithObjects(named, selected).
-		WithIndex(&seclangv1alpha1.SecPolicy{}, ruleIndexKey, indexRuleNames).Build()
-	r := &SecPolicyReconciler{Client: c}
+		WithIndex(&seclangv1alpha1.SecLangPolicy{}, ruleIndexKey, indexRuleNames).Build()
+	r := &SecLangPolicyReconciler{Client: c}
 	rule := readyRule()
 	rule.Labels = map[string]string{"app": "edge"}
 	got := r.requestsFor("SecRule")(context.Background(), rule)
@@ -398,8 +398,8 @@ func TestNameAndLabelIndex(t *testing.T) {
 	}
 }
 
-func newPolicyReconciler(c client.Client) *SecPolicyReconciler {
-	return &SecPolicyReconciler{Client: c, Registry: registry.New("envoy-gateway-system"), ProxyNamespace: "envoy-gateway-system"}
+func newPolicyReconciler(c client.Client) *SecLangPolicyReconciler {
+	return &SecLangPolicyReconciler{Client: c, Registry: registry.New("envoy-gateway-system"), ProxyNamespace: "envoy-gateway-system"}
 }
 
 func req(ns, name string) ctrl.Request {
@@ -423,10 +423,10 @@ func readyRule() *seclangv1alpha1.SecRule {
 	return rule
 }
 
-func policy(name, rule string) *seclangv1alpha1.SecPolicy {
-	return &seclangv1alpha1.SecPolicy{
+func policy(name, rule string) *seclangv1alpha1.SecLangPolicy {
+	return &seclangv1alpha1.SecLangPolicy{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "default"},
-		Spec: seclangv1alpha1.SecPolicySpec{
+		Spec: seclangv1alpha1.SecLangPolicySpec{
 			TargetRefs: []gatewayv1.LocalPolicyTargetReference{{
 				Group: "gateway.networking.k8s.io", Kind: "Gateway", Name: "eg",
 			}},
@@ -494,7 +494,7 @@ func testClient(t *testing.T, objs ...client.Object) client.Client {
 		t.Fatal(err)
 	}
 	return fake.NewClientBuilder().WithScheme(s).
-		WithStatusSubresource(&seclangv1alpha1.SecRule{}, &seclangv1alpha1.SecAction{}, &seclangv1alpha1.Include{}, &seclangv1alpha1.SecPolicy{}, &wafv1alpha1.Protection{}, &egv1a1.EnvoyExtensionPolicy{}, &egv1a1.BackendTrafficPolicy{}).
+		WithStatusSubresource(&seclangv1alpha1.SecRule{}, &seclangv1alpha1.SecAction{}, &seclangv1alpha1.Include{}, &seclangv1alpha1.SecLangPolicy{}, &wafv1alpha1.WAFPolicy{}, &egv1a1.EnvoyExtensionPolicy{}, &egv1a1.BackendTrafficPolicy{}).
 		WithObjects(objs...).
 		Build()
 }

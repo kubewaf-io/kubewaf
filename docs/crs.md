@@ -1,6 +1,6 @@
 # CRS setup
 
-`seclang.kubewaf.io/v1alpha1` `CRS` holds `CRSSpec`. A RuleSet names the object, and a Protection selects that RuleSet. Each field is one variable from CRS 4.25 `crs-setup.conf.example`, checked against `rules/REQUEST-901-INITIALIZATION.conf`. An unset field keeps the CRS default and is not emitted. Set fields are `setvar` actions on the same phase-1 `SecAction` (id 900991) that runs after `Include @crs-setup.conf` and before `Include @owasp_crs`. A Protection with no `CRS` object emits paranoia 1 and leaves the other variables at the CRS defaults.
+`seclang.kubewaf.io/v1alpha1` `CRS` holds `CRSSpec`. A RuleSet names the object, and a WAFPolicy selects that RuleSet. Each field is one variable from CRS 4.25 `crs-setup.conf.example`, checked against `rules/REQUEST-901-INITIALIZATION.conf`. An unset field keeps the CRS default and is not emitted. Set fields are `setvar` actions on the same phase-1 `SecAction` (id 900991) that runs after `Include @crs-setup.conf` and before `Include @owasp_crs`. A WAFPolicy with no `CRS` object emits paranoia 1 and leaves the other variables at the CRS defaults.
 
 `tx.executing_paranoia_level` is not a CRS 4.25 variable, so there is no `executingParanoia` field. `tx.crs_setup_version` stays inside the embedded `@crs-setup.conf` and is not a user field. CRS 4.25 has no static-extensions variable.
 

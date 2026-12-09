@@ -48,19 +48,19 @@ type DataInput struct {
 
 // Input is everything the compiler needs. It does not read the API server.
 type Input struct {
-	Policy   seclangv1alpha1.SecPolicy
+	Policy   seclangv1alpha1.SecLangPolicy
 	Rules    []seclangv1alpha1.SecRule
 	Actions  []seclangv1alpha1.SecAction
 	Includes []IncludeInput
 	Data     []DataInput
-	// SummaryKind is Protection or SecPolicy. Empty means SecPolicy.
+	// SummaryKind is WAFPolicy or SecLangPolicy. Empty means SecLangPolicy.
 	SummaryKind string
 	// Early is SecLang inserted immediately before Include @owasp_crs.
 	// Matched Exclusions land here so a phase-1 ctl runs before CRS rules.
 	Early []string
 	// Late is SecLang inserted after the pseudo-header exclusion and before
-	// the trailing directives. Protection ruleSetRefs land here. Unscoped
-	// Exclusion lines, and a SecPolicy's postDirectives, follow them.
+	// the trailing directives. WAFPolicy ruleSetRefs land here. Unscoped
+	// Exclusion lines, and a SecLangPolicy's postDirectives, follow them.
 	Late []string
 }
 

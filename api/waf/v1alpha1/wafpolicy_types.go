@@ -22,12 +22,12 @@ import (
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
 )
 
-// Protection attaches the embedded CRS, optional custom rules, and a local
+// WAFPolicy attaches the embedded CRS, optional custom rules, and a local
 // rate limit to a Gateway or HTTPRoute. It does not create SecRule objects.
-// The controller compiles a SecLang bundle and calls the same provider as SecPolicy.
+// The controller compiles a SecLang bundle and calls the same provider as SecLangPolicy.
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
-// +kubebuilder:resource:path=protections,scope=Namespaced,shortName=prot,categories=waf;security
+// +kubebuilder:resource:path=wafpolicies,scope=Namespaced,shortName=wafp,categories=waf;security
 // +kubebuilder:printcolumn:name="Ready",type=string,JSONPath=`.status.conditions[?(@.type=="Ready")].status`
 // +kubebuilder:printcolumn:name="Mode",type=string,JSONPath=`.spec.mode`
 // +kubebuilder:printcolumn:name="Score",type=integer,JSONPath=`.status.score.value`
@@ -38,18 +38,18 @@ import (
 // +kubebuilder:validation:XValidation:rule="self.spec.targetRefs.all(t, t.group == 'gateway.networking.k8s.io' && t.kind in ['Gateway', 'HTTPRoute'])",message="targetRefs must be a Gateway or HTTPRoute in gateway.networking.k8s.io"
 // +kubebuilder:validation:XValidation:rule="!has(self.spec.customRules) || self.spec.customRules.all(r, (has(r.name) && size(r.name) > 0 && !has(r.selector)) || ((!has(r.name) || size(r.name) == 0) && has(r.selector)))",message="each custom rule selector sets name or selector, not both"
 // +kubebuilder:validation:XValidation:rule="!has(self.spec.rateLimit) || self.spec.rateLimit.all(r, r.targetRef.group == 'gateway.networking.k8s.io' && r.targetRef.kind == 'HTTPRoute')",message="rateLimit targetRef must be an HTTPRoute"
-type Protection struct {
+type WAFPolicy struct {
 	metav1.TypeMeta   `json:",inline"`
 	metav1.ObjectMeta `json:"metadata,omitempty"`
 
-	Spec   ProtectionSpec   `json:"spec"`
-	Status ProtectionStatus `json:"status,omitempty"`
+	Spec   WAFPolicySpec   `json:"spec"`
+	Status WAFPolicyStatus `json:"status,omitempty"`
 }
 
-// ProtectionSpec is the developer-facing attachment.
-type ProtectionSpec struct {
+// WAFPolicySpec is the developer-facing attachment.
+type WAFPolicySpec struct {
 	// TargetRefs attach to a Gateway or an HTTPRoute in this namespace.
-	// An HTTPRoute Protection overrides a Gateway Protection for that route.
+	// An HTTPRoute WAFPolicy overrides a Gateway WAFPolicy for that route.
 	// +kubebuilder:validation:MinItems=1
 	// +kubebuilder:validation:MaxItems=16
 	TargetRefs []gatewayv1.LocalPolicyTargetReference `json:"targetRefs"`
@@ -86,13 +86,13 @@ type ProtectionSpec struct {
 	// CRS include and the built-in pseudo-header exclusion, so a shared preset
 	// can hold exclusions. CRS setup comes from a CRS object named by one of
 	// these sets. A RuleSet in another namespace needs a ReferenceGrant in that
-	// namespace whose from is this Protection.
+	// namespace whose from is this WAFPolicy.
 	// +optional
 	// +kubebuilder:validation:MaxItems=16
 	RuleSetRefs []seclangv1alpha1.ObjectRef `json:"ruleSetRefs,omitempty"`
 
 	// RateLimit creates one local Envoy Gateway BackendTrafficPolicy per entry.
-	// It is not a SecLang collection. Deleting the Protection deletes those policies.
+	// It is not a SecLang collection. Deleting the WAFPolicy deletes those policies.
 	// +optional
 	// +kubebuilder:validation:MaxItems=16
 	RateLimit []RateLimit `json:"rateLimit,omitempty"`
@@ -126,8 +126,8 @@ type RateLimit struct {
 	Unit string `json:"unit,omitempty"`
 }
 
-// ProtectionStatus matches SecPolicy's attachment conditions.
-type ProtectionStatus struct {
+// WAFPolicyStatus matches SecLangPolicy's attachment conditions.
+type WAFPolicyStatus struct {
 	// +listType=map
 	// +listMapKey=type
 	// +optional
@@ -196,17 +196,17 @@ type Finding struct {
 }
 
 // +kubebuilder:object:root=true
-type ProtectionList struct {
+type WAFPolicyList struct {
 	metav1.TypeMeta `json:",inline"`
 	metav1.ListMeta `json:"metadata,omitempty"`
-	Items           []Protection `json:"items"`
+	Items           []WAFPolicy `json:"items"`
 }
 
-// ObjectName is the bundle and EnvoyExtensionPolicy identity for a Protection.
-// The p- prefix keeps it distinct from a SecPolicy of the same metadata name.
+// ObjectName is the bundle and EnvoyExtensionPolicy identity for a WAFPolicy.
+// The p- prefix keeps it distinct from a SecLangPolicy of the same metadata name.
 func ObjectName(name string) string { return "p-" + name }
 
 // RateLimitPolicyName is the BackendTrafficPolicy name for one rate limit entry.
-func RateLimitPolicyName(protection, limit string) string {
-	return "kubewaf-ratelimit-" + protection + "-" + limit
+func RateLimitPolicyName(wafpolicy, limit string) string {
+	return "kubewaf-ratelimit-" + wafpolicy + "-" + limit
 }

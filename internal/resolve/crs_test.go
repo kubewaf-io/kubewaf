@@ -77,9 +77,9 @@ func TestRenderedConfigKeepsOnlyTheWinner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bundle, err := compile.BuildProtection(compile.ProtectionInput{
+	bundle, err := compile.BuildWAFPolicy(compile.WAFPolicyInput{
 		Namespace: "buttah-cloud-prod", Name: "immich",
-		Spec: wafv1alpha1.ProtectionSpec{Mode: "Blocking"},
+		Spec: wafv1alpha1.WAFPolicySpec{Mode: "Blocking"},
 		CRS:  choice.Spec,
 	})
 	if err != nil {
@@ -114,7 +114,7 @@ func TestExpandRecordsTheRuleSetNamespace(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{Name: "allow-baseline", Namespace: "waf-system"},
 		Spec: gatewayv1.ReferenceGrantSpec{
 			From: []gatewayv1.ReferenceGrantFrom{{
-				Group: "waf.kubewaf.io", Kind: "Protection", Namespace: "buttah-cloud-prod",
+				Group: "waf.kubewaf.io", Kind: "WAFPolicy", Namespace: "buttah-cloud-prod",
 			}},
 			To: []gatewayv1.ReferenceGrantTo{{
 				Group: seclangv1alpha1.GroupName, Kind: seclangv1alpha1.KindRuleSet, Name: &baseName,
@@ -133,7 +133,7 @@ func TestExpandRecordsTheRuleSetNamespace(t *testing.T) {
 		},
 	}
 	exp, err := New(testClient(t, baseline, immich, baseSet, appSet, allowSet, allowCRS)).Expand(t.Context(), Referrer{
-		Group: "waf.kubewaf.io", Kind: "Protection", Namespace: "buttah-cloud-prod", Name: "immich",
+		Group: "waf.kubewaf.io", Kind: "WAFPolicy", Namespace: "buttah-cloud-prod", Name: "immich",
 	}, []seclangv1alpha1.ObjectRef{
 		refNamed(seclangv1alpha1.KindRuleSet, "baseline", "waf-system"),
 		refNamed(seclangv1alpha1.KindRuleSet, "immich", ""),

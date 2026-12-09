@@ -33,14 +33,14 @@ import (
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
 )
 
-func TestProtectionCompilesCRSAndRateLimit(t *testing.T) {
+func TestWAFPolicyCompilesCRSAndRateLimit(t *testing.T) {
 	c := testClient(t, readyRule(), platformProxy(), platformGateway())
 	ctx := context.Background()
-	obj := protection("edge")
+	obj := wafpolicy("edge")
 	if err := c.Create(ctx, obj); err != nil {
 		t.Fatal(err)
 	}
-	r := newProtectionReconciler(c)
+	r := newWAFPolicyReconciler(c)
 	if _, err := r.Reconcile(ctx, req("default", "edge")); err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func TestProtectionCompilesCRSAndRateLimit(t *testing.T) {
 	}
 	raw, _ := json.Marshal(ext.Spec.DynamicModule)
 	if !strings.Contains(string(raw), "Include @crs-setup.conf") || !strings.Contains(string(raw), "id:100001") {
-		t.Fatalf("protection directives %s", raw)
+		t.Fatalf("wafpolicy directives %s", raw)
 	}
 	ext.Status.Ancestors = []gatewayv1.PolicyAncestorStatus{{
 		ControllerName: "gateway.envoyproxy.io/gatewayclass-controller",
@@ -69,7 +69,7 @@ func TestProtectionCompilesCRSAndRateLimit(t *testing.T) {
 	if limit.Spec.RateLimit == nil || limit.Spec.RateLimit.Local == nil || limit.Spec.RateLimit.Local.Rules[0].Limit.Requests != 10 {
 		t.Fatalf("rate limit %+v", limit.Spec.RateLimit)
 	}
-	got := &wafv1alpha1.Protection{}
+	got := &wafv1alpha1.WAFPolicy{}
 	if err := c.Get(ctx, types.NamespacedName{Namespace: "default", Name: "edge"}, got); err != nil {
 		t.Fatal(err)
 	}
@@ -79,17 +79,17 @@ func TestProtectionCompilesCRSAndRateLimit(t *testing.T) {
 	}
 }
 
-func TestProtectionConflictsWithSecPolicy(t *testing.T) {
+func TestWAFPolicyConflictsWithSecLangPolicy(t *testing.T) {
 	c := testClient(t, readyRule(), platformProxy(), platformGateway(), policy("edge", "block-sqlmap"))
 	ctx := context.Background()
-	if err := c.Create(ctx, protection("app")); err != nil {
+	if err := c.Create(ctx, wafpolicy("app")); err != nil {
 		t.Fatal(err)
 	}
-	r := newProtectionReconciler(c)
+	r := newWAFPolicyReconciler(c)
 	if _, err := r.Reconcile(ctx, req("default", "app")); err != nil {
 		t.Fatal(err)
 	}
-	got := &wafv1alpha1.Protection{}
+	got := &wafv1alpha1.WAFPolicy{}
 	if err := c.Get(ctx, types.NamespacedName{Namespace: "default", Name: "app"}, got); err != nil {
 		t.Fatal(err)
 	}
@@ -99,11 +99,11 @@ func TestProtectionConflictsWithSecPolicy(t *testing.T) {
 	}
 	ext := &egv1a1.EnvoyExtensionPolicy{}
 	if err := c.Get(ctx, types.NamespacedName{Namespace: "default", Name: "kubewaf-p-app"}, ext); err == nil {
-		t.Fatal("extension policy was written for a conflicting protection")
+		t.Fatal("extension policy was written for a conflicting wafpolicy")
 	}
 }
 
-func TestProtectionRuleSetRefs(t *testing.T) {
+func TestWAFPolicyRuleSetRefs(t *testing.T) {
 	preset := readyRule()
 	preset = preset.DeepCopy()
 	preset.Name = "session-cookie"
@@ -114,7 +114,7 @@ func TestProtectionRuleSetRefs(t *testing.T) {
 			Group: seclangv1alpha1.GroupName, Kind: seclangv1alpha1.KindSecRule, Name: "session-cookie",
 		}}},
 	}
-	obj := protection("immich")
+	obj := wafpolicy("immich")
 	obj.Spec.CustomRules = nil
 	obj.Spec.RateLimit = nil
 	obj.Spec.CustomRules = []seclangv1alpha1.RuleSelector{{Kind: "Exclusion", Name: "strict-chars"}}
@@ -133,7 +133,7 @@ func TestProtectionRuleSetRefs(t *testing.T) {
 	if err := c.Create(ctx, obj); err != nil {
 		t.Fatal(err)
 	}
-	r := newProtectionReconciler(c)
+	r := newWAFPolicyReconciler(c)
 	if _, err := r.Reconcile(ctx, req("default", "immich")); err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +149,7 @@ func TestProtectionRuleSetRefs(t *testing.T) {
 	if pseudo < 0 || rule < pseudo || remove < rule {
 		t.Fatalf("order pseudo=%d rule=%d remove=%d\n%s", pseudo, rule, remove, text)
 	}
-	got := &wafv1alpha1.Protection{}
+	got := &wafv1alpha1.WAFPolicy{}
 	if err := c.Get(ctx, types.NamespacedName{Namespace: "default", Name: "immich"}, got); err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +180,7 @@ func TestProtectionRuleSetRefs(t *testing.T) {
 	}
 }
 
-func TestProtectionCRSPrecedence(t *testing.T) {
+func TestWAFPolicyCRSPrecedence(t *testing.T) {
 	crs := &seclangv1alpha1.CRS{
 		ObjectMeta: metav1.ObjectMeta{Name: "crs-pl4-media", Namespace: "default"},
 		Spec:       seclangv1alpha1.CRSSpec{Paranoia: 4},
@@ -191,7 +191,7 @@ func TestProtectionCRSPrecedence(t *testing.T) {
 			Group: seclangv1alpha1.GroupName, Kind: seclangv1alpha1.KindCRS, Name: "crs-pl4-media",
 		}}},
 	}
-	obj := protection("immich")
+	obj := wafpolicy("immich")
 	obj.Spec.CustomRules = nil
 	obj.Spec.RateLimit = nil
 	obj.Spec.RuleSetRefs = []seclangv1alpha1.ObjectRef{{
@@ -202,7 +202,7 @@ func TestProtectionCRSPrecedence(t *testing.T) {
 	if err := c.Create(ctx, obj); err != nil {
 		t.Fatal(err)
 	}
-	r := newProtectionReconciler(c)
+	r := newWAFPolicyReconciler(c)
 	if _, err := r.Reconcile(ctx, req("default", "immich")); err != nil {
 		t.Fatal(err)
 	}
@@ -218,7 +218,7 @@ func TestProtectionCRSPrecedence(t *testing.T) {
 	if strings.Contains(text, "SecRuleRemoveById") {
 		t.Fatalf("CRS tuning must not remove rules\n%s", text)
 	}
-	got := &wafv1alpha1.Protection{}
+	got := &wafv1alpha1.WAFPolicy{}
 	if err := c.Get(ctx, types.NamespacedName{Namespace: "default", Name: "immich"}, got); err != nil {
 		t.Fatal(err)
 	}
@@ -263,14 +263,14 @@ func TestProtectionCRSPrecedence(t *testing.T) {
 	}
 }
 
-func newProtectionReconciler(c client.Client) *ProtectionReconciler {
-	return &ProtectionReconciler{Client: c, Registry: newPolicyReconciler(c).Registry, ProxyNamespace: "envoy-gateway-system"}
+func newWAFPolicyReconciler(c client.Client) *WAFPolicyReconciler {
+	return &WAFPolicyReconciler{Client: c, Registry: newPolicyReconciler(c).Registry, ProxyNamespace: "envoy-gateway-system"}
 }
 
-func protection(name string) *wafv1alpha1.Protection {
-	return &wafv1alpha1.Protection{
+func wafpolicy(name string) *wafv1alpha1.WAFPolicy {
+	return &wafv1alpha1.WAFPolicy{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "default"},
-		Spec: wafv1alpha1.ProtectionSpec{
+		Spec: wafv1alpha1.WAFPolicySpec{
 			TargetRefs: []gatewayv1.LocalPolicyTargetReference{{
 				Group: "gateway.networking.k8s.io", Kind: "Gateway", Name: "eg",
 			}},
