@@ -53,6 +53,8 @@ type Input struct {
 	Actions  []seclangv1alpha1.SecAction
 	Includes []IncludeInput
 	Data     []DataInput
+	// SummaryKind is Protection or SecPolicy. Empty means SecPolicy.
+	SummaryKind string
 }
 
 // Bundle is the provider-neutral result.
@@ -199,6 +201,18 @@ func Build(in Input) (Bundle, error) {
 	for _, line := range in.Policy.Spec.PostDirectives {
 		if strings.TrimSpace(line) == "" || strings.ContainsAny(line, "\n\r") {
 			return Bundle{}, fmt.Errorf("postDirectives entries must be single lines")
+		}
+		after = append(after, line)
+	}
+	debugLine, err := debugLogDirective(in.Policy.Spec.Logging)
+	if err != nil {
+		return Bundle{}, err
+	}
+	before = append([]string{debugLine}, before...)
+	if b.Engine != "Off" {
+		line, err := blockSummaryRule(in, b.Engine)
+		if err != nil {
+			return Bundle{}, err
 		}
 		after = append(after, line)
 	}

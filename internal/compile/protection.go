@@ -65,17 +65,20 @@ func BuildProtection(in ProtectionInput) (Bundle, error) {
 	actions := append([]seclangv1alpha1.SecAction{action}, in.Actions...)
 	return Build(Input{
 		Policy: seclangv1alpha1.SecPolicy{Spec: seclangv1alpha1.SecPolicySpec{
+			TargetRefs:         in.Spec.TargetRefs,
 			Engine:             engine,
 			Inspection:         orString(in.Spec.Inspection, "RequestOnly"),
 			RequestBodyAccess:  in.Spec.RequestBodyAccess,
 			ResponseBodyAccess: in.Spec.ResponseBodyAccess,
 			PostDirectives:     lines,
 			ModuleName:         in.Spec.ModuleName,
+			Logging:            in.Spec.Logging,
 		},
 		},
-		Rules:    in.Rules,
-		Actions:  actions,
-		Includes: includes,
+		Rules:       in.Rules,
+		Actions:     actions,
+		Includes:    includes,
+		SummaryKind: "Protection",
 	}.withIdentity(in.Namespace, wafv1alpha1.ObjectName(in.Name)))
 }
 

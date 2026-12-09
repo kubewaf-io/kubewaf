@@ -126,6 +126,20 @@ spec:
                 - RequestOnly
                 - Full
                 type: string
+              logging:
+                description: Logging controls Coraza debug noise and the one-line
+                  block summary.
+                properties:
+                  level:
+                    default: Normal
+                    description: |-
+                      Level Normal (the default) sets SecDebugLogLevel 0 so collection-miss warnings stay quiet.
+                      Debug sets SecDebugLogLevel 4 and those warnings show up.
+                    enum:
+                    - Normal
+                    - Debug
+                    type: string
+                type: object
               moduleName:
                 default: composer
                 description: |-

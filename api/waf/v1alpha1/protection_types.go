@@ -101,6 +101,10 @@ type ProtectionSpec struct {
 	// +kubebuilder:validation:MaxLength=253
 	// +kubebuilder:validation:Pattern=`^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$`
 	ModuleName string `json:"moduleName,omitempty"`
+
+	// Logging controls Coraza debug noise and the one-line block summary.
+	// +optional
+	Logging *seclangv1alpha1.LoggingSpec `json:"logging,omitempty"`
 }
 
 // CRSSpec is the phase-2 CRS preset.

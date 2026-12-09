@@ -1,0 +1,47 @@
+# Upstream: Composer block logs
+
+kubeWAF configures Coraza with SecLang. It does not build or wrap the Composer dynamic module. The following behavior is in `tetratelabs/built-on-envoy` `extensions/composer/waf`, image `ghcr.io/tetratelabs/built-on-envoy/composer:0.13.0` (Coraza 3.8.1). Current `main` of that repo has already fixed some of it. The notes below are the issue text to send upstream for anything 0.13.0 still does, and for the summary line `main` still does not print.
+
+## Already different on Composer main
+
+- `extensions/composer/waf/logger/logger.go` sets `DisableStacktrace`. Rule matches logged at Error no longer include the evaluation stack. 0.13.0's `newSlogError` in `extensions/composer/waf/coraza/config.go` logs them as slog errors with a stack.
+- `newSlogError` on `main` maps severity `warning` to `Warn`, and notice/info to `Info`. 0.13.0 logged CRS warnings at error.
+- `waf.go` `OnRequestHeaders` copies `:authority` into `SetServerName` and the `Host` header. A Coraza log field of `hostname=127.0.0.1` on 0.13.0 is the placeholder destination passed to `ProcessConnection` (`dstIP := "127.0.0.1"`), not the Host header. `main` still passes that placeholder as the server address. Error-log hostname should be the authority (`getServerName(host)`), not `127.0.0.1`.
+
+## Still wrong on main: phase-2 deny reason
+
+`OnRequestHeaders` calls `handleRequestBody` when `endOfStream` is true (a GET with no body). A phase-2 match, including CRS 942340 on a cookie, then calls:
+
+```text
+blockRequest(interruption, PhaseRequestBody, "waf_request_body_blocked")
+```
+
+Envoy records that string as `response_code_details`. The request had no body. The reason should be `waf_request_headers_blocked` when phase 2 ran only because the headers were complete, or a phase-neutral `waf_blocked`.
+
+`blockRequest` on `main` already sets dynamic metadata `block_rule` and `block_phase` in the WAF metadata namespace. 0.13.0 may not. Access logs can read those keys. They do not replace `response_code_details` unless the reason string passed to `SendLocalResponse` changes. kubeWAF does not own the EnvoyProxy, so it cannot rewrite the access log format. The platform format, once the metadata exists, is:
+
+```text
+%DYNAMIC_METADATA(envoy.filters.http.dynamic_modules:block_rule)%
+%DYNAMIC_METADATA(envoy.filters.http.dynamic_modules:block_phase)%
+```
+
+The namespace string is Composer's `defaultMetadataNamespace`. Confirm it in the module before relying on the token.
+
+## One JSON line per block
+
+kubeWAF emits rule id 980100 in phase 5. Composer runs `ProcessLogging`, so the rule's `msg` is one JSON object with `event`, `action`, `policy`, `policy_kind`, `route`, `host`, `method`, `path`, `client_ip`, `score`, `threshold`, `paranoia`, and `request_id`. It cannot list matched rules.
+
+Please log one JSON object from `blockRequest` (and from the detection path when the engine is DetectionOnly and the score reached the threshold), built from `MatchedRules()`:
+
+- `rules[]`: `id`, `msg`, `variable` (for example `cookie Session-A`), `paranoia` from a `paranoia-level/N` tag
+- `host` from `:authority`, not the ProcessConnection server address
+- `request_id` from `x-request-id`
+- `response_code_details`: `waf_blocked` plus the rule id, not `waf_request_body_blocked`, when the match was a header or cookie in phase 2
+
+Suggested message shape, which `internal/blocklog.FromTransaction` already produces and tests with a Session-A cookie:
+
+```json
+{"event":"kubewaf.block","action":"deny","policy":"buttah-cloud-prod/immich","policy_kind":"Protection","route":"buttah-cloud-prod/HTTPRoute/immich","host":"photos.buttah.cloud","method":"GET","path":"/immich","client_ip":"203.0.113.10","score":"5","threshold":"5","paranoia":"4","request_id":"req-session-a","rules":[{"id":"942340","msg":"Detects SQL comment termination","variable":"cookie Session-A","paranoia":"2"},{"id":"949110","msg":"Inbound Anomaly Score Exceeded","disruptive":true}]}
+```
+
+No stack trace. CRS severity warning stays at warn.

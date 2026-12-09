@@ -76,8 +76,15 @@ func TestBuildProtectionOrdersCRSAndExclusions(t *testing.T) {
 	remove := strings.Index(after, "SecRuleRemoveById 942100")
 	tag := strings.Index(after, "SecRuleRemoveByTag attack-xss")
 	update := strings.Index(after, `SecRuleUpdateTargetById 942100 "!ARGS:password"`)
-	if owasp < 0 || custom < owasp || update < custom || remove < update || tag < remove {
+	summary := strings.Index(after, "id:980100")
+	if owasp < 0 || custom < owasp || update < custom || remove < update || tag < remove || summary < tag {
 		t.Fatalf("after order\n%s", after)
+	}
+	if !strings.HasPrefix(before, "SecDebugLogLevel 0\n") {
+		t.Fatalf("debug log level\n%s", before)
+	}
+	if !strings.Contains(after, `"event":"kubewaf.block"`) || !strings.Contains(after, `"policy_kind":"Protection"`) {
+		t.Fatalf("summary line\n%s", after)
 	}
 	if err := ParseProtection(bundle); err != nil {
 		t.Fatal(err)

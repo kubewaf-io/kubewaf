@@ -32,6 +32,7 @@ on:
       - cursor/preview-release-run-1bfe
       - cursor/chart-psa-1bfe
       - cursor/chart-schema-1bfe
+      - cursor/block-logs-1bfe
   pull_request:
     branches:
       - main
@@ -51,7 +52,8 @@ jobs:
         github.ref == 'refs/heads/cursor/preview-release-slsa-1bfe' ||
         github.ref == 'refs/heads/cursor/preview-release-run-1bfe' ||
         github.ref == 'refs/heads/cursor/chart-psa-1bfe' ||
-        github.ref == 'refs/heads/cursor/chart-schema-1bfe')) ||
+        github.ref == 'refs/heads/cursor/chart-schema-1bfe' ||
+        github.ref == 'refs/heads/cursor/block-logs-1bfe')) ||
       (github.event_name == 'pull_request' &&
        github.event.pull_request.head.repo.full_name == github.repository &&
        github.event.pull_request.head.ref != 'cursor/seclang-rewrite-1bfe' &&
@@ -59,7 +61,8 @@ jobs:
        github.event.pull_request.head.ref != 'cursor/preview-release-slsa-1bfe' &&
        github.event.pull_request.head.ref != 'cursor/preview-release-run-1bfe' &&
        github.event.pull_request.head.ref != 'cursor/chart-psa-1bfe' &&
-       github.event.pull_request.head.ref != 'cursor/chart-schema-1bfe')
+       github.event.pull_request.head.ref != 'cursor/chart-schema-1bfe' &&
+       github.event.pull_request.head.ref != 'cursor/block-logs-1bfe')
     outputs:
       image_tag: ${{ steps.v.outputs.image_tag }}
       chart_version: ${{ steps.v.outputs.chart_version }}

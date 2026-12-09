@@ -83,7 +83,7 @@ func TestBuildOrdersIncludesAndRewritesFiles(t *testing.T) {
 	}
 	before := b.Before
 	after := b.After
-	if !strings.HasPrefix(before, "SecDefaultAction \"phase:1,log,auditlog,deny,status:403\"\n") {
+	if !strings.HasPrefix(before, "SecDebugLogLevel 0\nSecDefaultAction \"phase:1,log,auditlog,deny,status:403\"\n") {
 		t.Fatalf("before start:\n%s", before)
 	}
 	if !strings.Contains(before, "SecAction ") || !strings.Contains(before, "Include @crs-setup.conf") {

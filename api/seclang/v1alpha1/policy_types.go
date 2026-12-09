@@ -113,6 +113,20 @@ type SecPolicySpec struct {
 	// +kubebuilder:validation:MaxLength=253
 	// +kubebuilder:validation:Pattern=`^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$`
 	ModuleName string `json:"moduleName,omitempty"`
+
+	// Logging controls Coraza debug noise and the one-line block summary.
+	// +optional
+	Logging *LoggingSpec `json:"logging,omitempty"`
+}
+
+// LoggingSpec is the per-policy log knob. It is SecLang, not the Composer process logger.
+type LoggingSpec struct {
+	// Level Normal (the default) sets SecDebugLogLevel 0 so collection-miss warnings stay quiet.
+	// Debug sets SecDebugLogLevel 4 and those warnings show up.
+	// +optional
+	// +kubebuilder:default=Normal
+	// +kubebuilder:validation:Enum=Normal;Debug
+	Level string `json:"level,omitempty"`
 }
 
 // RuleSelector picks objects in the policy namespace.
