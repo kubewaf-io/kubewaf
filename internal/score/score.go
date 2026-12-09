@@ -48,24 +48,52 @@ import (
 // Replacing a CRS with a lower paranoia level costs ParanoiaDecrease once
 // per overridden object. An override that does not lower paranoia costs nothing.
 var Weights = struct {
-	Paranoia         [5]int
-	Blocking         int
-	DetectionOnly    int
-	Full             int
-	RequestOnly      int
-	RequestBody      int
-	ResponseBody     int
-	Baseline         int
-	UnknownRemoval   int
-	CatchAllTag      int
-	SpecificTag      int
-	ParanoiaDecrease int
-	Removal          [5][4]int
-	Target           float64
-	ExactPath        float64
-	PrefixPath       float64
-	RegexPath        float64
-	Methods          float64
+	Paranoia               [5]int
+	Blocking               int
+	DetectionOnly          int
+	Full                   int
+	RequestOnly            int
+	RequestBody            int
+	ResponseBody           int
+	Baseline               int
+	UnknownRemoval         int
+	CatchAllTag            int
+	SpecificTag            int
+	ParanoiaDecrease       int
+	Removal                [5][4]int
+	Target                 float64
+	ExactPath              float64
+	PrefixPath             float64
+	RegexPath              float64
+	Methods                float64
+	DefaultInbound         int
+	DefaultOutbound        int
+	ThresholdNear          int
+	ThresholdMid           int
+	ThresholdFar           int
+	ThresholdNearOver      int
+	ThresholdMidOver       int
+	SamplingDivisor        int
+	RiskyMethod            int
+	OmittedEntry           int
+	OmittedCap             int
+	RaisedLimit            int
+	LowAnomalyScore        int
+	SkipResponse           int
+	MethodOverride         int
+	ExampleMaxNumArgs      int
+	ExampleArgNameLength   int
+	ExampleArgLength       int
+	ExampleTotalArgLength  int
+	ExampleMaxFileSize     int
+	ExampleCombinedFiles   int
+	DefaultCritical        int
+	DefaultError           int
+	DefaultWarning         int
+	DefaultNotice          int
+	DefaultExtensions      []string
+	DefaultHeadersBasic    []string
+	DefaultHeadersExtended []string
 }{
 	Paranoia:         [5]int{0, 20, 30, 38, 45},
 	Blocking:         15,
@@ -86,11 +114,36 @@ var Weights = struct {
 		{4, 3, 3, 2},
 		{2, 2, 1, 1},
 	},
-	Target:     0.4,
-	ExactPath:  0.5,
-	PrefixPath: 0.6,
-	RegexPath:  0.75,
-	Methods:    0.8,
+	Target:                0.4,
+	ExactPath:             0.5,
+	PrefixPath:            0.6,
+	RegexPath:             0.75,
+	Methods:               0.8,
+	DefaultInbound:        5,
+	DefaultOutbound:       4,
+	ThresholdNear:         2,
+	ThresholdMid:          5,
+	ThresholdFar:          10,
+	ThresholdNearOver:     5,
+	ThresholdMidOver:      15,
+	SamplingDivisor:       10,
+	RiskyMethod:           3,
+	OmittedEntry:          1,
+	OmittedCap:            5,
+	RaisedLimit:           1,
+	LowAnomalyScore:       2,
+	SkipResponse:          5,
+	MethodOverride:        3,
+	ExampleMaxNumArgs:     255,
+	ExampleArgNameLength:  100,
+	ExampleArgLength:      400,
+	ExampleTotalArgLength: 64000,
+	ExampleMaxFileSize:    1048576,
+	ExampleCombinedFiles:  1048576,
+	DefaultCritical:       5,
+	DefaultError:          4,
+	DefaultWarning:        3,
+	DefaultNotice:         2,
 }
 
 var protectionScore = prometheus.NewGaugeVec(prometheus.GaugeOpts{
@@ -198,6 +251,7 @@ func Compute(in Input) Result {
 	if baseline(in.Sets) {
 		add(Weights.Baseline, "baseline RuleSet applied", nil)
 	}
+	findings = append(findings, tuningFindings(in.Spec.CRS)...)
 
 	seen := map[int]struct{}{}
 	for i := range in.Exclusions {

@@ -58,12 +58,116 @@ spec:
             type: object
           spec:
             description: |-
-              CRSSpec is the CRS setup shared by a CRS object and Protection.spec.crs.
+              CRSSpec is the CRS 4.25 setup shared by a CRS object and Protection.spec.crs.
+              Each field maps to one tx variable from crs-setup.conf.example. Unset fields
+              keep the CRS default and are not emitted. tx.executing_paranoia_level is not
+              a CRS 4.25 variable. See docs/crs.md.
               Paranoia is tx.blocking_paranoia_level. DetectionParanoia is
               tx.detection_paranoia_level, the level at which rules execute. When
               detection is higher than blocking, the extra rules run and do not add to
               the anomaly score.
             properties:
+              allowMethodOverrideParameter:
+                description: |-
+                  AllowMethodOverrideParameter sets tx.allow_method_override_parameter.
+                  CRS default is 0.
+                type: boolean
+              allowedHTTPVersions:
+                description: |-
+                  AllowedHTTPVersions sets tx.allowed_http_versions, space-joined.
+                  CRS default is HTTP/1.0 HTTP/1.1 HTTP/2 HTTP/2.0 HTTP/3 HTTP/3.0.
+                items:
+                  pattern: ^HTTP/[0-9]+(\.[0-9]+)?$
+                  type: string
+                maxItems: 8
+                type: array
+              allowedMethods:
+                description: |-
+                  AllowedMethods sets tx.allowed_methods, space-joined. CRS default is
+                  GET HEAD POST OPTIONS.
+                items:
+                  maxLength: 32
+                  minLength: 1
+                  pattern: ^[A-Z][A-Z0-9_-]*$
+                  type: string
+                maxItems: 16
+                type: array
+              allowedRequestContentTypeCharsets:
+                description: |-
+                  AllowedRequestContentTypeCharsets sets tx.allowed_request_content_type_charset
+                  in the CRS |charset| |charset| form.
+                items:
+                  maxLength: 32
+                  minLength: 1
+                  pattern: ^[a-z0-9][a-z0-9._+-]*$
+                  type: string
+                maxItems: 8
+                type: array
+              allowedRequestContentTypes:
+                description: |-
+                  AllowedRequestContentTypes sets tx.allowed_request_content_type in the
+                  CRS |type| |type| form. Values are lowercase.
+                items:
+                  maxLength: 128
+                  minLength: 3
+                  pattern: ^[a-z0-9][a-z0-9.+-]{0,62}/[a-z0-9][a-z0-9.+-]{0,62}$
+                  type: string
+                maxItems: 16
+                type: array
+              anomalyScores:
+                description: |-
+                  AnomalyScores sets tx.critical_anomaly_score, tx.error_anomaly_score,
+                  tx.warning_anomaly_score, and tx.notice_anomaly_score. CRS defaults are
+                  5, 4, 3, and 2.
+                properties:
+                  critical:
+                    format: int32
+                    maximum: 100
+                    minimum: 1
+                    type: integer
+                  error:
+                    format: int32
+                    maximum: 100
+                    minimum: 1
+                    type: integer
+                  notice:
+                    format: int32
+                    maximum: 100
+                    minimum: 1
+                    type: integer
+                  warning:
+                    format: int32
+                    maximum: 100
+                    minimum: 1
+                    type: integer
+                type: object
+              argLimits:
+                description: |-
+                  ArgLimits sets tx.max_num_args, tx.arg_name_length, tx.arg_length, and
+                  tx.total_arg_length. CRS leaves these unset, which means unlimited. The
+                  commented crs-setup examples are 255, 100, 400, and 64000.
+                properties:
+                  argLength:
+                    format: int32
+                    maximum: 1000000
+                    minimum: 1
+                    type: integer
+                  argNameLength:
+                    format: int32
+                    maximum: 65535
+                    minimum: 1
+                    type: integer
+                  maxNumArgs:
+                    format: int32
+                    maximum: 100000
+                    minimum: 1
+                    type: integer
+                  totalArgLength:
+                    format: int32
+                    maximum: 100000000
+                    minimum: 1
+                    type: integer
+                type: object
               detectionParanoia:
                 description: |-
                   DetectionParanoia sets tx.detection_paranoia_level. Empty uses Paranoia.
@@ -72,6 +176,35 @@ spec:
                 maximum: 4
                 minimum: 1
                 type: integer
+              earlyBlocking:
+                description: EarlyBlocking sets tx.early_blocking. CRS default is
+                  0.
+                type: boolean
+              enableDefaultCollections:
+                description: |-
+                  EnableDefaultCollections sets tx.enable_default_collections. Unset leaves
+                  the CRS behavior, which does not initialize the collections.
+                type: boolean
+              enforceBodyprocURLEncoded:
+                description: EnforceBodyprocURLEncoded sets tx.enforce_bodyproc_urlencoded.
+                  CRS default is 0.
+                type: boolean
+              fileLimits:
+                description: |-
+                  FileLimits sets tx.max_file_size and tx.combined_file_sizes. CRS leaves
+                  these unset. The commented examples are both 1048576.
+                properties:
+                  combinedFileSizes:
+                    format: int32
+                    maximum: 1073741824
+                    minimum: 1
+                    type: integer
+                  maxFileSize:
+                    format: int32
+                    maximum: 1073741824
+                    minimum: 1
+                    type: integer
+                type: object
               inboundAnomalyThreshold:
                 description: InboundAnomalyThreshold sets tx.inbound_anomaly_score_threshold.
                 format: int32
@@ -79,7 +212,9 @@ spec:
                 minimum: 1
                 type: integer
               outboundAnomalyThreshold:
-                description: OutboundAnomalyThreshold sets tx.outbound_anomaly_score_threshold.
+                description: |-
+                  OutboundAnomalyThreshold sets tx.outbound_anomaly_score_threshold.
+                  The CRS default is 4.
                 format: int32
                 maximum: 100000
                 minimum: 1
@@ -91,6 +226,60 @@ spec:
                 maximum: 4
                 minimum: 1
                 type: integer
+              reportingLevel:
+                description: ReportingLevel sets tx.reporting_level. CRS default is
+                  4.
+                format: int32
+                maximum: 5
+                minimum: 0
+                type: integer
+              restrictedExtensions:
+                description: |-
+                  RestrictedExtensions sets tx.restricted_extensions. Each entry is an
+                  extension such as bak, emitted as .bak/.
+                items:
+                  maxLength: 32
+                  minLength: 1
+                  pattern: ^[A-Za-z0-9][A-Za-z0-9._+-]*$
+                  type: string
+                maxItems: 128
+                type: array
+              restrictedHeadersBasic:
+                description: |-
+                  RestrictedHeadersBasic sets tx.restricted_headers_basic. Each entry is a
+                  header name, emitted as /name/.
+                items:
+                  maxLength: 64
+                  minLength: 1
+                  pattern: ^[A-Za-z0-9][A-Za-z0-9-]*$
+                  type: string
+                maxItems: 32
+                type: array
+              restrictedHeadersExtended:
+                description: RestrictedHeadersExtended sets tx.restricted_headers_extended.
+                items:
+                  maxLength: 64
+                  minLength: 1
+                  pattern: ^[A-Za-z0-9][A-Za-z0-9-]*$
+                  type: string
+                maxItems: 32
+                type: array
+              samplingPercentage:
+                description: SamplingPercentage sets tx.sampling_percentage. CRS default
+                  is 100.
+                format: int32
+                maximum: 100
+                minimum: 1
+                type: integer
+              skipResponseAnalysis:
+                description: |-
+                  SkipResponseAnalysis sets tx.crs_skip_response_analysis. CRS default is 0,
+                  so response bodies are inspected when response body access is on.
+                type: boolean
+              validateUTF8Encoding:
+                description: ValidateUTF8Encoding sets tx.crs_validate_utf8_encoding.
+                  CRS default is 0.
+                type: boolean
             type: object
         required:
         - spec

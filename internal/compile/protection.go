@@ -252,6 +252,11 @@ func paranoiaAction(crs *seclangv1alpha1.CRSSpec) (seclangv1alpha1.SecAction, er
 			Type: seclangv1alpha1.Setvar, Value: fmt.Sprintf("tx.outbound_anomaly_score_threshold=%d", *outbound),
 		})
 	}
+	extra, err := crsSetvars(crs)
+	if err != nil {
+		return seclangv1alpha1.SecAction{}, err
+	}
+	sets = append(sets, extra...)
 	action := seclangv1alpha1.SecAction{Spec: seclangv1alpha1.SecActionSpec{
 		Order:     30,
 		Placement: seclangv1alpha1.PlacementBeforeCRS,

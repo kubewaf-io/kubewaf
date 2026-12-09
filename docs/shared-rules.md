@@ -69,7 +69,7 @@ Appending `from` entries onto one shared grant is the other shape. A per-namespa
 
 ## Shared CRS settings
 
-`seclang.kubewaf.io/v1alpha1` `CRS` holds tuning only: `paranoia` (`tx.blocking_paranoia_level`), optional `detectionParanoia` (`tx.detection_paranoia_level`, the level at which rules execute; it must be at least `paranoia`), and the anomaly thresholds. Removals and target updates are `Exclusion` objects. A `RuleSet` names a `CRS` like any other ref.
+`seclang.kubewaf.io/v1alpha1` `CRS` holds CRS 4.25 setup variables: paranoia, anomaly thresholds and scores, allowed methods and content types, restricted extensions and headers, and the other plain `setvar` tunables. The field list, defaults, and tx names are in [crs.md](crs.md). Removals and target updates are `Exclusion` objects. A `RuleSet` names a `CRS` like any other ref.
 
 Precedence, highest first:
 

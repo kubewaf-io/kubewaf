@@ -56,6 +56,10 @@ func SetupV1Alpha1(mgr ctrl.Manager) error {
 		WithValidator(&ExclusionV1Alpha1{}).Complete(); err != nil {
 		return err
 	}
+	if err := ctrl.NewWebhookManagedBy(mgr, &seclangv1alpha1.CRS{}).
+		WithValidator(&CRSV1Alpha1{}).Complete(); err != nil {
+		return err
+	}
 	return ctrl.NewWebhookManagedBy(mgr, &wafv1alpha1.Protection{}).
 		WithValidator(&ProtectionV1Alpha1{Client: mgr.GetClient()}).Complete()
 }
@@ -184,6 +188,29 @@ func (v *ExclusionV1Alpha1) ValidateDelete(_ context.Context, _ *seclangv1alpha1
 	return nil, nil
 }
 
+// +kubebuilder:webhook:path=/validate-seclang-kubewaf-io-v1alpha1-crs,mutating=false,failurePolicy=fail,sideEffects=None,groups=seclang.kubewaf.io,resources=crs,verbs=create;update,versions=v1alpha1,name=v1a1crs.kubewaf.io,admissionReviewVersions=v1
+
+type CRSV1Alpha1 struct{}
+
+var _ admission.Validator[*seclangv1alpha1.CRS] = &CRSV1Alpha1{}
+
+func (v *CRSV1Alpha1) ValidateCreate(_ context.Context, obj *seclangv1alpha1.CRS) (admission.Warnings, error) {
+	return nil, admitCRS(obj)
+}
+func (v *CRSV1Alpha1) ValidateUpdate(_ context.Context, _, obj *seclangv1alpha1.CRS) (admission.Warnings, error) {
+	return nil, admitCRS(obj)
+}
+func (v *CRSV1Alpha1) ValidateDelete(_ context.Context, _ *seclangv1alpha1.CRS) (admission.Warnings, error) {
+	return nil, nil
+}
+
+func admitCRS(obj *seclangv1alpha1.CRS) error {
+	if err := compile.ValidateCRSSpec(&obj.Spec); err != nil {
+		return invalid("CRS", obj.Name, field.NewPath("spec"), err)
+	}
+	return nil
+}
+
 func admitExclusion(obj *seclangv1alpha1.Exclusion) error {
 	if err := compile.ValidateExclusion(obj); err != nil {
 		return invalid("Exclusion", obj.Name, field.NewPath("spec"), fmt.Errorf("%w; removals belong on an Exclusion, not on CRS removeIds", err))
@@ -242,6 +269,9 @@ func (v *ProtectionV1Alpha1) admitRuleSetRefs(ctx context.Context, obj *wafv1alp
 }
 
 func admitProtection(obj *wafv1alpha1.Protection) error {
+	if err := compile.ValidateCRSSpec(obj.Spec.CRS); err != nil {
+		return invalidGroup("waf.kubewaf.io", "Protection", obj.Name, field.NewPath("spec").Child("crs"), err)
+	}
 	if err := admitPostDirectives("waf.kubewaf.io", "Protection", obj.Name, obj.Spec.PostDirectives); err != nil {
 		return err
 	}

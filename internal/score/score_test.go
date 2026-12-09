@@ -150,6 +150,77 @@ func TestScopeFactors(t *testing.T) {
 	}
 }
 
+func TestCRSTuningFindings(t *testing.T) {
+	inbound, outbound, sampling := int32(12), int32(4), int32(80)
+	critical, maxArgs := int32(3), int32(256)
+	skip, override := true, true
+	got := Compute(Input{Spec: wafv1alpha1.ProtectionSpec{CRS: &seclangv1alpha1.CRSSpec{
+		InboundAnomalyThreshold:      &inbound,
+		OutboundAnomalyThreshold:     &outbound,
+		SamplingPercentage:           &sampling,
+		AllowedMethods:               []string{"GET", "TRACE", "CONNECT", "PUT"},
+		RestrictedExtensions:         []string{"bak"},
+		AnomalyScores:                &seclangv1alpha1.AnomalyScores{Critical: &critical},
+		ArgLimits:                    &seclangv1alpha1.ArgLimits{MaxNumArgs: &maxArgs},
+		SkipResponseAnalysis:         &skip,
+		AllowMethodOverrideParameter: &override,
+		EarlyBlocking:                &skip,
+		ValidateUTF8Encoding:         boolPtr(false),
+	}}})
+	// inbound 12 is 7 over the default 5, so the middle band. outbound 4 is the default.
+	if pointsFor(got, "inbound anomaly threshold 12") != int32(-Weights.ThresholdMid) {
+		t.Fatalf("inbound %+v", got.Findings)
+	}
+	if hasReason(got, "outbound anomaly threshold 4") {
+		t.Fatalf("default outbound was charged %+v", got.Findings)
+	}
+	if pointsFor(got, "sampling percentage 80") != -2 {
+		t.Fatalf("sampling %+v", got.Findings)
+	}
+	if pointsFor(got, "allowed method TRACE") != int32(-Weights.RiskyMethod) || pointsFor(got, "allowed method PUT") != 0 {
+		t.Fatalf("methods %+v", got.Findings)
+	}
+	if pointsFor(got, "restricted extensions omits 5 CRS defaults") != int32(-Weights.OmittedCap) {
+		t.Fatalf("extensions %+v", got.Findings)
+	}
+	if pointsFor(got, "critical anomaly score 3") != int32(-Weights.LowAnomalyScore) {
+		t.Fatalf("score %+v", got.Findings)
+	}
+	if pointsFor(got, "maxNumArgs above 255") != int32(-Weights.RaisedLimit) {
+		t.Fatalf("args %+v", got.Findings)
+	}
+	if pointsFor(got, "skip response analysis") != int32(-Weights.SkipResponse) {
+		t.Fatalf("skip %+v", got.Findings)
+	}
+	if hasReason(got, "early blocking") || stringsContainsFinding(got, "utf8") || stringsContainsFinding(got, "validate") {
+		t.Fatalf("stricter or default bool was charged %+v", got.Findings)
+	}
+}
+
+func boolPtr(v bool) *bool { return &v }
+
+func stringsContainsFinding(got Result, part string) bool {
+	for _, f := range got.Findings {
+		if stringsContains(f.Reason, part) {
+			return true
+		}
+	}
+	return false
+}
+
+func stringsContains(s, part string) bool {
+	return len(part) > 0 && len(s) >= len(part) && (s == part || len(s) > 0 && contains(s, part))
+}
+
+func contains(s, part string) bool {
+	for i := 0; i+len(part) <= len(s); i++ {
+		if s[i:i+len(part)] == part {
+			return true
+		}
+	}
+	return false
+}
+
 func TestCRSOverrideFindings(t *testing.T) {
 	higher := Compute(Input{
 		Spec:      wafv1alpha1.ProtectionSpec{CRS: &seclangv1alpha1.CRSSpec{Paranoia: 4}},
