@@ -508,7 +508,7 @@ func idFinding(prefix string, id int, s scope, seen map[int]struct{}) []wafv1alp
 		return nil
 	}
 	points := scale(base, s)
-	if id <= 0 || id > math.MaxInt32 {
+	if id <= 0 || id > 2147483647 {
 		return nil
 	}
 	id32 := int32(id)

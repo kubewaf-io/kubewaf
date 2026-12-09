@@ -189,7 +189,12 @@ func atoiID(s string) (int, error) {
 	if !decimalID(s) {
 		return 0, fmt.Errorf("not a number")
 	}
-	return strconv.Atoi(s)
+	// bitSize 32 rejects a value that would not fit in the int32 stored on a finding.
+	n, err := strconv.ParseInt(s, 10, 32)
+	if err != nil {
+		return 0, err
+	}
+	return int(n), nil
 }
 
 func requireIDs(args []string) error {
