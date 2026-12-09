@@ -26,5 +26,4 @@ spec:
     # paranoia: 2
     # inboundAnomalyThreshold: 5
     # outboundAnomalyThreshold: 4
-    # removeIds:
-    #   - 920350
+    # Dropping a CRS id is an Exclusion, not a field on crs. See docs/exclusions.md.

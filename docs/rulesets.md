@@ -4,7 +4,7 @@
 
 Allowed kinds are `RuleSet`, `SecRule`, `SecAction`, `Include`, `CRS`, and `Exclusion`. `group` is only `seclang.kubewaf.io`. Exactly one of `name` or `selector` is set. `SecPolicy` and `Protection` `ruleSetRefs` name a `RuleSet` only.
 
-`SecPolicy.spec.rules` is unchanged and still selects `SecRule`, `SecAction`, and `Include` in the policy namespace. `SecPolicy.spec.ruleSetRefs` selects sets. A policy sets either list or both. `spec.rules` are expanded first, then `ruleSetRefs`, in list order. Selector matches are sorted by name.
+`SecPolicy.spec.rules` selects `SecRule`, `SecAction`, `Include`, and `Exclusion` in the policy namespace. `SecPolicy.spec.ruleSetRefs` selects sets. A policy sets either list or both. `spec.rules` are expanded first, then `ruleSetRefs`, in list order. Selector matches are sorted by name. `Protection.spec.customRules` uses the same selector and stays in the Protection namespace. `Protection.spec.ruleSetRefs` is a `RuleSet` list of at most 16.
 
 Sets compose. `java-frontend` can name `java`, and `java` can name `base`. The resolver walks each hop with that set as the referrer.
 
