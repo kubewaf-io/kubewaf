@@ -21,7 +21,7 @@ Rules are inline in the EnvoyExtensionPolicy `directives` list, so a rule edit i
 
 The operator Deployment meets the restricted Pod Security profile by default (`runAsNonRoot`, `seccompProfile: RuntimeDefault`, `allowPrivilegeEscalation: false`, `capabilities.drop: [ALL]`, `readOnlyRootFilesystem: true`). `/tmp` is an emptyDir so the process can write temporary files. Override `podSecurityContext` and `securityContext` to change that.
 
-`spec.logging.level` is `Normal` or `Debug`. `Normal` emits `SecDebugLogLevel 0`, which hides CRS collection-miss warnings. A phase-5 rule, id 980100, logs one JSON block summary. See `docs/troubleshooting-blocks.md`.
+`spec.logging.level` is `Normal` or `Debug`. `Normal` emits `SecDebugLogLevel 0`, which hides CRS collection-miss warnings. A phase-5 rule, id 980100, logs one JSON block summary (`schema` `v2`, including per-paranoia scores and matched rule ids). `spec.logging.matchedValues` also logs matched bytes. See `docs/troubleshooting-blocks.md`.
 
 `proxyRBAC.enabled` is false. The chart then installs into any namespace, including one on a cluster that has no `envoy-gateway-system`. The Role it would create grants `configmaps` get, list, watch, create, update, patch, and delete in `proxyNamespace` only. `internal/provider/envoygateway/provider.go` `writeConfigMap` uses those verbs when a bundle has data files; a bundle with no files does not create the ConfigMap. Cluster-wide configmap access stays get, list, and watch. Turn `proxyRBAC.enabled` on after Envoy Gateway has created `proxyNamespace` and a policy uses `@pmFromFile` or `@ipMatchFromFile`.
 

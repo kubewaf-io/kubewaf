@@ -127,6 +127,11 @@ type LoggingSpec struct {
 	// +kubebuilder:default=Normal
 	// +kubebuilder:validation:Enum=Normal;Debug
 	Level string `json:"level,omitempty"`
+
+	// MatchedValues appends the matched value to each matches record.
+	// That value is request data. Leave it unset to log only the variable name.
+	// +optional
+	MatchedValues bool `json:"matchedValues,omitempty"`
 }
 
 // RuleSelector picks objects in the policy namespace.

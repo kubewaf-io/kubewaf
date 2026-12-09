@@ -211,6 +211,11 @@ spec:
                     - Normal
                     - Debug
                     type: string
+                  matchedValues:
+                    description: |-
+                      MatchedValues appends the matched value to each matches record.
+                      That value is request data. Leave it unset to log only the variable name.
+                    type: boolean
                 type: object
               mode:
                 default: Blocking

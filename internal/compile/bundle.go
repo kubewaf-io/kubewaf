@@ -176,21 +176,11 @@ func Build(in Input) (Bundle, error) {
 		return cmp.Compare(a.kind, c.kind)
 	})
 
-	var before, after []string
-	seenPhase := map[int]struct{}{}
-	for _, d := range in.Policy.Spec.DefaultActions {
-		if _, ok := seenPhase[d.Phase]; ok {
-			return Bundle{}, fmt.Errorf("default action phase %d is repeated", d.Phase)
-		}
-		seenPhase[d.Phase] = struct{}{}
-		if d.Phase < 1 || d.Phase > 5 {
-			return Bundle{}, fmt.Errorf("default action phase %d is out of range", d.Phase)
-		}
-		if strings.TrimSpace(d.Actions) == "" || strings.ContainsAny(d.Actions, "\n\r\"") {
-			return Bundle{}, fmt.Errorf("default action for phase %d must be a single raw action list", d.Phase)
-		}
-		before = append(before, fmt.Sprintf("SecDefaultAction \"phase:%d,%s\"", d.Phase, d.Actions))
+	before, err := defaultActionLines(in.Policy.Spec.DefaultActions)
+	if err != nil {
+		return Bundle{}, err
 	}
+	var after []string
 	for _, p := range pieces {
 		if p.placement == seclangv1alpha1.PlacementBeforeCRS {
 			before = append(before, p.text)
@@ -200,11 +190,9 @@ func Build(in Input) (Bundle, error) {
 	}
 	// After the CRS rules exist, and before the caller's own exclusions.
 	after = appendPseudoHeaderExclusion(after)
-	for _, line := range in.Policy.Spec.PostDirectives {
-		if strings.TrimSpace(line) == "" || strings.ContainsAny(line, "\n\r") {
-			return Bundle{}, fmt.Errorf("postDirectives entries must be single lines")
-		}
-		after = append(after, line)
+	after, err = appendPostDirectives(after, in.Policy.Spec.PostDirectives)
+	if err != nil {
+		return Bundle{}, err
 	}
 	before, after, err = appendLogging(before, after, in, b.Engine)
 	if err != nil {
@@ -276,6 +264,35 @@ func dataFiles(b *Bundle, in Input) (map[string]string, error) {
 
 func fileKey(ns, name, which string) string {
 	return fmt.Sprintf("%s_%s-%s.conf", ns, name, which)
+}
+
+func defaultActionLines(actions []seclangv1alpha1.DefaultAction) ([]string, error) {
+	seenPhase := map[int]struct{}{}
+	before := make([]string, 0, len(actions))
+	for _, d := range actions {
+		if _, ok := seenPhase[d.Phase]; ok {
+			return nil, fmt.Errorf("default action phase %d is repeated", d.Phase)
+		}
+		seenPhase[d.Phase] = struct{}{}
+		if d.Phase < 1 || d.Phase > 5 {
+			return nil, fmt.Errorf("default action phase %d is out of range", d.Phase)
+		}
+		if strings.TrimSpace(d.Actions) == "" || strings.ContainsAny(d.Actions, "\n\r\"") {
+			return nil, fmt.Errorf("default action for phase %d must be a single raw action list", d.Phase)
+		}
+		before = append(before, fmt.Sprintf("SecDefaultAction \"phase:%d,%s\"", d.Phase, d.Actions))
+	}
+	return before, nil
+}
+
+func appendPostDirectives(after, lines []string) ([]string, error) {
+	for _, line := range lines {
+		if strings.TrimSpace(line) == "" || strings.ContainsAny(line, "\n\r") {
+			return nil, fmt.Errorf("postDirectives entries must be single lines")
+		}
+		after = append(after, line)
+	}
+	return after, nil
 }
 
 func place(p seclangv1alpha1.Placement) seclangv1alpha1.Placement {
