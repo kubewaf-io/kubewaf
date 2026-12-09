@@ -19,7 +19,7 @@ spec:
           selector: User-Agent
       operator:
         name: rx
-        value: (?i)sqlmap
+        value: (?i)kwmarker
       actions:
         disruptive:
           type: deny

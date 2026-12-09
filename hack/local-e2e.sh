@@ -20,7 +20,7 @@
 #
 # Steps follow test/e2e/v1alpha1/run.sh and .github/workflows/test-e2e.yml:
 #   1 Kind cluster   2 images   3 Envoy Gateway + quickstart   4 platform EnvoyProxy
-#   5 kubeWAF chart  6 WAFPolicy probes (200/403) and live rule edit (sqlmap -> badbot)
+#   5 kubeWAF chart  6 WAFPolicy probes (200/403) and live rule edit (kwmarker -> kwother)
 # Safe to re-run: every step is apply/upgrade, existing cluster is reused.
 set -euo pipefail
 
@@ -422,26 +422,26 @@ probe() {
   [[ "$code" =~ ^[0-9]{3}$ ]] && echo "$code" || echo 000
 }
 
-CLEAN=""; SQLMAP=""
+CLEAN=""; SQLMAP=""; MARKER=""
 for _ in $(seq 1 30); do
-  CLEAN="$(probe)"; SQLMAP="$(probe -H 'User-Agent: sqlmap/1.0')"
-  info "probe clean=$CLEAN sqlmap=$SQLMAP"
-  [[ "$CLEAN" == 200 && "$SQLMAP" == 403 ]] && break; sleep 3
+  CLEAN="$(probe)"; SQLMAP="$(probe -H 'User-Agent: sqlmap/1.0')"; MARKER="$(probe -H 'User-Agent: kwmarker/1.0')"
+  info "probe clean=$CLEAN sqlmap=$SQLMAP marker=$MARKER"
+  [[ "$CLEAN" == 200 && "$SQLMAP" == 403 && "$MARKER" == 403 ]] && break; sleep 3
 done
-[[ "$CLEAN" == 200 && "$SQLMAP" == 403 ]] || die "want clean=200 sqlmap=403, got clean=$CLEAN sqlmap=$SQLMAP"
+[[ "$CLEAN" == 200 && "$SQLMAP" == 403 && "$MARKER" == 403 ]] || die "want clean=200 sqlmap=403 marker=403, got clean=$CLEAN sqlmap=$SQLMAP marker=$MARKER"
 
-info "editing SecRule block-sqlmap: (?i)sqlmap -> (?i)badbot"
+info "editing SecRule block-sqlmap: (?i)kwmarker -> (?i)kwother"
 t0=$(date +%s%N)
 kubectl patch secrule block-sqlmap -n default --type=json \
-  -p '[{"op":"replace","path":"/spec/chain/0/operator/value","value":"(?i)badbot"}]'
-E_SQL=""; E_BOT=""
+  -p '[{"op":"replace","path":"/spec/chain/0/operator/value","value":"(?i)kwother"}]'
+E_MARKER=""; E_OTHER=""
 for _ in $(seq 1 120); do
-  E_SQL="$(probe -H 'User-Agent: sqlmap/1.0')"; E_BOT="$(probe -H 'User-Agent: badbot/1.0')"
-  [[ "$E_SQL" == 200 && "$E_BOT" == 403 ]] && break; sleep 0.5
+  E_MARKER="$(probe -H 'User-Agent: kwmarker/1.0')"; E_OTHER="$(probe -H 'User-Agent: kwother/1.0')"
+  [[ "$E_MARKER" == 200 && "$E_OTHER" == 403 ]] && break; sleep 0.5
 done
 EDIT_S="$(awk -v a="$t0" -v b="$(date +%s%N)" 'BEGIN{printf "%.1f", (b-a)/1e9}')"
-info "probe after edit sqlmap=$E_SQL badbot=$E_BOT (edit applied in ${EDIT_S}s)"
-[[ "$E_SQL" == 200 && "$E_BOT" == 403 ]] || die "want after_edit sqlmap=200 badbot=403, got sqlmap=$E_SQL badbot=$E_BOT"
+info "probe after edit marker=$E_MARKER other=$E_OTHER (edit applied in ${EDIT_S}s)"
+[[ "$E_MARKER" == 200 && "$E_OTHER" == 403 ]] || die "want after_edit marker=200 other=403, got marker=$E_MARKER other=$E_OTHER"
 
 PROT_SUMMARY=""
 if [[ "$WAFPOLICY" == true ]]; then
@@ -498,12 +498,12 @@ if [[ "$CRS" == true ]]; then
 fi
 
 RESULT=PASS
-printf '\n\033[1;32mPASS\033[0m clean=%s sqlmap=%s after_edit sqlmap=%s badbot=%s edit_applied=%ss%s%s\n' \
-  "$CLEAN" "$SQLMAP" "$E_SQL" "$E_BOT" "$EDIT_S" "$PROT_SUMMARY" "$CRS_SUMMARY"
+printf '\n\033[1;32mPASS\033[0m clean=%s sqlmap=%s marker=%s after_edit marker=%s other=%s edit_applied=%ss%s%s\n' \
+  "$CLEAN" "$SQLMAP" "$MARKER" "$E_MARKER" "$E_OTHER" "$EDIT_S" "$PROT_SUMMARY" "$CRS_SUMMARY"
 cat <<EOF
 
 Try it yourself:
-  curl -i -H 'Host: www.example.com' -H 'User-Agent: badbot/1.0' $URL   # 403 (sqlmap after --wafpolicy)
+  curl -i -H 'Host: www.example.com' -H 'User-Agent: kwother/1.0' $URL   # 403 while the edited rule is attached
   (port-forward URLs only work while this script runs; start one with:
    kubectl port-forward -n envoy-gateway-system svc/$SVC ${LOCAL_PORT}:${SVCPORT})
 Cluster kept: kind-$CLUSTER_NAME   delete with: $0 --cleanup

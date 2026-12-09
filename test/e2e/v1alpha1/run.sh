@@ -172,14 +172,16 @@ probe() {
 
 CLEAN=""
 SQLMAP=""
+MARKER=""
 for _ in $(seq 1 30); do
   CLEAN="$(probe)"
   SQLMAP="$(probe -H 'User-Agent: sqlmap/1.0')"
-  log "probe clean=$CLEAN sqlmap=$SQLMAP"
-  [[ "$CLEAN" == "200" && "$SQLMAP" == "403" ]] && break
+  MARKER="$(probe -H 'User-Agent: kwmarker/1.0')"
+  log "probe clean=$CLEAN sqlmap=$SQLMAP marker=$MARKER"
+  [[ "$CLEAN" == "200" && "$SQLMAP" == "403" && "$MARKER" == "403" ]] && break
   sleep 5
 done
-[[ "$CLEAN" == "200" && "$SQLMAP" == "403" ]] || die "want clean 200 and sqlmap 403, got $CLEAN and $SQLMAP"
+[[ "$CLEAN" == "200" && "$SQLMAP" == "403" && "$MARKER" == "403" ]] || die "want clean 200, sqlmap 403, and kwmarker 403, got $CLEAN $SQLMAP $MARKER"
 
 log "no operator services on 18001 18002 5005"
 if kubectl get svc -n kubewaf-system -o json | grep -E '"port": (18001|18002|5005)' >/dev/null; then
@@ -194,19 +196,19 @@ GW_AFTER="$(kubectl get gateway eg -n default -o jsonpath='{.spec.infrastructure
 log "edit the rule and expect the new match without restarting Envoy"
 edit_started=$(date +%s)
 kubectl patch secrule block-sqlmap -n default --type=json \
-  -p '[{"op":"replace","path":"/spec/chain/0/operator/value","value":"(?i)badbot"}]'
-EDITED_SQL=""
-EDITED_BOT=""
+  -p '[{"op":"replace","path":"/spec/chain/0/operator/value","value":"(?i)kwother"}]'
+EDITED_MARKER=""
+EDITED_OTHER=""
 for _ in $(seq 1 60); do
-  EDITED_SQL="$(probe -H 'User-Agent: sqlmap/1.0')"
-  EDITED_BOT="$(probe -H 'User-Agent: badbot/1.0')"
-  log "probe after edit sqlmap=$EDITED_SQL badbot=$EDITED_BOT"
-  [[ "$EDITED_SQL" == "200" && "$EDITED_BOT" == "403" ]] && break
+  EDITED_MARKER="$(probe -H 'User-Agent: kwmarker/1.0')"
+  EDITED_OTHER="$(probe -H 'User-Agent: kwother/1.0')"
+  log "probe after edit marker=$EDITED_MARKER other=$EDITED_OTHER"
+  [[ "$EDITED_MARKER" == "200" && "$EDITED_OTHER" == "403" ]] && break
   sleep 2
 done
 edit_seconds=$(( $(date +%s) - edit_started ))
 log "edit applied in ${edit_seconds}s"
-[[ "$EDITED_SQL" == "200" && "$EDITED_BOT" == "403" ]] || die "want sqlmap 200 and badbot 403 after edit, got $EDITED_SQL and $EDITED_BOT"
+[[ "$EDITED_MARKER" == "200" && "$EDITED_OTHER" == "403" ]] || die "want kwmarker 200 and kwother 403 after edit, got $EDITED_MARKER and $EDITED_OTHER"
 
 log "delete WAFPolicy and expect the edited rule to stop blocking"
 kubectl delete wafpolicy edge -n default --wait=true
@@ -219,12 +221,12 @@ done
 kubectl get envoyextensionpolicy kubewaf-p-edge -n default >/dev/null 2>&1 && die "EnvoyExtensionPolicy was not deleted"
 AFTER_DELETE=""
 for _ in $(seq 1 30); do
-  AFTER_DELETE="$(probe -H 'User-Agent: badbot/1.0')"
-  log "probe after delete badbot=$AFTER_DELETE"
+  AFTER_DELETE="$(probe -H 'User-Agent: kwother/1.0')"
+  log "probe after delete other=$AFTER_DELETE"
   [[ "$AFTER_DELETE" == "200" ]] && break
   sleep 5
 done
-[[ "$AFTER_DELETE" == "200" ]] || die "want badbot 200 after delete, got $AFTER_DELETE"
+[[ "$AFTER_DELETE" == "200" ]] || die "want kwother 200 after delete, got $AFTER_DELETE"
 
 log "restore the sqlmap rule and attach it with WAFPolicy"
 kubectl patch secrule block-sqlmap -n default --type=json \
@@ -293,4 +295,4 @@ if [[ "${E2E_CRS:-false}" == "true" ]]; then
   [[ "$CRS" == "403" ]] || die "want CRS 403, got $CRS"
 fi
 
-log "PASS clean=$CLEAN sqlmap=$SQLMAP after_edit sqlmap=$EDITED_SQL badbot=$EDITED_BOT after_delete=$AFTER_DELETE wafpolicy clean=$PROT_CLEAN sqlmap=$PROT_ATTACK after_delete=$PROT_AFTER"
+log "PASS clean=$CLEAN sqlmap=$SQLMAP marker=$MARKER after_edit marker=$EDITED_MARKER other=$EDITED_OTHER after_delete=$AFTER_DELETE wafpolicy clean=$PROT_CLEAN sqlmap=$PROT_ATTACK after_delete=$PROT_AFTER"
