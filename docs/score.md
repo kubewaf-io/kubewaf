@@ -2,15 +2,15 @@
 
 `POST /v1/score` scores a Protection without creating it. The operator resolves `ruleSetRefs`, CRS precedence, Exclusions, custom rules, and ReferenceGrants with the same cached client the controller uses, then calls `internal/score`. It does not write `status.score` and it does not update the `kubewaf_protection_score` gauge.
 
-The chart turns this on by default. The Service is `<release>-score` (for a release named `kubewaf` in `kubewaf-system`, `kubewaf-score.kubewaf-system.svc:8090`). The process listens only when `--score-bind-address` is set. An empty flag, the default outside the chart, does not bind a port.
+The chart leaves the listener off. Set `score.enabled` to bind `<release>-score` (for a release named `kubewaf` in `kubewaf-system`, `kubewaf-score.kubewaf-system.svc:8090`). The process listens only when `--score-bind-address` is set. An empty flag does not bind a port.
 
-The listener is plain HTTP. Kyverno `apiCall.service` can send a `caBundle` when the call is HTTPS. This chart does not terminate TLS on the score port. The NetworkPolicy allows that port from the namespace whose `kubernetes.io/metadata.name` label equals `score.clientNamespace` (default `kyverno`). Health, metrics, and the webhook stay reachable because a policy that selects the pod would otherwise deny them.
+When the listener is on, every request needs `Authorization: Bearer`. The operator reviews the token and allows the call only when that user can get Protections in the object's namespace. The lookup then runs as that user. A missing or rejected token returns `denied` and no score. The chart adds token review, access review, and impersonation only when `score.enabled` is true.
 
-The endpoint uses the operator ServiceAccount. The chart Role already grants get, list, and watch on `secrules`, `secactions`, `includes`, `rulesets`, `crs`, `exclusions`, and `referencegrants`. No extra Role is added.
+The listener is plain HTTP. Kyverno `apiCall.service` can send a `caBundle` when the call is HTTPS. This chart does not terminate TLS on the score port. The NetworkPolicy allows that port from the namespace whose `kubernetes.io/metadata.name` label equals `score.clientNamespace` (default `kyverno`). Health probes and the webhook stay open. Metrics stay closed unless `metrics.clientNamespace` is set.
 
 ## Request
 
-`Content-Type: application/json`. Any of these bodies is accepted:
+`Content-Type: application/json`. Send `Authorization: Bearer <token>` for a subject that can get Protections in the object's namespace. Any of these bodies is accepted:
 
 - a Protection
 - `{"object": <Protection>}`

@@ -92,7 +92,13 @@ func emitRule(rule *seclangv1alpha1.SecRule, files map[string]string) (string, e
 		if err != nil {
 			return "", err
 		}
+		if err := rejectDisallowed(line); err != nil {
+			return "", err
+		}
 		lines = append(lines, line)
+	}
+	if err := chainMatches(rule, lines); err != nil {
+		return "", err
 	}
 	return withMarker(strings.Join(lines, "\n"), rule.Spec.MarkerAfter), nil
 }
@@ -148,6 +154,9 @@ func emitTarget(t seclangv1alpha1.Target) (string, error) {
 	}
 	b.WriteString(string(t.Name))
 	if t.Selector != "" {
+		if !selectorToken.MatchString(t.Selector) {
+			return "", fmt.Errorf("selector is not a single token")
+		}
 		b.WriteByte(':')
 		b.WriteString(t.Selector)
 	}
@@ -307,12 +316,7 @@ func emitDisruptive(d seclangv1alpha1.DisruptiveAction) (string, error) {
 		default:
 			return "", fmt.Errorf("allow value must be empty, phase, or request")
 		}
-	case seclangv1alpha1.Pause:
-		if d.Value == "" || strings.Trim(d.Value, "0123456789") != "" {
-			return "", fmt.Errorf("pause requires a millisecond count")
-		}
-		return "pause:" + d.Value, nil
-	case seclangv1alpha1.Proxy, seclangv1alpha1.Redirect:
+	case seclangv1alpha1.Redirect:
 		if d.Value == "" {
 			return "", fmt.Errorf("%s requires a value", d.Type)
 		}
@@ -398,12 +402,28 @@ func checkCtl(value string) error {
 	if !ok || prefix == "" || rest == "" {
 		return fmt.Errorf("ctl value must be prefix=argument")
 	}
-	for _, allowed := range seclangv1alpha1.CtlPrefixes {
-		if prefix == allowed {
-			return nil
+	allowed := false
+	for _, name := range seclangv1alpha1.CtlPrefixes {
+		if prefix == name {
+			allowed = true
+			break
 		}
 	}
-	return fmt.Errorf("unknown ctl prefix %q", prefix)
+	if !allowed {
+		return fmt.Errorf("unknown ctl prefix %q", prefix)
+	}
+	if prefix == "ruleRemoveById" || prefix == "ruleRemoveTargetById" {
+		ids, err := ParseRuleIDs(rest, prefix == "ruleRemoveTargetById")
+		if err != nil {
+			return err
+		}
+		for _, id := range ids {
+			if ProtectedRule(id) {
+				return fmt.Errorf("ctl cannot change a protected rule")
+			}
+		}
+	}
+	return nil
 }
 
 func checkMarker(name string) error {

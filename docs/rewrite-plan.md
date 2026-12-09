@@ -424,8 +424,8 @@ type Actions struct {
 
 type DisruptiveAction struct {
     Type DisruptiveActionType `json:"type"`
-    // Value is the argument: allow:phase, allow:request, pause:<ms>,
-    // proxy:<url>, redirect:<url>. Empty for deny, drop, block, pass.
+    // Value is the argument: allow:phase, allow:request, or redirect:<url>.
+    // Empty for deny, drop, block, and pass.
     // +optional
     Value string `json:"value,omitempty"`
 }
@@ -656,7 +656,7 @@ spec:
 
 Tokens match the v1beta1 enums in `api/seclang/v1beta1`, which were generated against SecLang, plus `accuracy` and `prepend` which that API omitted. Emission is the SecLang token, not the Go name.
 
-Coraza support is not a second hand-maintained matrix. The admission webhook and the round-trip test load the rendered line with `github.com/corazawaf/coraza/v3`. A token Coraza's parser rejects fails admission with the parser error. The test records the result per token so the suite is the support list. Known gaps today (do not promise them): `geoLookup`, `gsbLookup`, `rbl`, `inspectFile`, `fuzzyHash`, `validateDTD`, `validateSchema`, `validateHash`, `verifyCPF`, `verifySSN`, `verifySVNR`, and most `PERF_*`, `SCRIPT_*`, `SDBM_*`, `WEBSERVER_ERROR_LOG` variables. They remain in the enum so the language stays complete; admission is what tells the user the engine cannot load them.
+Coraza support is not a second hand-maintained matrix. The admission webhook and the round-trip test load the rendered line with `github.com/corazawaf/coraza/v3`. A token Coraza's parser rejects fails admission with the parser error. The test records the result per token so the suite is the support list. Known gaps today (do not promise them): `geoLookup`, `gsbLookup`, `rbl`, `fuzzyHash`, `validateDTD`, `validateSchema`, `validateHash`, `verifyCPF`, `verifySSN`, `verifySVNR`, and most `PERF_*`, `SCRIPT_*`, `SDBM_*`, `WEBSERVER_ERROR_LOG` variables. They remain in the enum so the language stays complete; admission is what tells the user the engine cannot load them. Operators and actions that read local files, start programs, or change the process environment are not in the schema.
 
 #### Targets
 
@@ -815,7 +815,6 @@ Collections. The v1beta1 `Collection` type collapses into `Target`. `count: true
 | geoLookup | `@geoLookup` | empty |
 | gsbLookup | `@gsbLookup` | required |
 | gt | `@gt` | required |
-| inspectFile | `@inspectFile` | required |
 | ipMatch | `@ipMatch` | required |
 | ipMatchFromFile | `@ipMatchFromFile` | required; alias `ipMatchF` accepted, emitted as `ipMatchFromFile` |
 | le | `@le` | required |
@@ -897,8 +896,6 @@ One per chain, on link 0 only.
 | deny | `deny` | empty |
 | drop | `drop` | empty |
 | pass | `pass` | empty |
-| pause | `pause:<milliseconds>` | required integer |
-| proxy | `proxy:<url>` | required |
 | redirect | `redirect:<url>` | required |
 
 #### Flow actions
@@ -946,7 +943,6 @@ These are `spec.metadata` fields, emitted as actions.
 | capture | `capture` | empty |
 | ctl | `ctl:<value>` | see the ctl table |
 | deprecatevar | `deprecatevar:<collection.var>=<rate>` | required |
-| exec | `exec:<path>` | required. The dynamic module is unlikely to execute programs. Admission still allows the token; a parse failure surfaces from Coraza. |
 | expirevar | `expirevar:<collection.var>=<seconds>` | required |
 | initcol | `initcol:<COLLECTION>=<key>` | required. Persistent collections have no store in this deployment. |
 | log | `log` | empty |
@@ -959,10 +955,7 @@ These are `spec.metadata` fields, emitted as actions.
 | sanitiseMatchedBytes | `sanitiseMatchedBytes` | optional argument. Alias `sanitizeMatchedBytes`. |
 | sanitiseRequestHeader | `sanitiseRequestHeader:<name>` | required. Alias `sanitizeRequestHeader`. |
 | sanitiseResponseHeader | `sanitiseResponseHeader:<name>` | required. Alias `sanitizeResponseHeader`. |
-| setenv | `setenv:<name>=<value>` | required |
 | setrsc | `setrsc:<key>` | required |
-| setsid | `setsid:<key>` | required |
-| setuid | `setuid:<key>` | required |
 | setvar | `setvar:<assignment>` | required. Examples: `tx.score=+5`, `tx.blocked=1`, `!tx.score`. |
 
 #### ctl
@@ -971,7 +964,6 @@ These are `spec.metadata` fields, emitted as actions.
 
 | `value` prefix | SecLang | Example value |
 | --- | --- | --- |
-| ruleEngine | `ctl:ruleEngine=On\|Off\|DetectionOnly` | `ruleEngine=Off` |
 | ruleRemoveById | `ctl:ruleRemoveById=<id>` | `ruleRemoveById=920100` |
 | ruleRemoveByTag | `ctl:ruleRemoveByTag=<tag>` | `ruleRemoveByTag=attack-xss` |
 | ruleRemoveByMsg | `ctl:ruleRemoveByMsg=<text>` | `ruleRemoveByMsg=Failed SQLi` |

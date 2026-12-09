@@ -43,6 +43,8 @@ webhooks:
       (dict "name" "v1a1secrule.kubewaf.io" "path" "/validate-seclang-kubewaf-io-v1alpha1-secrule" "resource" "secrules" "group" "seclang.kubewaf.io")
       (dict "name" "v1a1secaction.kubewaf.io" "path" "/validate-seclang-kubewaf-io-v1alpha1-secaction" "resource" "secactions" "group" "seclang.kubewaf.io")
       (dict "name" "v1a1include.kubewaf.io" "path" "/validate-seclang-kubewaf-io-v1alpha1-include" "resource" "includes" "group" "seclang.kubewaf.io")
+      (dict "name" "v1a1exclusion.kubewaf.io" "path" "/validate-seclang-kubewaf-io-v1alpha1-exclusion" "resource" "exclusions" "group" "seclang.kubewaf.io")
+      (dict "name" "v1a1crs.kubewaf.io" "path" "/validate-seclang-kubewaf-io-v1alpha1-crs" "resource" "crs" "group" "seclang.kubewaf.io")
       (dict "name" "v1a1secpolicy.kubewaf.io" "path" "/validate-seclang-kubewaf-io-v1alpha1-secpolicy" "resource" "secpolicies" "group" "seclang.kubewaf.io")
       (dict "name" "v1a1protection.kubewaf.io" "path" "/validate-waf-kubewaf-io-v1alpha1-protection" "resource" "protections" "group" "waf.kubewaf.io") }}
   - name: {{ $hook.name }}

@@ -22,7 +22,7 @@ The image repository is `ghcr.io/kubewaf-io/kubewaf`. An empty `image.tag` uses 
 
 This chart does not set a Composer image, an init-container command, or a module delivery method. Those belong to the platform `EnvoyProxy`.
 
-Values that exist: `image`, `replicaCount`, `proxyNamespace` (default `envoy-gateway-system`), `proxyRBAC.enabled` (default `false`), `podSecurityContext`, `securityContext`, `webhooks.enabled`, `leaderElection.enabled`, `metrics.enabled`, `exclusion.protectedRules`.
+Values that exist: `image`, `replicaCount`, `proxyNamespace` (default `envoy-gateway-system`), `proxyRBAC.enabled` (default `false`), `podSecurityContext`, `securityContext`, `webhooks.enabled`, `leaderElection.enabled`, `metrics.enabled`, `metrics.clientNamespace`, `exclusion.protectedRules`, `score.enabled`.
 
 The Deployment runs `/operator` from `cmd/operator`. It does not listen on 18001, 18002, or 5005.
 
@@ -40,7 +40,7 @@ The CRDs are `SecRule`, `SecAction`, `Include`, `RuleSet`, `CRS`, `Exclusion`, `
 
 A spec change is compiled and written into that policy's inline `directives`. Envoy Gateway pushes the policy over xDS. The operator does not speak xDS.
 
-`score.enabled` (default true) serves `POST /v1/score` on `score.port` (8090). The Service name is `<fullname>-score`. The body is a Protection, `{"object": ...}`, `{"request.object": ...}`, or an AdmissionReview. The response is `{value, grade, findings}`. An unresolvable ref is HTTP 200 with an `error` field. Traffic is plain HTTP. The NetworkPolicy allows that port from the namespace labeled `kubernetes.io/metadata.name` equal to `score.clientNamespace` (default `kyverno`) and still allows the health, metrics, and webhook ports. The endpoint uses the operator ServiceAccount; the chart does not add a Role for it. See `docs/score.md`.
+`score.enabled` (default false) serves `POST /v1/score` on `score.port` (8090) when set. The Service name is `<fullname>-score`. The body is a Protection, `{"object": ...}`, `{"request.object": ...}`, or an AdmissionReview. The response is `{value, grade, findings}`. An unresolvable ref is HTTP 200 with an `error` field. Callers send a bearer token for a subject that can get Protections in the object namespace. Traffic is plain HTTP. The NetworkPolicy is always rendered. It allows the health port, the webhook port when webhooks are on, metrics only from `metrics.clientNamespace` when that is set, and the score port from `score.clientNamespace` (default `kyverno`) when the listener is on. See `docs/score.md`.
 
 ## Values
 
@@ -54,6 +54,7 @@ A spec change is compiled and written into that policy's inline `directives`. En
 | image.tag | string | `""` |  |
 | imagePullSecrets | list | `[]` |  |
 | leaderElection.enabled | bool | `true` |  |
+| metrics.clientNamespace | string | `""` | Namespace allowed to scrape :8080. Empty leaves the port closed. |
 | metrics.enabled | bool | `true` |  |
 | nameOverride | string | `""` |  |
 | nodeSelector | object | `{}` |  |
@@ -64,7 +65,7 @@ A spec change is compiled and written into that policy's inline `directives`. En
 | proxyRBAC.enabled | bool | `false` | Create the proxy-namespace Role and RoleBinding. Enable only after proxyNamespace exists and a policy uses @pmFromFile or @ipMatchFromFile. |
 | replicaCount | int | `1` |  |
 | resources | object | `{}` |  |
-| score | object | `{"clientNamespace":"kyverno","enabled":true,"port":8090}` | POST /v1/score for a Kyverno apiCall. Plain HTTP. The Service is <fullname>-score. |
+| score | object | `{"clientNamespace":"kyverno","enabled":false,"port":8090}` | POST /v1/score for a Kyverno apiCall. Off unless enabled. The Service is <fullname>-score. |
 | score.clientNamespace | string | `"kyverno"` | Namespace allowed to call the score port. Kubernetes labels this automatically. |
 | score.port | int | `8090` | Container and Service port. |
 | securityContext | object | `{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"readOnlyRootFilesystem":true}` | Container securityContext. Defaults meet Pod Security restricted. |

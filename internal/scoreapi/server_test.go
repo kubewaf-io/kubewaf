@@ -179,6 +179,40 @@ func post(t *testing.T, srv *Server, body string) *httptest.ResponseRecorder {
 	return rec
 }
 
+type stubGate struct {
+	c   client.Client
+	err error
+}
+
+func (g stubGate) Allow(context.Context, string, string) (client.Client, error) {
+	return g.c, g.err
+}
+
+func TestScoreRequiresACaller(t *testing.T) {
+	open := newServer(t)
+	srv := &Server{Client: open.Client, RequireAuth: true, Gate: stubGate{c: open.Client}}
+	body := protectionBody(t, nil)
+	denied := post(t, srv, body)
+	if denied.Code != http.StatusUnauthorized || !strings.Contains(denied.Body.String(), "denied") {
+		t.Fatalf("missing token: %d %s", denied.Code, denied.Body.String())
+	}
+	req := httptest.NewRequest(http.MethodPost, "/v1/score", strings.NewReader(body))
+	req.Header.Set("Authorization", "Bearer caller")
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("accepted caller: %d %s", rec.Code, rec.Body.String())
+	}
+	srv.Gate = stubGate{err: context.Canceled}
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/v1/score", strings.NewReader(body))
+	req.Header.Set("Authorization", "Bearer caller")
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "denied") {
+		t.Fatalf("rejected caller: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
 func scoreSeries() int {
 	families, err := ctrlmetrics.Registry.Gather()
 	if err != nil {

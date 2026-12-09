@@ -1,6 +1,5 @@
 enum/action/append.seclang	invalid WAF config from string: failed to compile the directive "secrule": invalid action "append"
 enum/action/deprecatevar.seclang	invalid WAF config from string: failed to compile the directive "secrule": invalid action "deprecatevar"
-enum/action/exec.seclang	invalid WAF config from string: failed to compile the directive "secrule": unexpected arguments
 enum/action/prepend.seclang	invalid WAF config from string: failed to compile the directive "secrule": invalid action "prepend"
 enum/action/sanitiseArg.seclang	invalid WAF config from string: failed to compile the directive "secrule": invalid action "sanitisearg"
 enum/action/sanitiseMatched.seclang	invalid WAF config from string: failed to compile the directive "secrule": invalid action "sanitisematched"
@@ -13,11 +12,7 @@ enum/action/sanitizeMatchedBytes.seclang	invalid WAF config from string: failed 
 enum/action/sanitizeRequestHeader.seclang	invalid WAF config from string: failed to compile the directive "secrule": invalid action "sanitiserequestheader"
 enum/action/sanitizeResponseHeader.seclang	invalid WAF config from string: failed to compile the directive "secrule": invalid action "sanitiseresponseheader"
 enum/action/setrsc.seclang	invalid WAF config from string: failed to compile the directive "secrule": invalid action "setrsc"
-enum/action/setsid.seclang	invalid WAF config from string: failed to compile the directive "secrule": invalid action "setsid"
-enum/action/setuid.seclang	invalid WAF config from string: failed to compile the directive "secrule": invalid action "setuid"
 enum/data/xmlns.seclang	invalid WAF config from string: failed to compile the directive "secrule": invalid action "xmlns"
-enum/disruptive/pause.seclang	invalid WAF config from string: failed to compile the directive "secrule": invalid action "pause"
-enum/disruptive/proxy.seclang	invalid WAF config from string: failed to compile the directive "secrule": invalid action "proxy"
 enum/operator/containsWord.seclang	invalid WAF config from string: failed to compile the directive "secrule": operator containsWord not found
 enum/operator/fuzzyHash.seclang	invalid WAF config from string: failed to compile the directive "secrule": operator fuzzyHash not found
 enum/operator/gsbLookup.seclang	invalid WAF config from string: failed to compile the directive "secrule": operator gsbLookup not found

@@ -1,0 +1,90 @@
+/*
+Copyright 2025 Buzz-IT GmbH.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package compile
+
+import (
+	"strings"
+	"testing"
+
+	seclangv1alpha1 "github.com/kubewaf-io/kubewaf/api/seclang/v1alpha1"
+)
+
+func TestSelectorMustBeOneToken(t *testing.T) {
+	for _, selector := range []string{"User-Agent\n", "name#tail", "a b", "name;id"} {
+		rule := ruleWithTarget(seclangv1alpha1.Target{
+			Name: seclangv1alpha1.REQUEST_HEADERS, Selector: selector,
+		})
+		if _, err := EmitRule(&rule); err == nil {
+			t.Fatalf("selector %q was accepted", selector)
+		}
+	}
+	rule := ruleWithTarget(seclangv1alpha1.Target{
+		Name: seclangv1alpha1.REQUEST_HEADERS, Selector: "User-Agent",
+	})
+	got, err := EmitRule(&rule)
+	if err != nil || !strings.Contains(got, "REQUEST_HEADERS:User-Agent") {
+		t.Fatal(err, got)
+	}
+}
+
+func TestCtlCannotChangeProtectedRulesOrEnforcement(t *testing.T) {
+	for _, value := range []string{"ruleEngine=Off", "ruleRemoveById=949110", "ruleRemoveTargetById=980100;ARGS:x"} {
+		rule := baseRule()
+		rule.Spec.Chain[0].Actions = &seclangv1alpha1.Actions{NonDisruptive: []seclangv1alpha1.NonDisruptiveAction{{
+			Type: seclangv1alpha1.Ctl, Value: value,
+		}}}
+		if _, err := EmitRule(&rule); err == nil {
+			t.Fatalf("ctl %q was accepted", value)
+		}
+	}
+}
+
+func TestPostDirectiveAllowList(t *testing.T) {
+	if err := ParsePostDirective("SecAction \"id:1,phase:1,pass,nolog\""); err == nil {
+		t.Fatal("action line was accepted")
+	}
+	if err := ParsePostDirective("SecRuleRemoveById 949110"); err == nil {
+		t.Fatal("protected id was accepted")
+	}
+	if err := ParsePostDirective("SecRuleRemoveById 920100"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestIncludePathStaysInTheMount(t *testing.T) {
+	fsys := ruleFS{}
+	if _, err := fsys.Open(MountDir + "/../../etc/passwd"); err == nil {
+		t.Fatal("cleaned path left the mount")
+	}
+	if _, err := fsys.Open("/tmp/kubewaf/seclang/body"); err == nil {
+		t.Fatal("path outside the mount was accepted")
+	}
+	if _, err := fsys.Open(MountDir + "/body.conf"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestEmittedRuleMatchesTheChain(t *testing.T) {
+	rule := baseRule()
+	got, err := EmitRule(&rule)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(got, "id:100001") || !strings.Contains(got, "@rx") {
+		t.Fatal(got)
+	}
+}

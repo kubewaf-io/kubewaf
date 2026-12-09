@@ -44,10 +44,12 @@ exclusion:
 
 metrics:
   enabled: true
+  # -- Namespace allowed to scrape :8080. Empty leaves the port closed.
+  clientNamespace: ""
 
-# -- POST /v1/score for a Kyverno apiCall. Plain HTTP. The Service is <fullname>-score.
+# -- POST /v1/score for a Kyverno apiCall. Off unless enabled. The Service is <fullname>-score.
 score:
-  enabled: true
+  enabled: false
   # -- Container and Service port.
   port: 8090
   # -- Namespace allowed to call the score port. Kubernetes labels this automatically.

@@ -90,7 +90,7 @@ func TestV1Alpha1IncludeAndPolicy(t *testing.T) {
 	policy = policy.DeepCopy()
 	policy.Spec.PostDirectives = []string{"NotADirective 1"}
 	_, err := (&SecPolicyV1Alpha1{}).ValidateCreate(t.Context(), policy)
-	if err == nil || !strings.Contains(err.Error(), "unknown directive") {
+	if err == nil || !strings.Contains(err.Error(), "not allowed") {
 		t.Fatalf("post directive: %v", err)
 	}
 	policy = policy.DeepCopy()

@@ -158,7 +158,7 @@ const (
 // OperatorName is the API spelling of a SecLang operator.
 // Aliases (ipMatchF, pmf, strEq, strMatch) are accepted and emitted as the canonical token.
 
-// +kubebuilder:validation:Enum=beginsWith;contains;containsWord;detectSQLi;detectXSS;endsWith;eq;fuzzyHash;ge;geoLookup;gsbLookup;gt;inspectFile;ipMatch;ipMatchFromFile;ipMatchF;le;lt;pm;pmFromFile;pmf;rbl;rsub;rx;rxGlobal;streq;strEq;strmatch;strMatch;unconditionalMatch;validateByteRange;validateDTD;validateHash;validateSchema;validateUrlEncoding;validateUtf8Encoding;verifyCC;verifyCPF;verifySSN;verifySVNR;within
+// +kubebuilder:validation:Enum=beginsWith;contains;containsWord;detectSQLi;detectXSS;endsWith;eq;fuzzyHash;ge;geoLookup;gsbLookup;gt;ipMatch;ipMatchFromFile;ipMatchF;le;lt;pm;pmFromFile;pmf;rbl;rsub;rx;rxGlobal;streq;strEq;strmatch;strMatch;unconditionalMatch;validateByteRange;validateDTD;validateHash;validateSchema;validateUrlEncoding;validateUtf8Encoding;verifyCC;verifyCPF;verifySSN;verifySVNR;within
 type OperatorName string
 
 const (
@@ -174,7 +174,6 @@ const (
 	GeoLookup            OperatorName = "geoLookup"
 	GsbLookup            OperatorName = "gsbLookup"
 	Gt                   OperatorName = "gt"
-	InspectFile          OperatorName = "inspectFile"
 	IpMatch              OperatorName = "ipMatch"
 	IpMatchFromFile      OperatorName = "ipMatchFromFile"
 	IpMatchF             OperatorName = "ipMatchF"
@@ -253,7 +252,7 @@ const (
 
 // DisruptiveActionType is the single disruptive action on chain link 0.
 
-// +kubebuilder:validation:Enum=allow;block;deny;drop;pass;pause;proxy;redirect
+// +kubebuilder:validation:Enum=allow;block;deny;drop;pass;redirect
 type DisruptiveActionType string
 
 const (
@@ -262,8 +261,6 @@ const (
 	Deny     DisruptiveActionType = "deny"
 	Drop     DisruptiveActionType = "drop"
 	Pass     DisruptiveActionType = "pass"
-	Pause    DisruptiveActionType = "pause"
-	Proxy    DisruptiveActionType = "proxy"
 	Redirect DisruptiveActionType = "redirect"
 )
 
@@ -290,7 +287,7 @@ const (
 
 // NonDisruptiveActionType is a side-effect action. sanitize* names are aliases of sanitise*.
 
-// +kubebuilder:validation:Enum=append;prepend;auditlog;capture;ctl;deprecatevar;exec;expirevar;initcol;log;logdata;multiMatch;noauditlog;nolog;sanitiseArg;sanitizeArg;sanitiseMatched;sanitizeMatched;sanitiseMatchedBytes;sanitizeMatchedBytes;sanitiseRequestHeader;sanitizeRequestHeader;sanitiseResponseHeader;sanitizeResponseHeader;setenv;setrsc;setsid;setuid;setvar
+// +kubebuilder:validation:Enum=append;prepend;auditlog;capture;ctl;deprecatevar;expirevar;initcol;log;logdata;multiMatch;noauditlog;nolog;sanitiseArg;sanitizeArg;sanitiseMatched;sanitizeMatched;sanitiseMatchedBytes;sanitizeMatchedBytes;sanitiseRequestHeader;sanitizeRequestHeader;sanitiseResponseHeader;sanitizeResponseHeader;setrsc;setvar
 type NonDisruptiveActionType string
 
 const (
@@ -300,7 +297,6 @@ const (
 	Capture                NonDisruptiveActionType = "capture"
 	Ctl                    NonDisruptiveActionType = "ctl"
 	Deprecatevar           NonDisruptiveActionType = "deprecatevar"
-	Exec                   NonDisruptiveActionType = "exec"
 	Expirevar              NonDisruptiveActionType = "expirevar"
 	Initcol                NonDisruptiveActionType = "initcol"
 	Log                    NonDisruptiveActionType = "log"
@@ -318,16 +314,12 @@ const (
 	SanitizeRequestHeader  NonDisruptiveActionType = "sanitizeRequestHeader"
 	SanitiseResponseHeader NonDisruptiveActionType = "sanitiseResponseHeader"
 	SanitizeResponseHeader NonDisruptiveActionType = "sanitizeResponseHeader"
-	Setenv                 NonDisruptiveActionType = "setenv"
 	Setrsc                 NonDisruptiveActionType = "setrsc"
-	Setsid                 NonDisruptiveActionType = "setsid"
-	Setuid                 NonDisruptiveActionType = "setuid"
 	Setvar                 NonDisruptiveActionType = "setvar"
 )
 
 // CtlPrefixes are the ctl: value prefixes the compiler accepts.
 var CtlPrefixes = []string{
-	"ruleEngine",
 	"ruleRemoveById",
 	"ruleRemoveByTag",
 	"ruleRemoveByMsg",
@@ -381,7 +373,7 @@ func CanonicalOperator(name OperatorName) (string, bool) {
 
 func operatorKnown(name OperatorName) bool {
 	switch name {
-	case BeginsWith, Contains, ContainsWord, DetectSQLi, DetectXSS, EndsWith, Eq, FuzzyHash, Ge, GeoLookup, GsbLookup, Gt, InspectFile, IpMatch, IpMatchFromFile, IpMatchF, Le, Lt, Pm, PmFromFile, Pmf, Rbl, Rsub, Rx, RxGlobal, Streq, StrEq, Strmatch, StrMatch, UnconditionalMatch, ValidateByteRange, ValidateDTD, ValidateHash, ValidateSchema, ValidateUrlEncoding, ValidateUtf8Encoding, VerifyCC, VerifyCPF, VerifySSN, VerifySVNR, Within:
+	case BeginsWith, Contains, ContainsWord, DetectSQLi, DetectXSS, EndsWith, Eq, FuzzyHash, Ge, GeoLookup, GsbLookup, Gt, IpMatch, IpMatchFromFile, IpMatchF, Le, Lt, Pm, PmFromFile, Pmf, Rbl, Rsub, Rx, RxGlobal, Streq, StrEq, Strmatch, StrMatch, UnconditionalMatch, ValidateByteRange, ValidateDTD, ValidateHash, ValidateSchema, ValidateUrlEncoding, ValidateUtf8Encoding, VerifyCC, VerifyCPF, VerifySSN, VerifySVNR, Within:
 		return true
 	default:
 		return false
@@ -438,7 +430,7 @@ func CanonicalNonDisruptive(name NonDisruptiveActionType) (string, bool) {
 
 func nonDisruptiveKnown(name NonDisruptiveActionType) bool {
 	switch name {
-	case Append, Prepend, Auditlog, Capture, Ctl, Deprecatevar, Exec, Expirevar, Initcol, Log, Logdata, MultiMatch, Noauditlog, Nolog, SanitiseArg, SanitizeArg, SanitiseMatched, SanitizeMatched, SanitiseMatchedBytes, SanitizeMatchedBytes, SanitiseRequestHeader, SanitizeRequestHeader, SanitiseResponseHeader, SanitizeResponseHeader, Setenv, Setrsc, Setsid, Setuid, Setvar:
+	case Append, Prepend, Auditlog, Capture, Ctl, Deprecatevar, Expirevar, Initcol, Log, Logdata, MultiMatch, Noauditlog, Nolog, SanitiseArg, SanitizeArg, SanitiseMatched, SanitizeMatched, SanitiseMatchedBytes, SanitizeMatchedBytes, SanitiseRequestHeader, SanitizeRequestHeader, SanitiseResponseHeader, SanitizeResponseHeader, Setrsc, Setvar:
 		return true
 	default:
 		return false

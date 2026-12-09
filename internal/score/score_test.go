@@ -17,6 +17,7 @@ limitations under the License.
 package score
 
 import (
+	"strings"
 	"testing"
 
 	seclangv1alpha1 "github.com/kubewaf-io/kubewaf/api/seclang/v1alpha1"
@@ -123,6 +124,38 @@ func TestRangeRemovalAndTargetDigits(t *testing.T) {
 	}
 	if ids[2] {
 		t.Fatalf("digit inside the target was scored: %+v", got.Findings)
+	}
+}
+
+func TestEnforcementAndProtectedRemoval(t *testing.T) {
+	req, resp := true, true
+	action := seclangv1alpha1.SecAction{Spec: seclangv1alpha1.SecActionSpec{
+		Metadata: seclangv1alpha1.Metadata{ID: 1, Phase: 1},
+		Actions: &seclangv1alpha1.Actions{NonDisruptive: []seclangv1alpha1.NonDisruptiveAction{
+			{Type: seclangv1alpha1.Ctl, Value: "ruleEngine=Off"},
+			{Type: seclangv1alpha1.Ctl, Value: "ruleRemoveById=949110"},
+		}},
+	}}
+	got := Compute(Input{
+		Spec: wafv1alpha1.ProtectionSpec{
+			Mode: "Blocking", Inspection: "Full",
+			RequestBodyAccess: &req, ResponseBodyAccess: &resp,
+		},
+		CRS:     &seclangv1alpha1.CRSSpec{Paranoia: 4},
+		Sets:    []Included{{Kind: seclangv1alpha1.KindRuleSet, Name: "baseline"}},
+		Actions: []seclangv1alpha1.SecAction{action},
+	})
+	var enforcement, control bool
+	for _, f := range got.Findings {
+		if strings.Contains(f.Reason, "enforcement") {
+			enforcement = true
+		}
+		if strings.Contains(f.Reason, "protected") {
+			control = true
+		}
+	}
+	if !enforcement || !control || got.Grade == "A" || got.Grade == "B" || got.Value >= 60 {
+		t.Fatalf("%d %s %+v", got.Value, got.Grade, got.Findings)
 	}
 }
 

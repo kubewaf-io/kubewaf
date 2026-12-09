@@ -81,6 +81,37 @@ func TestChartIsTheV1Alpha1Operator(t *testing.T) {
 	if strings.Contains(s, "namespace: envoy-gateway-system") {
 		t.Fatal("default chart still creates an object in envoy-gateway-system")
 	}
+	if strings.Contains(s, "name: kubewaf-score") {
+		t.Fatal("score Service is rendered at the default values")
+	}
+	for _, want := range []string{
+		"v1a1exclusion.kubewaf.io",
+		"/validate-seclang-kubewaf-io-v1alpha1-exclusion",
+		"exclusions",
+		"v1a1crs.kubewaf.io",
+		"/validate-seclang-kubewaf-io-v1alpha1-crs",
+		"kind: NetworkPolicy",
+	} {
+		if !strings.Contains(s, want) {
+			t.Fatalf("rendered chart missing %q", want)
+		}
+	}
+	if strings.Contains(s, "port: 8080") && strings.Contains(s, "kind: NetworkPolicy") {
+		np := s[strings.Index(s, "kind: NetworkPolicy"):]
+		if end := strings.Index(np, "\n---"); end > 0 {
+			np = np[:end]
+		}
+		if strings.Contains(np, "port: 8080") {
+			t.Fatal("default NetworkPolicy opens metrics")
+		}
+	}
+	withScore, err := exec.Command(helm, "template", "kubewaf", dir, "--namespace", "kubewaf-system", "--set", "score.enabled=true").CombinedOutput()
+	if err != nil {
+		t.Fatal(string(withScore), err)
+	}
+	if !strings.Contains(string(withScore), "name: kubewaf-score") || !strings.Contains(string(withScore), "tokenreviews") {
+		t.Fatal("score.enabled did not render the Service and token review")
+	}
 	withRBAC, err := exec.Command(helm, "template", "kubewaf", dir, "--namespace", "waf-system", "--set", "proxyRBAC.enabled=true").CombinedOutput()
 	if err != nil {
 		t.Fatal(string(withRBAC), err)

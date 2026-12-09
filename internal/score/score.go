@@ -82,6 +82,8 @@ var Weights = struct {
 	LowAnomalyScore        int
 	SkipResponse           int
 	MethodOverride         int
+	EnforcementDisabled    int
+	ControlRemoval         int
 	ExampleMaxNumArgs      int
 	ExampleArgNameLength   int
 	ExampleArgLength       int
@@ -135,6 +137,8 @@ var Weights = struct {
 	LowAnomalyScore:       2,
 	SkipResponse:          5,
 	MethodOverride:        3,
+	EnforcementDisabled:   50,
+	ControlRemoval:        40,
 	ExampleMaxNumArgs:     255,
 	ExampleArgNameLength:  100,
 	ExampleArgLength:      400,
@@ -503,15 +507,22 @@ func idsInLine(line string, update bool, s scope, seen map[int]struct{}) []wafv1
 }
 
 func idFinding(prefix string, id int, s scope, seen map[int]struct{}) []wafv1alpha1.Finding {
+	if id <= 0 || id > 2147483647 {
+		return nil
+	}
+	id32 := int32(id)
+	if compile.ProtectedRule(id) {
+		return []wafv1alpha1.Finding{{
+			Points: int32(-Weights.ControlRemoval),
+			Reason: prefix + "removes a protected rule",
+			RuleID: &id32,
+		}}
+	}
 	base := removalPoints(id, seen)
 	if base == 0 {
 		return nil
 	}
 	points := scale(base, s)
-	if id <= 0 || id > 2147483647 {
-		return nil
-	}
-	id32 := int32(id)
 	return []wafv1alpha1.Finding{{
 		Points: int32(-points),
 		Reason: prefix + removalReason(id) + ": " + formula(base, s, points),
@@ -592,7 +603,21 @@ func operatorPath(name seclangv1alpha1.OperatorName) (int, string) {
 func ctlList(actions []seclangv1alpha1.NonDisruptiveAction, s scope, seen map[int]struct{}) []wafv1alpha1.Finding {
 	var out []wafv1alpha1.Finding
 	for _, action := range actions {
-		if action.Type != seclangv1alpha1.Ctl || !strings.HasPrefix(action.Value, "ruleRemove") {
+		if action.Type != seclangv1alpha1.Ctl {
+			continue
+		}
+		lower := strings.ToLower(strings.TrimSpace(action.Value))
+		if strings.HasPrefix(lower, "ruleengine=") {
+			arg := strings.TrimSpace(strings.TrimPrefix(lower, "ruleengine="))
+			if arg == "off" || arg == "detectiononly" {
+				out = append(out, wafv1alpha1.Finding{
+					Points: int32(-Weights.EnforcementDisabled),
+					Reason: "a rule changes enforcement",
+				})
+			}
+			continue
+		}
+		if !strings.HasPrefix(action.Value, "ruleRemove") {
 			continue
 		}
 		out = append(out, ctlFindings(action.Value, s, seen)...)

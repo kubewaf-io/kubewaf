@@ -41,6 +41,7 @@ spec:
             - --proxy-namespace={{ .Values.proxyNamespace }}
             - --enable-webhooks={{ .Values.webhooks.enabled }}
             - --protected-rules={{ join "," .Values.exclusion.protectedRules }}
+            - --zap-devel=false
             {{- if .Values.score.enabled }}
             - --score-bind-address=:{{ .Values.score.port }}
             {{- end }}

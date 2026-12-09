@@ -48,6 +48,10 @@
         "metrics": {
             "type": "object",
             "properties": {
+                "clientNamespace": {
+                    "description": "Namespace allowed to scrape :8080. Empty leaves the port closed.",
+                    "type": "string"
+                },
                 "enabled": {
                     "type": "boolean"
                 }
@@ -111,7 +115,7 @@
             "type": "object"
         },
         "score": {
-            "description": "POST /v1/score for a Kyverno apiCall. Plain HTTP. The Service is \u003cfullname\u003e-score.",
+            "description": "POST /v1/score for a Kyverno apiCall. Off unless enabled. The Service is \u003cfullname\u003e-score.",
             "type": "object",
             "properties": {
                 "clientNamespace": {

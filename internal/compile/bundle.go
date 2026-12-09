@@ -162,6 +162,9 @@ func Build(in Input) (Bundle, error) {
 		if strings.TrimSpace(d.Actions) == "" || strings.ContainsAny(d.Actions, "\n\r\"") {
 			return Bundle{}, fmt.Errorf("default action for phase %d must be a single raw action list", d.Phase)
 		}
+		if err := rejectDisallowed(d.Actions); err != nil {
+			return Bundle{}, err
+		}
 		before = append(before, fmt.Sprintf("SecDefaultAction \"phase:%d,%s\"", d.Phase, d.Actions))
 	}
 	for _, p := range pieces {
@@ -185,6 +188,9 @@ func Build(in Input) (Bundle, error) {
 	for _, line := range in.Policy.Spec.PostDirectives {
 		if strings.TrimSpace(line) == "" || strings.ContainsAny(line, "\n\r") {
 			return Bundle{}, fmt.Errorf("postDirectives entries must be single lines")
+		}
+		if err := rejectDisallowed(line); err != nil {
+			return Bundle{}, err
 		}
 		after = append(after, line)
 	}
@@ -238,6 +244,12 @@ func includePiece(inc *IncludeInput, path string) (string, error) {
 	if inc.Include.Spec.ConfigMapRef != nil {
 		if strings.TrimSpace(inc.Content) == "" {
 			return "", fmt.Errorf("include %s: configMap content is not resolved", inc.Include.Name)
+		}
+		if !underMount(path) {
+			return "", fmt.Errorf("include %s: path is outside the mount", inc.Include.Name)
+		}
+		if err := rejectDisallowed(inc.Content); err != nil {
+			return "", err
 		}
 		if err := checkMarker(inc.Include.Spec.MarkerAfter); err != nil {
 			return "", err

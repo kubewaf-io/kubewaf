@@ -1,8 +1,7 @@
-{{- if .Values.score.enabled }}
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: {{ include "kubewaf.fullname" . }}-score
+  name: {{ include "kubewaf.fullname" . }}
   labels:
     {{- include "kubewaf.labels" . | nindent 4 }}
 spec:
@@ -12,19 +11,15 @@ spec:
   policyTypes:
     - Ingress
   ingress:
-    # Kyverno apiCall.service. Other ports stay open so probes, metrics, and the webhook still work.
-    - from:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: {{ .Values.score.clientNamespace }}
-      ports:
-        - protocol: TCP
-          port: {{ .Values.score.port }}
     - ports:
         - protocol: TCP
           port: 8081
-    {{- if .Values.metrics.enabled }}
-    - ports:
+    {{- if and .Values.metrics.enabled .Values.metrics.clientNamespace }}
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.metrics.clientNamespace }}
+      ports:
         - protocol: TCP
           port: 8080
     {{- end }}
@@ -33,4 +28,12 @@ spec:
         - protocol: TCP
           port: 9443
     {{- end }}
-{{- end }}
+    {{- if .Values.score.enabled }}
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.score.clientNamespace }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.score.port }}
+    {{- end }}

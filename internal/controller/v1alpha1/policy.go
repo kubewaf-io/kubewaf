@@ -493,6 +493,9 @@ func (r *SecPolicyReconciler) requestsAll(ctx context.Context, _ client.Object) 
 
 func (r *SecPolicyReconciler) requestsForConfigMap(ctx context.Context, obj client.Object) []reconcile.Request {
 	if obj.GetName() == compile.ConfigMapName {
+		if obj.GetNamespace() != r.ProxyNamespace {
+			return nil
+		}
 		return r.requestsAll(ctx, obj)
 	}
 	return r.requestsInNamespace(ctx, obj)

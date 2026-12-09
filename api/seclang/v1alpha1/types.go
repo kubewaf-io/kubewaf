@@ -132,7 +132,11 @@ type ChainLink struct {
 // Emission: [!][&]NAME[:selector]
 type Target struct {
 	Name VariableName `json:"name"`
+	// Selector is one collection key. It is a single token.
 	// +optional
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=256
+	// +kubebuilder:validation:Pattern=`^[A-Za-z0-9_./|*^+?()\[\]{}=~!-]+$`
 	Selector string `json:"selector,omitempty"`
 	// +optional
 	Exclude bool `json:"exclude,omitempty"`
@@ -154,7 +158,7 @@ type Operator struct {
 // Actions is the SecLang action list minus metadata (those are Metadata)
 // and minus chain (the chain structure emits that).
 // +kubebuilder:validation:XValidation:rule="!has(self.flow) || self.flow.all(f, f.type != 'chain')",message="chain is emitted from the chain list, not from a flow action"
-// +kubebuilder:validation:XValidation:rule="!has(self.nonDisruptive) || self.nonDisruptive.all(a, (a.type in ['auditlog','capture','log','multiMatch','noauditlog','nolog','sanitiseMatched','sanitizeMatched'] && (!has(a.value) || size(a.value) == 0)) || a.type in ['sanitiseMatchedBytes','sanitizeMatchedBytes'] || (a.type in ['append','prepend','ctl','deprecatevar','exec','expirevar','initcol','logdata','sanitiseArg','sanitizeArg','sanitiseRequestHeader','sanitizeRequestHeader','sanitiseResponseHeader','sanitizeResponseHeader','setenv','setrsc','setsid','setuid','setvar'] && has(a.value) && size(a.value) > 0))",message="action value does not match the action type"
+// +kubebuilder:validation:XValidation:rule="!has(self.nonDisruptive) || self.nonDisruptive.all(a, (a.type in ['auditlog','capture','log','multiMatch','noauditlog','nolog','sanitiseMatched','sanitizeMatched'] && (!has(a.value) || size(a.value) == 0)) || a.type in ['sanitiseMatchedBytes','sanitizeMatchedBytes'] || (a.type in ['append','prepend','ctl','deprecatevar','expirevar','initcol','logdata','sanitiseArg','sanitizeArg','sanitiseRequestHeader','sanitizeRequestHeader','sanitiseResponseHeader','sanitizeResponseHeader','setrsc','setvar'] && has(a.value) && size(a.value) > 0))",message="action value does not match the action type"
 type Actions struct {
 	// +optional
 	Disruptive *DisruptiveAction `json:"disruptive,omitempty"`
@@ -169,11 +173,11 @@ type Actions struct {
 	NonDisruptive []NonDisruptiveAction `json:"nonDisruptive,omitempty"`
 }
 
-// +kubebuilder:validation:XValidation:rule="(self.type in ['deny','drop','block','pass'] && (!has(self.value) || size(self.value) == 0)) || (self.type == 'allow' && (!has(self.value) || size(self.value) == 0 || self.value == 'phase' || self.value == 'request')) || (self.type == 'pause' && has(self.value) && self.value.matches('^[0-9]+$')) || (self.type in ['proxy','redirect'] && has(self.value) && size(self.value) > 0)",message="disruptive action value does not match the action type"
+// +kubebuilder:validation:XValidation:rule="(self.type in ['deny','drop','block','pass'] && (!has(self.value) || size(self.value) == 0)) || (self.type == 'allow' && (!has(self.value) || size(self.value) == 0 || self.value == 'phase' || self.value == 'request')) || (self.type == 'redirect' && has(self.value) && size(self.value) > 0)",message="disruptive action value does not match the action type"
 type DisruptiveAction struct {
 	Type DisruptiveActionType `json:"type"`
-	// Value is the argument: allow:phase, allow:request, pause:<ms>,
-	// proxy:<url>, redirect:<url>. Empty for deny, drop, block, pass.
+	// Value is the argument: allow:phase, allow:request, or redirect:<url>.
+	// Empty for deny, drop, block, and pass.
 	// +optional
 	// +kubebuilder:validation:MaxLength=2048
 	Value string `json:"value,omitempty"`

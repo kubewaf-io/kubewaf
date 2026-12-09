@@ -104,9 +104,7 @@ func TestEnumConstantsRoundTrip(t *testing.T) {
 		rule := baseRule()
 		d := seclangv1alpha1.DisruptiveAction{Type: seclangv1alpha1.DisruptiveActionType(name)}
 		switch d.Type {
-		case seclangv1alpha1.Pause:
-			d.Value = "10"
-		case seclangv1alpha1.Proxy, seclangv1alpha1.Redirect:
+		case seclangv1alpha1.Redirect:
 			d.Value = "http://example.com/blocked"
 		case seclangv1alpha1.Allow:
 			d.Value = "phase"
@@ -281,7 +279,7 @@ func sampleActionValue(name string, optional bool) string {
 	}
 	switch name {
 	case "ctl":
-		return "ruleEngine=Off"
+		return "ruleRemoveById=920100"
 	case "append", "prepend":
 		return "tail"
 	case "logdata":
@@ -293,7 +291,7 @@ func sampleActionValue(name string, optional bool) string {
 
 func ctlSample(prefix string) string {
 	switch prefix {
-	case "ruleEngine", "auditEngine", "hashEngine", "hashEnforcement", "forceRequestBodyVariable", "requestBodyAccess", "responseBodyAccess", "forceResponseBodyVariable":
+	case "auditEngine", "hashEngine", "hashEnforcement", "forceRequestBodyVariable", "requestBodyAccess", "responseBodyAccess", "forceResponseBodyVariable":
 		return "Off"
 	case "ruleRemoveById":
 		return "920100"

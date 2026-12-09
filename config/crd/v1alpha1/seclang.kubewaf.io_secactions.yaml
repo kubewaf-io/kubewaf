@@ -91,14 +91,12 @@ spec:
                         - deny
                         - drop
                         - pass
-                        - pause
-                        - proxy
                         - redirect
                         type: string
                       value:
                         description: |-
-                          Value is the argument: allow:phase, allow:request, pause:<ms>,
-                          proxy:<url>, redirect:<url>. Empty for deny, drop, block, pass.
+                          Value is the argument: allow:phase, allow:request, or redirect:<url>.
+                          Empty for deny, drop, block, and pass.
                         maxLength: 2048
                         type: string
                     required:
@@ -109,9 +107,8 @@ spec:
                       rule: (self.type in ['deny','drop','block','pass'] && (!has(self.value)
                         || size(self.value) == 0)) || (self.type == 'allow' && (!has(self.value)
                         || size(self.value) == 0 || self.value == 'phase' || self.value
-                        == 'request')) || (self.type == 'pause' && has(self.value)
-                        && self.value.matches('^[0-9]+$')) || (self.type in ['proxy','redirect']
-                        && has(self.value) && size(self.value) > 0)
+                        == 'request')) || (self.type == 'redirect' && has(self.value)
+                        && size(self.value) > 0)
                   flow:
                     items:
                       properties:
@@ -149,7 +146,6 @@ spec:
                           - capture
                           - ctl
                           - deprecatevar
-                          - exec
                           - expirevar
                           - initcol
                           - log
@@ -167,10 +163,7 @@ spec:
                           - sanitizeRequestHeader
                           - sanitiseResponseHeader
                           - sanitizeResponseHeader
-                          - setenv
                           - setrsc
-                          - setsid
-                          - setuid
                           - setvar
                           type: string
                         value:
@@ -189,7 +182,7 @@ spec:
                   rule: '!has(self.nonDisruptive) || self.nonDisruptive.all(a, (a.type
                     in [''auditlog'',''capture'',''log'',''multiMatch'',''noauditlog'',''nolog'',''sanitiseMatched'',''sanitizeMatched'']
                     && (!has(a.value) || size(a.value) == 0)) || a.type in [''sanitiseMatchedBytes'',''sanitizeMatchedBytes'']
-                    || (a.type in [''append'',''prepend'',''ctl'',''deprecatevar'',''exec'',''expirevar'',''initcol'',''logdata'',''sanitiseArg'',''sanitizeArg'',''sanitiseRequestHeader'',''sanitizeRequestHeader'',''sanitiseResponseHeader'',''sanitizeResponseHeader'',''setenv'',''setrsc'',''setsid'',''setuid'',''setvar'']
+                    || (a.type in [''append'',''prepend'',''ctl'',''deprecatevar'',''expirevar'',''initcol'',''logdata'',''sanitiseArg'',''sanitizeArg'',''sanitiseRequestHeader'',''sanitizeRequestHeader'',''sanitiseResponseHeader'',''sanitizeResponseHeader'',''setrsc'',''setvar'']
                     && has(a.value) && size(a.value) > 0))'
               markerAfter:
                 maxLength: 64

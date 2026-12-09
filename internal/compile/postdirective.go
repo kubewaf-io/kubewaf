@@ -38,8 +38,14 @@ func ParsePostDirective(line string) error {
 	}
 	switch strings.ToLower(name) {
 	case "secruleremovebyid":
-		if err := requireIDs(args); err != nil {
+		ids, err := ParseRuleIDs(strings.Join(args, " "), false)
+		if err != nil {
 			return fmt.Errorf("%s: %w", line, err)
+		}
+		for _, id := range ids {
+			if ProtectedRule(id) {
+				return fmt.Errorf("%s: cannot change a protected rule", line)
+			}
 		}
 		return nil
 	case "secruleremovebytag", "secruleremovebymsg":
@@ -52,10 +58,7 @@ func ParsePostDirective(line string) error {
 	case "secruleupdatetargetbytag", "secruleupdatetargetbymsg":
 		return validateUpdateByName(line, name, args)
 	default:
-		if err := Parse(line); err != nil {
-			return fmt.Errorf("%s: %w", line, err)
-		}
-		return nil
+		return fmt.Errorf("%s: directive is not allowed", line)
 	}
 }
 

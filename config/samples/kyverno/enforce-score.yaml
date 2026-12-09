@@ -1,6 +1,9 @@
 # Enforce scores the Protection in the admission request.
+# The chart leaves the score Service off until score.enabled is true.
 # POST http://kubewaf-score.kubewaf-system.svc:8090/v1/score
 # Change the host when the Helm release name or namespace differs.
+# Set scoreToken to a bearer token for a subject that can get Protections
+# in the object's namespace.
 # DELETE is not matched. A status update does not change spec, so the precondition skips it.
 apiVersion: kyverno.io/v1
 kind: ClusterPolicy
@@ -28,11 +31,17 @@ spec:
             operator: NotEquals
             value: "{{ request.oldObject.spec }}"
       context:
+        - name: scoreToken
+          variable:
+            value: ""
         - name: posture
           apiCall:
             method: POST
             service:
               url: http://kubewaf-score.kubewaf-system.svc:8090/v1/score
+            headers:
+              - key: Authorization
+                value: "Bearer {{ scoreToken }}"
             data:
               - key: object
                 value: "{{ request.object }}"

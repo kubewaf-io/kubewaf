@@ -69,7 +69,7 @@ func main() {
 	var protectedRules string
 	flag.StringVar(&protectedRules, "protected-rules", compile.DefaultProtectedRules,
 		"comma-separated rule ids or ranges an Exclusion cannot remove")
-	opts := zap.Options{Development: true}
+	opts := zap.Options{Development: false}
 	opts.BindFlags(flag.CommandLine)
 	flag.Parse()
 	if err := compile.SetProtectedRules(protectedRules); err != nil {
@@ -143,7 +143,14 @@ func main() {
 		}
 	}
 	if scoreAddr != "" {
-		if err := mgr.Add(&scoreapi.Server{BindAddress: scoreAddr, Client: mgr.GetClient()}); err != nil {
+		gate, err := scoreapi.NewKubernetesGate(mgr.GetConfig(), mgr.GetScheme())
+		if err != nil {
+			setupLog.Error(err, "score endpoint")
+			os.Exit(1)
+		}
+		if err := mgr.Add(&scoreapi.Server{
+			BindAddress: scoreAddr, Client: mgr.GetClient(), RequireAuth: true, Gate: gate,
+		}); err != nil {
 			setupLog.Error(err, "score endpoint")
 			os.Exit(1)
 		}

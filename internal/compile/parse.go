@@ -63,7 +63,7 @@ func (r ruleFS) Open(name string) (fs.File, error) {
 	if c, ok := r.lookup(path.Base(name)); ok {
 		return newMemFile(name, c), nil
 	}
-	if strings.HasPrefix(name, "@") || strings.HasPrefix(strings.TrimPrefix(name, "/"), "@") || strings.Contains(name, "kubewaf/seclang/") {
+	if strings.HasPrefix(name, "@") || strings.HasPrefix(strings.TrimPrefix(name, "/"), "@") || underMount(name) {
 		return newMemFile(name, ""), nil
 	}
 	return nil, fs.ErrNotExist

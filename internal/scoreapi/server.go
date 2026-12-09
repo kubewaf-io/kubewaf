@@ -40,9 +40,13 @@ import (
 const path = "/v1/score"
 
 // Server is a controller-runtime Runnable. It runs on every replica.
+// When RequireAuth is set, Gate must accept the caller before the body is scored.
 type Server struct {
 	BindAddress string
 	Client      client.Client
+	RequireAuth bool
+	Gate        Gate
+	limit       limiter
 }
 
 // NeedLeaderElection keeps the endpoint up on replicas that are not the leader.
@@ -95,7 +99,28 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		write(w, http.StatusOK, response{Findings: []wafv1alpha1.Finding{}, Error: "metadata.namespace is required"})
 		return
 	}
-	in, sets, ok, _, message := v1alpha1.ResolveProtection(r.Context(), s.Client, obj)
+	reader := s.Client
+	if s.RequireAuth {
+		token := bearer(r.Header.Get("Authorization"))
+		if s.limit.limit == 0 {
+			s.limit.limit = 30
+		}
+		if token == "" || s.Gate == nil {
+			write(w, http.StatusUnauthorized, response{Findings: []wafv1alpha1.Finding{}, Error: "denied"})
+			return
+		}
+		if !s.limit.allow(token, time.Now()) {
+			write(w, http.StatusTooManyRequests, response{Findings: []wafv1alpha1.Finding{}, Error: "denied"})
+			return
+		}
+		c, err := s.Gate.Allow(r.Context(), token, obj.Namespace)
+		if err != nil {
+			write(w, http.StatusForbidden, response{Findings: []wafv1alpha1.Finding{}, Error: "denied"})
+			return
+		}
+		reader = c
+	}
+	in, sets, ok, _, message := v1alpha1.ResolveProtection(r.Context(), reader, obj)
 	if !ok {
 		write(w, http.StatusOK, response{Findings: []wafv1alpha1.Finding{}, Error: message})
 		return
