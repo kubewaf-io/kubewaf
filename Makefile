@@ -285,7 +285,8 @@ endif
 KO_PLATFORM     ?= $(GOOS)/$(GOARCH)
 KOCACHE         ?= /tmp/ko-cache
 # KO_TAGS_OVERRIDE is the whole tag list. Preview releases set it to the
-# sha tag so "latest" is not pushed. An empty value keeps the release default.
+# sha tag so "latest" is not pushed. An empty value keeps the release default:
+# latest, the git tag (v1.2.3), and that tag without the leading v.
 ifdef KO_TAGS_OVERRIDE
 KO_TAGS         := $(KO_TAGS_OVERRIDE)
 else
@@ -293,6 +294,12 @@ KO_TAGS         ?= "latest"
 
 ifdef VERSION
 KO_TAGS         := $(KO_TAGS),$(VERSION)
+# Chart.appVersion has no leading v. Tag that form too when VERSION is a v*
+# git tag, so the chart default image tag resolves. latest and the v* tag stay.
+KO_BARE_VERSION := $(patsubst v%,%,$(VERSION))
+ifneq ($(KO_BARE_VERSION),$(VERSION))
+KO_TAGS         := $(KO_TAGS),$(KO_BARE_VERSION)
+endif
 endif
 endif
 

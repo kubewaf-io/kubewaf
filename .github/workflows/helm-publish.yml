@@ -5,16 +5,62 @@ on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Existing git tag to package, with its leading v (for example v0.2.0-beta.1). The chart version, appVersion, and OCI tag drop that v."
+        required: true
+        type: string
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'workflow_dispatch' && inputs.version || github.ref }}
   cancel-in-progress: true
 
-# Tag release. The OCI tag and appVersion are the git tag (v1.2.3), which is
-# also the operator image tag. Preview releases call publish-charts.yml with a
-# semver prerelease and a matching sha image tag.
+# Tag release. github.ref_name is v1.2.3. The chart version, appVersion, and
+# OCI tag drop the leading v (1.2.3). The operator image tag is unchanged.
+# workflow_dispatch republishes one existing tag and checks that tag out.
+# Preview releases call publish-charts.yml with a semver prerelease and a
+# matching sha image tag.
 jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      chart_version: ${{ steps.v.outputs.chart_version }}
+      app_version: ${{ steps.v.outputs.app_version }}
+      ref: ${{ steps.v.outputs.ref }}
+    steps:
+      - id: v
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ github.event.inputs.version }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            raw="$INPUT_VERSION"
+          else
+            raw="$REF_NAME"
+          fi
+          bare="${raw#v}"
+          if ! printf '%s\n' "$bare" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$'; then
+            echo "refusing chart version: ${bare}" >&2
+            exit 1
+          fi
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            ref="v${bare}"
+          else
+            ref="$SHA"
+          fi
+          echo "chart_version=${bare}" >> "$GITHUB_OUTPUT"
+          echo "app_version=${bare}" >> "$GITHUB_OUTPUT"
+          echo "ref=${ref}" >> "$GITHUB_OUTPUT"
+          echo "Chart oci tag ${bare} from ${ref}" >> "$GITHUB_STEP_SUMMARY"
+
   publish:
+    needs: resolve
     permissions:
       contents: read
       id-token: write
@@ -22,5 +68,6 @@ jobs:
       actions: read
     uses: ./.github/workflows/publish-charts.yml
     with:
-      chart-version: ${{ github.ref_name }}
-      app-version: ${{ github.ref_name }}
+      chart-version: ${{ needs.resolve.outputs.chart_version }}
+      app-version: ${{ needs.resolve.outputs.app_version }}
+      checkout-ref: ${{ needs.resolve.outputs.ref }}

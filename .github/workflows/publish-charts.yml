@@ -1,8 +1,9 @@
 name: Publish charts (reusable)
 
 # Publishes charts/kubewaf to oci://ghcr.io/<org>/charts/kubewaf:<chart-version>,
-# signs it, and emits SLSA provenance. app-version is the image tag the chart
-# pulls when image.tag is empty.
+# signs it, and emits SLSA provenance. A leading v on chart-version or
+# app-version is removed, so a git tag v1.2.3 is published as 1.2.3.
+# app-version is the image tag the chart pulls when image.tag is empty.
 permissions: {}
 
 on:
@@ -13,9 +14,14 @@ on:
         required: true
         type: string
       app-version:
-        description: "Chart appVersion. The operator image tag."
+        description: "Chart appVersion. The operator image tag. A leading v is removed."
         required: true
         type: string
+      checkout-ref:
+        description: "Git commit or v* tag to package. Empty checks out the workflow SHA."
+        required: false
+        type: string
+        default: ""
 
 jobs:
   publish-helm-oci:
@@ -31,7 +37,48 @@ jobs:
           - name: kubewaf
             path: charts/kubewaf
     steps:
+      - name: Normalize chart version
+        id: ver
+        env:
+          CHART_VERSION: ${{ inputs.chart-version }}
+          APP_VERSION: ${{ inputs.app-version }}
+          CHECKOUT_REF: ${{ inputs.checkout-ref }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          chart="${CHART_VERSION#v}"
+          app="${APP_VERSION#v}"
+          if ! printf '%s\n' "$chart" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$'; then
+            echo "refusing chart version: ${chart}" >&2
+            exit 1
+          fi
+          case "$app" in
+            ""|latest|main|master)
+              echo "refusing appVersion: ${app}" >&2
+              exit 1
+              ;;
+          esac
+          if ! printf '%s\n' "$app" | grep -Eq '^[0-9A-Za-z][0-9A-Za-z._+-]*$'; then
+            echo "refusing appVersion: ${app}" >&2
+            exit 1
+          fi
+          if [ -n "${CHECKOUT_REF}" ]; then
+            ref="$CHECKOUT_REF"
+          else
+            ref="$SHA"
+          fi
+          if ! printf '%s\n' "$ref" | grep -Eq '^[0-9a-f]{40}$|^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$'; then
+            echo "refusing checkout ref: ${ref}" >&2
+            exit 1
+          fi
+          echo "chart_version=${chart}" >> "$GITHUB_OUTPUT"
+          echo "app_version=${app}" >> "$GITHUB_OUTPUT"
+          echo "ref=${ref}" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.ver.outputs.ref }}
+      - name: Record packaged commit
+        run: git rev-parse HEAD
       - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
         with:
           version: v3.18.4
@@ -44,8 +91,8 @@ jobs:
           repository: ${{ github.repository_owner }}/charts
           name: ${{ matrix.name }}
           path: ${{ matrix.path }}
-          version: ${{ inputs.chart-version }}
-          app-version: ${{ inputs.app-version }}
+          version: ${{ steps.ver.outputs.chart_version }}
+          app-version: ${{ steps.ver.outputs.app_version }}
           registry-username: ${{ github.actor }}
           registry-password: ${{ secrets.GITHUB_TOKEN }}
           update-dependencies: "true"
@@ -55,8 +102,8 @@ jobs:
         run: |
           mkdir -p digests
           echo -n "${{ steps.helm_publish.outputs.digest }}" > "digests/${{ matrix.name }}.digest"
-          echo "Published oci://ghcr.io/${{ github.repository_owner }}/charts/${{ matrix.name }}:${{ inputs.chart-version }}"
-          echo "appVersion=${{ inputs.app-version }}"
+          echo "Published oci://ghcr.io/${{ github.repository_owner }}/charts/${{ matrix.name }}:${{ steps.ver.outputs.chart_version }}"
+          echo "appVersion=${{ steps.ver.outputs.app_version }}"
           echo "digest=$(cat digests/${{ matrix.name }}.digest)"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

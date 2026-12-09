@@ -11,7 +11,8 @@ concurrency:
   cancel-in-progress: true
 
 # Tag release. KO_TAGS_OVERRIDE is left empty, so the image is tagged with the
-# git tag and latest. Preview releases call publish-images.yml directly.
+# git tag, that tag without a leading v, and latest. Preview releases call
+# publish-images.yml directly.
 jobs:
   publish:
     permissions:
