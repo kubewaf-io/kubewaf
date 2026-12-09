@@ -82,3 +82,112 @@ Blocks per 1k requests and reported false positives are not in the score yet.
 ```promql
 topk(20, kubewaf_protection_score)
 ```
+
+## Enforcing a cluster floor with Kyverno
+
+kubeWAF does not ship a cluster policy CRD. A tenant floor is a Kyverno `ClusterPolicy` on `Protection`. This is not a chart template. Install Kyverno yourself and apply the policy.
+
+Admission can require `spec.mode: Blocking`, `spec.crs.paranoia >= 2`, and refuse `spec.crs.removeIds` entries `941100`, `941110`, `942100`, `932100`, `932110`, and `930100`. The namespace selector is `projectcapsule.dev/tenant: buttah-cloud`. An omitted mode is treated as `Blocking` and an omitted paranoia as `1`, which matches the CRD defaults, so paranoia must be set to 2 or higher.
+
+```yaml
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: kubewaf-protection-floor
+spec:
+  validationFailureAction: Enforce
+  background: true
+  rules:
+    - name: blocking-paranoia-and-floor-rules
+      match:
+        any:
+          - resources:
+              kinds:
+                - waf.kubewaf.io/v1alpha1/Protection
+              namespaceSelector:
+                matchExpressions:
+                  - key: projectcapsule.dev/tenant
+                    operator: In
+                    values:
+                      - buttah-cloud
+      validate:
+        message: >-
+          Protections in this tenant must set mode Blocking, crs.paranoia >= 2,
+          and must not remove 941100, 941110, 942100, 932100, 932110, or 930100.
+        deny:
+          conditions:
+            any:
+              - key: "{{ request.object.spec.mode || 'Blocking' }}"
+                operator: NotEquals
+                value: Blocking
+              - key: "{{ request.object.spec.crs.paranoia || `1` }}"
+                operator: LessThan
+                value: 2
+              - key: "{{ request.object.spec.crs.removeIds || `[]` }}"
+                operator: AnyIn
+                value: [941100, 941110, 942100, 932100, 932110, 930100]
+```
+
+Optional: append the baseline `RuleSet` when it is not already listed. Delete this rule if app teams should opt in themselves. `ruleSetRefs` must already be an array; when it is absent, use `op: add` on `/spec/ruleSetRefs` with a one-element array instead of `/-`.
+
+```yaml
+    - name: append-baseline-ruleset
+      match:
+        any:
+          - resources:
+              kinds:
+                - waf.kubewaf.io/v1alpha1/Protection
+              namespaceSelector:
+                matchExpressions:
+                  - key: projectcapsule.dev/tenant
+                    operator: In
+                    values:
+                      - buttah-cloud
+      preconditions:
+        all:
+          - key: "{{ request.object.spec.ruleSetRefs[?name == 'baseline'] | length(@) }}"
+            operator: Equals
+            value: 0
+      mutate:
+        patchesJson6902: |-
+          - op: add
+            path: /spec/ruleSetRefs/-
+            value:
+              group: seclang.kubewaf.io
+              kind: RuleSet
+              name: baseline
+              namespace: waf-security
+```
+
+`status.score` is written by the controller after the object is accepted, so admission cannot enforce it. A background policy can only audit it. `validationFailureAction: Audit` with `background: true` records misses in Kyverno policy reports. It does not reject the create.
+
+```yaml
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: kubewaf-score-audit
+spec:
+  validationFailureAction: Audit
+  background: true
+  rules:
+    - name: score-at-least-70
+      match:
+        any:
+          - resources:
+              kinds:
+                - waf.kubewaf.io/v1alpha1/Protection
+              namespaceSelector:
+                matchExpressions:
+                  - key: projectcapsule.dev/tenant
+                    operator: In
+                    values:
+                      - buttah-cloud
+      validate:
+        message: status.score.value is below 70. This is a report, not an admission deny.
+        deny:
+          conditions:
+            all:
+              - key: "{{ request.object.status.score.value || `0` }}"
+                operator: LessThan
+                value: 70
+```

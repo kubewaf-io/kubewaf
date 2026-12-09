@@ -1,6 +1,5 @@
 # Security team namespace. App teams attach baseline through a ReferenceGrant
 # whose from.kind is Protection. ClusterRuleSet presets need no grant.
-# ClusterProtectionPolicy is not in this sample.
 apiVersion: v1
 kind: Namespace
 metadata:
