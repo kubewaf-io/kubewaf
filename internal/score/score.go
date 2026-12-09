@@ -22,6 +22,7 @@ package score
 
 import (
 	"io/fs"
+	"math"
 	"strconv"
 	"strings"
 	"sync"
@@ -35,9 +36,15 @@ import (
 )
 
 // Weights is the only table the score uses.
+// The best posture is paranoia 4, Blocking, Full, both bodies, and a baseline
+// RuleSet: 45+15+10+8+7+15 = 100.
 // Removal columns are CRITICAL, ERROR, WARNING, NOTICE.
 // A lower paranoia level costs more, because those rules are the floor.
 // An unknown CRS id costs UnknownRemoval.
+// CatchAllTag is OWASP_CRS and paranoia-level/*. Every other tag, including
+// attack-*, costs SpecificTag.
+// An exclusion cost is the base times the scope factors, rounded half-up,
+// with a minimum of 1. A looser path uses the larger factor.
 // Replacing a CRS with a lower paranoia level costs ParanoiaDecrease once
 // per overridden object. An override that does not lower paranoia costs nothing.
 var Weights = struct {
@@ -49,25 +56,28 @@ var Weights = struct {
 	RequestBody      int
 	ResponseBody     int
 	Baseline         int
-	TagExclusion     int
-	IDExclusion      int
-	PathExclusion    int
 	UnknownRemoval   int
+	CatchAllTag      int
+	SpecificTag      int
 	ParanoiaDecrease int
 	Removal          [5][4]int
+	Target           float64
+	ExactPath        float64
+	PrefixPath       float64
+	RegexPath        float64
+	Methods          float64
 }{
-	Paranoia:         [5]int{0, 10, 20, 30, 40},
-	Blocking:         8,
-	DetectionOnly:    2,
-	Full:             6,
-	RequestOnly:      2,
-	RequestBody:      3,
-	ResponseBody:     3,
-	Baseline:         10,
-	TagExclusion:     5,
-	IDExclusion:      2,
-	PathExclusion:    1,
+	Paranoia:         [5]int{0, 20, 30, 38, 45},
+	Blocking:         15,
+	DetectionOnly:    3,
+	Full:             10,
+	RequestOnly:      4,
+	RequestBody:      8,
+	ResponseBody:     7,
+	Baseline:         15,
 	UnknownRemoval:   3,
+	CatchAllTag:      12,
+	SpecificTag:      8,
 	ParanoiaDecrease: 2,
 	Removal: [5][4]int{
 		{},
@@ -76,6 +86,11 @@ var Weights = struct {
 		{4, 3, 3, 2},
 		{2, 2, 1, 1},
 	},
+	Target:     0.4,
+	ExactPath:  0.5,
+	PrefixPath: 0.6,
+	RegexPath:  0.75,
+	Methods:    0.8,
 }
 
 var protectionScore = prometheus.NewGaugeVec(prometheus.GaugeOpts{
@@ -189,10 +204,10 @@ func Compute(in Input) Result {
 		findings = append(findings, exclusionFindings(&in.Exclusions[i], seen)...)
 	}
 	for _, line := range in.Spec.PostDirectives {
-		findings = append(findings, directiveFindings(line, false, seen)...)
+		findings = append(findings, directiveFindings(line, scope{}, seen)...)
 	}
 	for i := range in.Actions {
-		findings = append(findings, actionFindings(&in.Actions[i], false, seen)...)
+		findings = append(findings, actionFindings(&in.Actions[i], scope{}, seen)...)
 	}
 	for i := range in.Rules {
 		findings = append(findings, ruleFindings(&in.Rules[i], seen)...)
@@ -236,35 +251,114 @@ func crsOverrideFindings(in Input, level int32) []wafv1alpha1.Finding {
 	return out
 }
 
+// scope is how narrowly an exclusion applies. An empty scope has factor 1.
+type scope struct {
+	targets bool
+	path    string // exact, prefix, regex, or empty
+	methods bool
+}
+
+func (s scope) factor() float64 {
+	f := 1.0
+	if s.targets {
+		f *= Weights.Target
+	}
+	switch s.path {
+	case "exact":
+		f *= Weights.ExactPath
+	case "prefix":
+		f *= Weights.PrefixPath
+	case "regex":
+		f *= Weights.RegexPath
+	}
+	if s.methods {
+		f *= Weights.Methods
+	}
+	return f
+}
+
+func scale(base int, s scope) int {
+	if base <= 0 {
+		return 0
+	}
+	n := int(math.Round(float64(base) * s.factor()))
+	if n < 1 {
+		return 1
+	}
+	return n
+}
+
+func formula(base int, s scope, points int) string {
+	text := strconv.Itoa(base)
+	if s.targets {
+		text += " x target " + factorText(Weights.Target)
+	}
+	switch s.path {
+	case "exact":
+		text += " x exact path " + factorText(Weights.ExactPath)
+	case "prefix":
+		text += " x prefix path " + factorText(Weights.PrefixPath)
+	case "regex":
+		text += " x regex path " + factorText(Weights.RegexPath)
+	}
+	if s.methods {
+		text += " x methods " + factorText(Weights.Methods)
+	}
+	return text + " = " + strconv.Itoa(points)
+}
+
+func factorText(v float64) string {
+	return strconv.FormatFloat(v, 'f', -1, 64)
+}
+
 func exclusionFindings(obj *seclangv1alpha1.Exclusion, seen map[int]struct{}) []wafv1alpha1.Finding {
 	if obj.Spec.ExpiresAt != nil && !obj.Spec.ExpiresAt.Time.After(time.Now()) {
 		return nil
 	}
+	s := exclusionScope(obj.Spec)
 	name := obj.Namespace + "/" + obj.Name
-	scoped := obj.Spec.Match != nil && (len(obj.Spec.Match.Paths) > 0 || len(obj.Spec.Match.Methods) > 0) && len(obj.Spec.Targets) > 0
-	if scoped {
-		return []wafv1alpha1.Finding{{
-			Points: int32(-Weights.PathExclusion),
-			Reason: "path-scoped exclusion " + name,
-		}}
-	}
 	var out []wafv1alpha1.Finding
 	for _, id := range obj.Spec.Rules.IDs {
-		points := removalPoints(int(id), seen)
-		if points == 0 {
-			continue
-		}
-		id32 := id
-		out = append(out, wafv1alpha1.Finding{
-			Points: int32(-points), Reason: "exclusion " + name + " " + removalReason(int(id)), RuleID: &id32,
-		})
+		out = append(out, idFinding("exclusion "+name+" ", int(id), s, seen)...)
 	}
 	for _, tag := range obj.Spec.Rules.Tags {
-		out = append(out, wafv1alpha1.Finding{
-			Points: int32(-Weights.TagExclusion), Reason: "exclusion " + name + " removes tag " + tag,
-		})
+		out = append(out, tagFinding("exclusion "+name+" removes tag "+tag, tag, s)...)
 	}
 	return out
+}
+
+func exclusionScope(spec seclangv1alpha1.ExclusionSpec) scope {
+	s := scope{targets: len(spec.Targets) > 0}
+	if spec.Match == nil {
+		return s
+	}
+	s.path = loosestPath(spec.Match.Paths)
+	s.methods = len(spec.Match.Methods) > 0
+	return s
+}
+
+func loosestPath(paths []seclangv1alpha1.ExclusionPath) string {
+	best, kind := 0, ""
+	for _, p := range paths {
+		rank, name := pathRank(p)
+		if rank > best {
+			best, kind = rank, name
+		}
+	}
+	return kind
+}
+
+func pathRank(p seclangv1alpha1.ExclusionPath) (int, string) {
+	switch {
+	case p.Regex != "":
+		return 3, "regex"
+	case p.Prefix != "":
+		return 2, "prefix"
+	case p.Exact != "":
+		return 1, "exact"
+	default:
+		return 0, ""
+	}
 }
 
 func grade(v int32) string {
@@ -300,8 +394,6 @@ func boolDefault(v *bool, def bool) bool {
 	}
 	return *v
 }
-
-func int32ptr(v int32) *int32 { return &v }
 
 func removalPoints(id int, seen map[int]struct{}) int {
 	if id < 1 {
@@ -345,110 +437,159 @@ func severityColumn(sev string) int {
 	}
 }
 
-func directiveFindings(line string, pathScoped bool, seen map[int]struct{}) []wafv1alpha1.Finding {
+func directiveFindings(line string, s scope, seen map[int]struct{}) []wafv1alpha1.Finding {
 	line = strings.TrimSpace(line)
 	switch {
 	case strings.HasPrefix(line, "SecRuleRemoveById "):
-		return idFindings(line, pathScoped, seen)
+		return idsInLine(strings.TrimPrefix(line, "SecRuleRemoveById "), s, seen)
 	case strings.HasPrefix(line, "SecRuleRemoveByTag "):
-		return []wafv1alpha1.Finding{{Points: int32(-Weights.TagExclusion), Reason: "removes tag " + strings.TrimPrefix(line, "SecRuleRemoveByTag ")}}
+		tag := strings.TrimSpace(strings.TrimPrefix(line, "SecRuleRemoveByTag "))
+		return tagFinding("removes tag "+tag, tag, s)
 	case strings.HasPrefix(line, "SecRuleUpdateTargetByTag "):
-		return []wafv1alpha1.Finding{{Points: int32(-cost(pathScoped, true)), Reason: "global exclusion " + strings.TrimPrefix(line, "SecRuleUpdateTargetByTag ")}}
+		s.targets = true
+		tag := firstField(strings.TrimPrefix(line, "SecRuleUpdateTargetByTag "))
+		return tagFinding("removes tag "+tag, tag, s)
 	case strings.HasPrefix(line, "SecRuleUpdateTargetById "):
-		return []wafv1alpha1.Finding{{Points: int32(-cost(pathScoped, false)), Reason: "excludes targets via " + strings.TrimPrefix(line, "SecRuleUpdateTargetById ")}}
+		s.targets = true
+		return idsInLine(strings.TrimPrefix(line, "SecRuleUpdateTargetById "), s, seen)
 	default:
 		if strings.Contains(line, "ctl:ruleRemove") || strings.Contains(line, "ctl:'ruleRemove") {
-			return ctlFindings(ctlValue(line), pathScoped, seen)
+			return ctlFindings(ctlValue(line), s, seen)
 		}
 	}
 	return nil
 }
 
-func cost(pathScoped, tagWide bool) int {
-	if pathScoped {
-		return Weights.PathExclusion
-	}
-	if tagWide {
-		return Weights.TagExclusion
-	}
-	return Weights.IDExclusion
-}
-
-func idFindings(line string, pathScoped bool, seen map[int]struct{}) []wafv1alpha1.Finding {
+func idsInLine(line string, s scope, seen map[int]struct{}) []wafv1alpha1.Finding {
 	var out []wafv1alpha1.Finding
 	for _, id := range intsIn(line) {
-		points := removalPoints(id, seen)
-		if pathScoped {
-			if points == 0 {
-				continue
-			}
-			points = Weights.PathExclusion
-		}
-		if points == 0 {
-			continue
-		}
-		id32 := int32(id)
-		out = append(out, wafv1alpha1.Finding{Points: int32(-points), Reason: removalReason(id), RuleID: &id32})
+		out = append(out, idFinding("", id, s, seen)...)
 	}
 	return out
 }
 
-func actionFindings(action *seclangv1alpha1.SecAction, pathScoped bool, seen map[int]struct{}) []wafv1alpha1.Finding {
+func idFinding(prefix string, id int, s scope, seen map[int]struct{}) []wafv1alpha1.Finding {
+	base := removalPoints(id, seen)
+	if base == 0 {
+		return nil
+	}
+	points := scale(base, s)
+	id32 := int32(id)
+	return []wafv1alpha1.Finding{{
+		Points: int32(-points),
+		Reason: prefix + removalReason(id) + ": " + formula(base, s, points),
+		RuleID: &id32,
+	}}
+}
+
+func tagFinding(lead, tag string, s scope) []wafv1alpha1.Finding {
+	base := tagBase(tag)
+	points := scale(base, s)
+	return []wafv1alpha1.Finding{{
+		Points: int32(-points),
+		Reason: lead + ": " + formula(base, s, points),
+	}}
+}
+
+func tagBase(tag string) int {
+	if tag == "OWASP_CRS" || strings.HasPrefix(tag, "paranoia-level/") {
+		return Weights.CatchAllTag
+	}
+	return Weights.SpecificTag
+}
+
+func actionFindings(action *seclangv1alpha1.SecAction, s scope, seen map[int]struct{}) []wafv1alpha1.Finding {
 	if action.Spec.Actions == nil {
 		return nil
 	}
-	return ctlList(action.Spec.Actions.NonDisruptive, pathScoped, seen)
+	return ctlList(action.Spec.Actions.NonDisruptive, s, seen)
 }
 
 func ruleFindings(rule *seclangv1alpha1.SecRule, seen map[int]struct{}) []wafv1alpha1.Finding {
-	path := false
+	s := scope{path: rulePath(rule)}
 	var ctls []seclangv1alpha1.NonDisruptiveAction
 	for _, link := range rule.Spec.Chain {
-		for _, target := range link.Targets {
-			if target.Name == seclangv1alpha1.REQUEST_FILENAME || target.Name == seclangv1alpha1.REQUEST_URI {
-				path = true
-			}
-		}
 		if link.Actions != nil {
 			ctls = append(ctls, link.Actions.NonDisruptive...)
 		}
 	}
-	return ctlList(ctls, path, seen)
+	return ctlList(ctls, s, seen)
 }
 
-func ctlList(actions []seclangv1alpha1.NonDisruptiveAction, pathScoped bool, seen map[int]struct{}) []wafv1alpha1.Finding {
+func rulePath(rule *seclangv1alpha1.SecRule) string {
+	best, kind := 0, ""
+	for _, link := range rule.Spec.Chain {
+		if !pathTarget(link.Targets) {
+			continue
+		}
+		rank, name := operatorPath(link.Operator.Name)
+		if rank > best {
+			best, kind = rank, name
+		}
+	}
+	return kind
+}
+
+func pathTarget(targets []seclangv1alpha1.Target) bool {
+	for _, target := range targets {
+		if target.Name == seclangv1alpha1.REQUEST_FILENAME || target.Name == seclangv1alpha1.REQUEST_URI {
+			return true
+		}
+	}
+	return false
+}
+
+func operatorPath(name seclangv1alpha1.OperatorName) (int, string) {
+	switch name {
+	case seclangv1alpha1.Streq, seclangv1alpha1.StrEq, seclangv1alpha1.Eq:
+		return 1, "exact"
+	case seclangv1alpha1.BeginsWith:
+		return 2, "prefix"
+	case seclangv1alpha1.Rx, seclangv1alpha1.RxGlobal:
+		return 3, "regex"
+	default:
+		return 0, ""
+	}
+}
+
+func ctlList(actions []seclangv1alpha1.NonDisruptiveAction, s scope, seen map[int]struct{}) []wafv1alpha1.Finding {
 	var out []wafv1alpha1.Finding
 	for _, action := range actions {
 		if action.Type != seclangv1alpha1.Ctl || !strings.HasPrefix(action.Value, "ruleRemove") {
 			continue
 		}
-		out = append(out, ctlFindings(action.Value, pathScoped, seen)...)
+		out = append(out, ctlFindings(action.Value, s, seen)...)
 	}
 	return out
 }
 
-func ctlFindings(value string, pathScoped bool, seen map[int]struct{}) []wafv1alpha1.Finding {
+func ctlFindings(value string, s scope, seen map[int]struct{}) []wafv1alpha1.Finding {
 	prefix, rest, _ := strings.Cut(value, "=")
 	switch prefix {
 	case "ruleRemoveById":
-		return idFindings(rest, pathScoped, seen)
+		return idsInLine(rest, s, seen)
 	case "ruleRemoveByTag":
-		return []wafv1alpha1.Finding{{Points: int32(-cost(pathScoped, true)), Reason: "removes tag " + rest}}
+		tag := strings.TrimSpace(rest)
+		return tagFinding("removes tag "+tag, tag, s)
 	case "ruleRemoveTargetByTag", "ruleRemoveTargetByMsg":
-		reason := "global exclusion " + rest
-		if pathScoped {
-			reason = "path-scoped exclusion " + rest
-		}
-		return []wafv1alpha1.Finding{{Points: int32(-cost(pathScoped, true)), Reason: reason}}
+		s.targets = true
+		tag, _, _ := strings.Cut(rest, ";")
+		tag = strings.TrimSpace(tag)
+		return tagFinding("removes tag "+tag, tag, s)
 	case "ruleRemoveTargetById":
-		reason := "excludes targets on " + rest
-		if pathScoped {
-			reason = "path-scoped exclusion " + rest
-		}
-		return []wafv1alpha1.Finding{{Points: int32(-cost(pathScoped, false)), Reason: reason}}
+		s.targets = true
+		return idsInLine(rest, s, seen)
 	default:
 		return nil
 	}
+}
+
+func firstField(s string) string {
+	fields := strings.Fields(s)
+	if len(fields) == 0 {
+		return ""
+	}
+	return strings.Trim(fields[0], `"'`)
 }
 
 func ctlValue(line string) string {

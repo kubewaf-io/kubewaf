@@ -39,6 +39,22 @@ func TestCRSMeta(t *testing.T) {
 	}
 }
 
+func TestPerfectPosture(t *testing.T) {
+	req, resp := true, true
+	got := Compute(Input{
+		Spec: wafv1alpha1.ProtectionSpec{
+			Mode: "Blocking", Inspection: "Full",
+			RequestBodyAccess: &req, ResponseBodyAccess: &resp,
+			CRS: &seclangv1alpha1.CRSSpec{Paranoia: 4},
+		},
+		Sets: []Included{{Kind: seclangv1alpha1.KindRuleSet, Name: "baseline"}},
+	})
+	// 45+15+10+8+7+15 = 100
+	if got.Value != 100 || got.Grade != "A" {
+		t.Fatalf("%d %s %+v", got.Value, got.Grade, got.Findings)
+	}
+}
+
 func TestImmichPosture(t *testing.T) {
 	req, resp := true, true
 	got := Compute(Input{
@@ -47,47 +63,90 @@ func TestImmichPosture(t *testing.T) {
 			RequestBodyAccess: &req, ResponseBodyAccess: &resp,
 			CRS: &seclangv1alpha1.CRSSpec{Paranoia: 4},
 		},
-		Exclusions: []seclangv1alpha1.Exclusion{{
-			ObjectMeta: metav1.ObjectMeta{Namespace: "waf-security", Name: "strict-chars"},
-			Spec: seclangv1alpha1.ExclusionSpec{
-				Reason: "global strict character rule",
-				Rules:  seclangv1alpha1.ExclusionRules{IDs: []int32{920273}},
-			},
-		}},
-		Sets: []Included{{Kind: seclangv1alpha1.KindRuleSet, Namespace: "waf-security", Name: "baseline", Labels: map[string]string{"kubewaf.io/tier": "baseline"}}},
-		Actions: []seclangv1alpha1.SecAction{
-			ctlAction(910101, "ruleRemoveTargetByTag=attack-sqli;REQUEST_COOKIES:Session-A"),
-			ctlAction(910102, "ruleRemoveTargetByTag=OWASP_CRS;ARGS:c"),
-			ctlAction(910103, "ruleRemoveById=921230"),
-			ctlAction(910104, "ruleRemoveById=942432"),
-			ctlAction(910202, "ruleRemoveTargetByTag=attack-rfi;ARGS:iss"),
+		Sets: []Included{{Kind: seclangv1alpha1.KindRuleSet, Namespace: "waf-system", Name: "baseline", Labels: map[string]string{"kubewaf.io/tier": "baseline"}}},
+		Exclusions: []seclangv1alpha1.Exclusion{
+			tagExclusion("waf-system", "session-a-cookie", []string{"attack-sqli"}, []string{"REQUEST_COOKIES:Session-A"}, nil),
+			tagExclusion("buttah-cloud-prod", "args-c", []string{"OWASP_CRS"}, []string{"ARGS:c"}, nil),
+			tagExclusion("buttah-cloud-prod", "oidc-callback-url", []string{"OWASP_CRS"}, []string{"ARGS:json.url"}, exactPath("/api/oauth/callback")),
+			tagExclusion("buttah-cloud-prod", "oidc-iss", []string{"attack-rfi"}, []string{"ARGS:iss"}, exactPath("/api/oauth/callback")),
+			tagExclusion("buttah-cloud-prod", "oidc-code", []string{"attack-sqli"}, []string{"ARGS:code"}, exactPath("/api/oauth/callback")),
+			idExclusion("buttah-cloud-prod", "range-921230", 921230),
+			idExclusion("buttah-cloud-prod", "sqli-chars-942432", 942432),
+			idExclusion("buttah-cloud-prod", "strict-chars-920273", 920273),
+			idExclusion("buttah-cloud-prod", "rfi-931130", 931130),
 		},
-		Rules: []seclangv1alpha1.SecRule{pathRule()},
 	})
-	// 40+8+6+3+3+10 - 2 (920273) - 5 - 5 - 4 (921230) - 1 (942432) - 5 - 1 (path) = 47
-	if got.Value != 47 || got.Grade != "D" {
+	// 100 - 3 - 5 - 2 - 2 - 2 - 4 - 1 - 2 - 6 = 73
+	if got.Value != 73 || got.Grade != "C" {
 		t.Fatalf("score %d %s\n%+v", got.Value, got.Grade, got.Findings)
 	}
-	if !hasFinding(got, -2, 920273) || !hasFinding(got, -4, 921230) || !hasFinding(got, -1, 942432) {
-		t.Fatalf("removals %+v", got.Findings)
+	want := []string{
+		"exclusion waf-system/session-a-cookie removes tag attack-sqli: 8 x target 0.4 = 3",
+		"exclusion buttah-cloud-prod/args-c removes tag OWASP_CRS: 12 x target 0.4 = 5",
+		"exclusion buttah-cloud-prod/oidc-callback-url removes tag OWASP_CRS: 12 x target 0.4 x exact path 0.5 = 2",
+		"exclusion buttah-cloud-prod/oidc-iss removes tag attack-rfi: 8 x target 0.4 x exact path 0.5 = 2",
+		"exclusion buttah-cloud-prod/oidc-code removes tag attack-sqli: 8 x target 0.4 x exact path 0.5 = 2",
+		"exclusion buttah-cloud-prod/range-921230 removes 921230 (PL3 critical): 4 = 4",
+		"exclusion buttah-cloud-prod/sqli-chars-942432 removes 942432 (PL4 warning): 1 = 1",
+		"exclusion buttah-cloud-prod/strict-chars-920273 removes 920273 (PL4 critical): 2 = 2",
+		"exclusion buttah-cloud-prod/rfi-931130 removes 931130 (PL2 critical): 6 = 6",
 	}
-	if pointsFor(got, "baseline RuleSet applied") != int32(Weights.Baseline) {
-		t.Fatalf("baseline %+v", got.Findings)
+	for _, reason := range want {
+		if !hasReason(got, reason) {
+			t.Fatalf("missing %s\n%+v", reason, got.Findings)
+		}
 	}
-	if pointsFor(got, "path-scoped exclusion OWASP_CRS;ARGS:json.url") != int32(-Weights.PathExclusion) {
-		t.Fatalf("path %+v", got.Findings)
+	if !hasFinding(got, -4, 921230) || !hasFinding(got, -1, 942432) || !hasFinding(got, -6, 931130) {
+		t.Fatalf("rule ids %+v", got.Findings)
 	}
 }
 
 func TestDefaultsAndClamp(t *testing.T) {
 	got := Compute(Input{Spec: wafv1alpha1.ProtectionSpec{}})
-	// paranoia 1, Blocking, RequestOnly, request body. 10+8+2+3 = 23
-	if got.Value != 23 || got.Grade != "F" {
+	// paranoia 1, Blocking, RequestOnly, request body. 20+15+4+8 = 47
+	if got.Value != 47 || got.Grade != "D" {
 		t.Fatalf("%d %s %+v", got.Value, got.Grade, got.Findings)
 	}
-	high := Compute(Input{Spec: wafv1alpha1.ProtectionSpec{Mode: "Blocking", Inspection: "Full", CRS: &seclangv1alpha1.CRSSpec{Paranoia: 4}}})
-	if high.Value > 100 || high.Grade == "" {
-		t.Fatal(high)
+}
+
+func TestScopeFactors(t *testing.T) {
+	loose := Compute(Input{Spec: wafv1alpha1.ProtectionSpec{}, Exclusions: []seclangv1alpha1.Exclusion{
+		tagExclusion("ns", "both-paths", []string{"attack-sqli"}, []string{"ARGS:c"}, &seclangv1alpha1.ExclusionMatch{Paths: []seclangv1alpha1.ExclusionPath{
+			{Exact: "/exact"}, {Regex: ".*"},
+		}}),
+	}})
+	if !hasReason(loose, "exclusion ns/both-paths removes tag attack-sqli: 8 x target 0.4 x regex path 0.75 = 2") {
+		t.Fatalf("%+v", loose.Findings)
+	}
+	methods := Compute(Input{Spec: wafv1alpha1.ProtectionSpec{}, Exclusions: []seclangv1alpha1.Exclusion{
+		tagExclusion("ns", "methods", []string{"attack-sqli"}, []string{"ARGS:c"}, &seclangv1alpha1.ExclusionMatch{Methods: []string{"GET"}}),
+	}})
+	if !hasReason(methods, "exclusion ns/methods removes tag attack-sqli: 8 x target 0.4 x methods 0.8 = 3") {
+		t.Fatalf("%+v", methods.Findings)
+	}
+	// 5 (PL1 warning) x exact 0.5 = 2.5, half-up to 3.
+	half := Compute(Input{Spec: wafv1alpha1.ProtectionSpec{}, Exclusions: []seclangv1alpha1.Exclusion{
+		{ObjectMeta: metav1.ObjectMeta{Namespace: "ns", Name: "half"}, Spec: seclangv1alpha1.ExclusionSpec{
+			Reason: "test", Rules: seclangv1alpha1.ExclusionRules{IDs: []int32{920350}},
+			Match: exactPath("/only"),
+		}},
+	}})
+	if !hasFinding(half, -3, 920350) {
+		t.Fatalf("half-up %+v", half.Findings)
+	}
+	// 3 x 0.4 x 0.5 x 0.8 = 0.48 rounds to 0, then the minimum is 1.
+	floor := Compute(Input{Spec: wafv1alpha1.ProtectionSpec{}, Exclusions: []seclangv1alpha1.Exclusion{
+		{ObjectMeta: metav1.ObjectMeta{Namespace: "ns", Name: "floor"}, Spec: seclangv1alpha1.ExclusionSpec{
+			Reason: "test", Rules: seclangv1alpha1.ExclusionRules{IDs: []int32{800001}},
+			Targets: []string{"ARGS:c"}, Match: &seclangv1alpha1.ExclusionMatch{Paths: []seclangv1alpha1.ExclusionPath{{Exact: "/a"}}, Methods: []string{"GET"}},
+		}},
+	}})
+	if !hasFinding(floor, -1, 800001) {
+		t.Fatalf("minimum %+v", floor.Findings)
+	}
+	ctl := Compute(Input{Spec: wafv1alpha1.ProtectionSpec{}, Rules: []seclangv1alpha1.SecRule{pathRule()}})
+	if !hasReason(ctl, "removes tag OWASP_CRS: 12 x target 0.4 x exact path 0.5 = 2") {
+		t.Fatalf("ctl %+v", ctl.Findings)
 	}
 }
 
@@ -129,14 +188,24 @@ func hasReason(got Result, reason string) bool {
 	return false
 }
 
-func ctlAction(id int, value string) seclangv1alpha1.SecAction {
-	return seclangv1alpha1.SecAction{Spec: seclangv1alpha1.SecActionSpec{
-		Metadata: seclangv1alpha1.Metadata{ID: id, Phase: 1},
-		Actions: &seclangv1alpha1.Actions{
-			Disruptive:    &seclangv1alpha1.DisruptiveAction{Type: seclangv1alpha1.Pass},
-			NonDisruptive: []seclangv1alpha1.NonDisruptiveAction{{Type: seclangv1alpha1.Ctl, Value: value}},
-		},
-	}}
+func tagExclusion(namespace, name string, tags, targets []string, match *seclangv1alpha1.ExclusionMatch) seclangv1alpha1.Exclusion {
+	obj := seclangv1alpha1.Exclusion{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name}}
+	obj.Spec.Reason = "test"
+	obj.Spec.Rules.Tags = tags
+	obj.Spec.Targets = targets
+	obj.Spec.Match = match
+	return obj
+}
+
+func idExclusion(namespace, name string, id int32) seclangv1alpha1.Exclusion {
+	obj := seclangv1alpha1.Exclusion{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name}}
+	obj.Spec.Reason = "test"
+	obj.Spec.Rules.IDs = []int32{id}
+	return obj
+}
+
+func exactPath(path string) *seclangv1alpha1.ExclusionMatch {
+	return &seclangv1alpha1.ExclusionMatch{Paths: []seclangv1alpha1.ExclusionPath{{Exact: path}}}
 }
 
 func pathRule() seclangv1alpha1.SecRule {

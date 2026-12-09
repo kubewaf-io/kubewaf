@@ -109,20 +109,24 @@ A missing target sets `RulesResolved` to `NotFound`. A cross-namespace `RuleSet`
 
 The weights live in `internal/score.Weights` and nowhere else.
 
+The best options sum to 100: paranoia 4, Blocking, Full, both body accesses, and a baseline RuleSet.
+
 | Posture | Points |
 | --- | --- |
-| Paranoia 1 / 2 / 3 / 4 | +10 / +20 / +30 / +40 |
-| Blocking | +8 |
-| DetectionOnly | +2 |
-| Full inspection | +6 |
-| RequestOnly inspection | +2 |
-| Request body access | +3 |
-| Response body access | +3 |
-| A referenced `RuleSet` named `baseline`, or labeled `kubewaf.io/tier=baseline` | +10 once |
+| Paranoia 1 / 2 / 3 / 4 | +20 / +30 / +38 / +45 |
+| Blocking | +15 |
+| DetectionOnly | +3 |
+| Full inspection | +10 |
+| RequestOnly inspection | +4 |
+| Request body access | +8 |
+| Response body access | +7 |
+| A referenced `RuleSet` named `baseline`, or labeled `kubewaf.io/tier=baseline` | +15 once |
 | `CRSOverridden` (paranoia did not decrease) | 0 |
 | Winner paranoia lower than an overridden CRS | -2 per overridden object |
 
-Removing a CRS rule costs more at a lower paranoia level. Columns are CRITICAL, ERROR, WARNING, NOTICE:
+An empty Protection is paranoia 1, Blocking, RequestOnly, and request body access: 20+15+4+8 = 47, grade D.
+
+Removing a CRS rule costs more at a lower paranoia level. Columns are CRITICAL, ERROR, WARNING, NOTICE. That table is the base cost of one id. `OWASP_CRS` and `paranoia-level/*` cost 12. `attack-*` and every other tag cost 8. An id that is not in CRS 4.25 costs 3. The same id is counted once. Each listed id or tag is charged on its own.
 
 | Paranoia | CRITICAL | ERROR | WARNING | NOTICE |
 | --- | --- | --- | --- | --- |
@@ -131,9 +135,22 @@ Removing a CRS rule costs more at a lower paranoia level. Columns are CRITICAL, 
 | 3 | 4 | 3 | 3 | 2 |
 | 4 | 2 | 2 | 1 | 1 |
 
-An id that is not in CRS 4.25 costs 3. The same id is counted once.
+The charge is `base × scope factors`, computed in floating point and rounded half-up, with a minimum of 1. Expired exclusions are not scored.
 
-An `Exclusion` with a path or method and a target costs 1. An `Exclusion` that removes a whole rule, or that has no match, costs the table above for each id and 5 for each tag. Expired exclusions are ignored. The finding names the Exclusion.
+| Scope | Factor |
+| --- | --- |
+| `targets` set (`collection:key`) | ×0.4 |
+| `match.paths` exact | ×0.5 |
+| `match.paths` prefix | ×0.6 |
+| `match.paths` regex | ×0.75 |
+| `match.methods` set | ×0.8 |
+| no targets, path, or methods | ×1.0 |
+
+Several paths use the loosest one (regex, then prefix, then exact). The finding states the formula, for example `exclusion buttah-cloud-prod/oidc-callback-url removes tag OWASP_CRS: 12 x target 0.4 x exact path 0.5 = 2`. An id finding also sets `ruleId`.
+
+The same factors apply to a raw `ctl:ruleRemove*` inside a path-matching `SecRule` (exact for `streq`/`eq`, prefix for `beginsWith`, regex for `rx`) and to `ruleRemoveTargetBy*` or `SecRuleUpdateTarget*` (target-scoped). A removal whose scope cannot be inferred keeps factor 1.
+
+Immich, from `config/samples/waf/shared-rules/immich.yaml`, plus an extra unscoped removal of 931130: posture 100, then session-a-cookie 3, args-c 5, oidc-callback-url 2, oidc-iss 2, oidc-code 2, 921230 4, 942432 1, 920273 2, 931130 6. 100−27 = 73, grade C.
 
 Blocks per 1k requests and reported false positives are not in the score yet.
 

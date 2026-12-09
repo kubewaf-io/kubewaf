@@ -8,7 +8,7 @@ Without `spec.match`, the compiler emits `SecRuleUpdateTargetById`, `SecRuleUpda
 
 These ids cannot be excluded: 949110, 959100, 980000-980999, and 901000-901999. The chart value `exclusion.protectedRules` changes the list and the operator flag `--protected-rules` reads it.
 
-The score charges 1 point for an exclusion that has both a match and a target. A whole-rule exclusion, or one with no match, costs the same as removing that CRS id (by paranoia and severity) or 5 points per tag. Expired exclusions are not scored. The finding names the Exclusion.
+The score multiplies a base (the CRS id table, 12 for `OWASP_CRS` and `paranoia-level/*`, 8 for `attack-*` and other tags) by how narrow the exclusion is. Targets, an exact or prefix path, and a method list each reduce the charge. The finding shows the formula. Expired exclusions are not scored. The full table is in [shared-rules.md](shared-rules.md).
 
 ## Enforcing company rules with Kyverno
 
