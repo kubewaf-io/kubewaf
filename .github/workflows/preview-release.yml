@@ -43,6 +43,7 @@ on:
       - cursor/crs-precedence-1bfe
       - cursor/score-100-1bfe
       - cursor/crs-tunables-1bfe
+      - cursor/combined-stack-1bfe
   pull_request:
     branches:
       - main
@@ -73,7 +74,8 @@ jobs:
         github.ref == 'refs/heads/cursor/drop-clusterruleset-1bfe' ||
         github.ref == 'refs/heads/cursor/crs-precedence-1bfe' ||
         github.ref == 'refs/heads/cursor/score-100-1bfe' ||
-        github.ref == 'refs/heads/cursor/crs-tunables-1bfe')) ||
+        github.ref == 'refs/heads/cursor/crs-tunables-1bfe' ||
+        github.ref == 'refs/heads/cursor/combined-stack-1bfe')) ||
       (github.event_name == 'pull_request' &&
        github.event.pull_request.head.repo.full_name == github.repository &&
        github.event.pull_request.head.ref != 'cursor/seclang-rewrite-1bfe' &&
@@ -92,7 +94,8 @@ jobs:
        github.event.pull_request.head.ref != 'cursor/drop-clusterruleset-1bfe' &&
        github.event.pull_request.head.ref != 'cursor/crs-precedence-1bfe' &&
        github.event.pull_request.head.ref != 'cursor/score-100-1bfe' &&
-       github.event.pull_request.head.ref != 'cursor/crs-tunables-1bfe')
+       github.event.pull_request.head.ref != 'cursor/crs-tunables-1bfe' &&
+       github.event.pull_request.head.ref != 'cursor/combined-stack-1bfe')
     outputs:
       image_tag: ${{ steps.v.outputs.image_tag }}
       chart_version: ${{ steps.v.outputs.chart_version }}
