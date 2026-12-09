@@ -13,7 +13,7 @@ This chart installs the `seclang.kubewaf.io/v1alpha1` operator (`cmd/operator`).
 
 This chart does not set a Composer image, an init-container command, or a module delivery method. Those belong to the platform `EnvoyProxy`.
 
-Values that exist: `image`, `replicaCount`, `proxyNamespace` (default `envoy-gateway-system`), `proxyRBAC.enabled` (default `false`), `podSecurityContext`, `securityContext`, `webhooks.enabled`, `leaderElection.enabled`, `metrics.enabled`.
+Values that exist: `image`, `replicaCount`, `proxyNamespace` (default `envoy-gateway-system`), `proxyRBAC.enabled` (default `false`), `podSecurityContext`, `securityContext`, `webhooks.enabled`, `leaderElection.enabled`, `metrics.enabled`, `exclusion.protectedRules`.
 
 The Deployment runs `/operator` from `cmd/operator`. It does not listen on 18001, 18002, or 5005.
 

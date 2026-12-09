@@ -131,7 +131,7 @@ type LoggingSpec struct {
 
 // RuleSelector picks objects in the policy namespace.
 type RuleSelector struct {
-	// +kubebuilder:validation:Enum=SecRule;SecAction;Include
+	// +kubebuilder:validation:Enum=SecRule;SecAction;Include;Exclusion
 	Kind string `json:"kind"`
 	// Name and Selector are mutually exclusive. One is required.
 	// +optional

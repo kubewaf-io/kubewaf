@@ -64,114 +64,98 @@ spec:
             value: "404"
 ---
 apiVersion: seclang.kubewaf.io/v1alpha1
-kind: SecAction
+kind: Exclusion
 metadata:
   name: session-a-cookie
   namespace: waf-security
 spec:
-  metadata:
-    id: 910101
-    phase: 1
-  actions:
-    disruptive:
-      type: pass
-    nonDisruptive:
-      - type: nolog
-      - type: ctl
-        value: ruleRemoveTargetByTag=attack-sqli;REQUEST_COOKIES:Session-A
+  reason: Envoy Gateway session cookie Session-A is a base64 protobuf, not SQLi
+  rules:
+    tags: [attack-sqli]
+  targets: ["REQUEST_COOKIES:Session-A"]
 ---
 apiVersion: seclang.kubewaf.io/v1alpha1
-kind: SecAction
+kind: Exclusion
 metadata:
   name: args-c
   namespace: waf-security
 spec:
-  metadata:
-    id: 910102
-    phase: 1
-  actions:
-    disruptive:
-      type: pass
-    nonDisruptive:
-      - type: nolog
-      - type: ctl
-        value: ruleRemoveTargetByTag=OWASP_CRS;ARGS:c
+  reason: Immich thumbnail cache key ARGS:c is not an attack
+  rules:
+    tags: [OWASP_CRS]
+  targets: ["ARGS:c"]
 ---
 apiVersion: seclang.kubewaf.io/v1alpha1
-kind: SecAction
+kind: Exclusion
 metadata:
   name: range-921230
   namespace: waf-security
 spec:
-  metadata:
-    id: 910103
-    phase: 1
-  actions:
-    disruptive:
-      type: pass
-    nonDisruptive:
-      - type: nolog
-      - type: ctl
-        value: ruleRemoveById=921230
+  reason: Video playback sends Range; 921230 is PL3 and flags every Range header
+  rules:
+    ids: [921230]
 ---
 apiVersion: seclang.kubewaf.io/v1alpha1
-kind: SecAction
+kind: Exclusion
 metadata:
   name: sqli-chars-942432
   namespace: waf-security
 spec:
-  metadata:
-    id: 910104
-    phase: 1
-  actions:
-    disruptive:
-      type: pass
-    nonDisruptive:
-      - type: nolog
-      - type: ctl
-        value: ruleRemoveById=942432
+  reason: PL4 arg character count flags ordinary Immich query values
+  rules:
+    ids: [942432]
 ---
 apiVersion: seclang.kubewaf.io/v1alpha1
-kind: SecRule
+kind: Exclusion
+metadata:
+  name: strict-chars-920273
+  namespace: waf-security
+spec:
+  reason: PL4 strict byte range flags Immich API payloads; global because the rule inspects every argument
+  rules:
+    ids: [920273]
+---
+apiVersion: seclang.kubewaf.io/v1alpha1
+kind: Exclusion
 metadata:
   name: oidc-callback-url
   namespace: waf-security
 spec:
-  metadata:
-    id: 910201
-    phase: 1
-  chain:
-    - targets:
-        - name: REQUEST_FILENAME
-      operator:
-        name: streq
-        value: /api/oauth/callback
-      actions:
-        disruptive:
-          type: pass
-        nonDisruptive:
-          - type: nolog
-          - type: ctl
-            value: ruleRemoveTargetByTag=OWASP_CRS;ARGS:json.url
+  reason: Keycloak callback puts the redirect in ARGS:json.url
+  rules:
+    tags: [OWASP_CRS]
+  match:
+    paths:
+      - exact: /api/oauth/callback
+  targets: ["ARGS:json.url"]
 ---
 apiVersion: seclang.kubewaf.io/v1alpha1
-kind: SecAction
+kind: Exclusion
 metadata:
-  name: oidc-iss-code
+  name: oidc-iss
   namespace: waf-security
 spec:
-  metadata:
-    id: 910202
-    phase: 1
-  actions:
-    disruptive:
-      type: pass
-    nonDisruptive:
-      - type: nolog
-      - type: ctl
-        value: ruleRemoveTargetByTag=attack-rfi;ARGS:iss
-      - type: ctl
-        value: ruleRemoveTargetByTag=attack-sqli;ARGS:code
+  reason: OIDC issuer parameter is not remote file inclusion
+  rules:
+    tags: [attack-rfi]
+  match:
+    paths:
+      - exact: /api/oauth/callback
+  targets: ["ARGS:iss"]
+---
+apiVersion: seclang.kubewaf.io/v1alpha1
+kind: Exclusion
+metadata:
+  name: oidc-code
+  namespace: waf-security
+spec:
+  reason: OAuth authorization code is not SQLi
+  rules:
+    tags: [attack-sqli]
+  match:
+    paths:
+      - exact: /api/oauth/callback
+  targets: ["ARGS:code"]
 ---
 apiVersion: seclang.kubewaf.io/v1alpha1
 kind: RuleSet
@@ -208,8 +192,6 @@ metadata:
   namespace: waf-security
 spec:
   paranoia: 4
-  removeIds:
-    - 920273
 ---
 apiVersion: seclang.kubewaf.io/v1alpha1
 kind: ClusterRuleSet
@@ -222,20 +204,24 @@ spec:
       name: crs-pl4-media
       namespace: waf-security
     - group: seclang.kubewaf.io
-      kind: SecAction
+      kind: Exclusion
       name: session-a-cookie
       namespace: waf-security
     - group: seclang.kubewaf.io
-      kind: SecAction
+      kind: Exclusion
       name: args-c
       namespace: waf-security
     - group: seclang.kubewaf.io
-      kind: SecAction
+      kind: Exclusion
       name: range-921230
       namespace: waf-security
     - group: seclang.kubewaf.io
-      kind: SecAction
+      kind: Exclusion
       name: sqli-chars-942432
+      namespace: waf-security
+    - group: seclang.kubewaf.io
+      kind: Exclusion
+      name: strict-chars-920273
       namespace: waf-security
 ---
 apiVersion: seclang.kubewaf.io/v1alpha1
@@ -245,12 +231,16 @@ metadata:
 spec:
   ruleRefs:
     - group: seclang.kubewaf.io
-      kind: SecRule
+      kind: Exclusion
       name: oidc-callback-url
       namespace: waf-security
     - group: seclang.kubewaf.io
-      kind: SecAction
-      name: oidc-iss-code
+      kind: Exclusion
+      name: oidc-iss
+      namespace: waf-security
+    - group: seclang.kubewaf.io
+      kind: Exclusion
+      name: oidc-code
       namespace: waf-security
 ---
 apiVersion: waf.kubewaf.io/v1alpha1

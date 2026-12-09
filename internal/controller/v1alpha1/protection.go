@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	egv1a1 "github.com/envoyproxy/gateway/api/v1alpha1"
 	seclangv1alpha1 "github.com/kubewaf-io/kubewaf/api/seclang/v1alpha1"
@@ -67,6 +68,7 @@ type ProtectionReconciler struct {
 // +kubebuilder:rbac:groups=seclang.kubewaf.io,resources=rulesets,verbs=get;list;watch
 // +kubebuilder:rbac:groups=seclang.kubewaf.io,resources=clusterrulesets,verbs=get;list;watch
 // +kubebuilder:rbac:groups=seclang.kubewaf.io,resources=crs,verbs=get;list;watch
+// +kubebuilder:rbac:groups=seclang.kubewaf.io,resources=exclusions,verbs=get;list;watch
 // +kubebuilder:rbac:groups=gateway.networking.k8s.io,resources=referencegrants,verbs=get;list;watch
 // +kubebuilder:rbac:groups=gateway.envoyproxy.io,resources=backendtrafficpolicies,verbs=get;list;watch;create;update;patch;delete
 
@@ -109,6 +111,7 @@ func (r *ProtectionReconciler) remove(ctx context.Context, p provider.Provider, 
 
 func (r *ProtectionReconciler) reconcile(ctx context.Context, p provider.Provider, obj *wafv1alpha1.Protection) (ctrl.Result, error) {
 	input, sets, resolved, reason, message := r.resolve(ctx, obj)
+	requeue := compile.SoonestExpiry(input.Exclusions, time.Now())
 	applyScore(obj, input, sets)
 	if !resolved {
 		setCondition(&obj.Status.Conditions, obj.Generation, conditionRulesResolved, metav1.ConditionFalse, reason, message)
@@ -118,7 +121,7 @@ func (r *ProtectionReconciler) reconcile(ctx context.Context, p provider.Provide
 			}
 			setCondition(&obj.Status.Conditions, obj.Generation, conditionProgrammed, metav1.ConditionFalse, reason, "extension policy removed because the reference is not permitted")
 		}
-		return ctrl.Result{}, r.writeStatus(ctx, obj)
+		return r.finish(ctx, obj, requeue)
 	}
 	setCondition(&obj.Status.Conditions, obj.Generation, conditionRulesResolved, metav1.ConditionTrue, reasonReady, "rules are ready")
 
@@ -131,7 +134,7 @@ func (r *ProtectionReconciler) reconcile(ctx context.Context, p provider.Provide
 		_ = p.Retract(ctx, r.Client, obj.Namespace, wafv1alpha1.ObjectName(obj.Name))
 		_ = r.deleteRateLimits(ctx, obj)
 		setCondition(&obj.Status.Conditions, obj.Generation, conditionProgrammed, metav1.ConditionFalse, reasonDualAttachment, message)
-		return ctrl.Result{}, r.writeStatus(ctx, obj)
+		return r.finish(ctx, obj, requeue)
 	}
 	setCondition(&obj.Status.Conditions, obj.Generation, conditionAccepted, metav1.ConditionTrue, reasonReady, "targets are owned by this protection")
 
@@ -141,7 +144,7 @@ func (r *ProtectionReconciler) reconcile(ctx context.Context, p provider.Provide
 	}
 	if reason != "" {
 		setCondition(&obj.Status.Conditions, obj.Generation, conditionAccepted, metav1.ConditionFalse, reason, message)
-		return ctrl.Result{}, r.writeStatus(ctx, obj)
+		return r.finish(ctx, obj, requeue)
 	}
 	module := obj.Spec.ModuleName
 	if module == "" {
@@ -158,28 +161,28 @@ func (r *ProtectionReconciler) reconcile(ctx context.Context, p provider.Provide
 		setCondition(&obj.Status.Conditions, obj.Generation, conditionEngineReady, metav1.ConditionFalse, engine.Reason, engine.Message)
 		_ = p.Retract(ctx, r.Client, obj.Namespace, wafv1alpha1.ObjectName(obj.Name))
 		setCondition(&obj.Status.Conditions, obj.Generation, conditionProgrammed, metav1.ConditionFalse, engine.Reason, "extension policy removed because the engine is not ready")
-		return ctrl.Result{}, r.writeStatus(ctx, obj)
+		return r.finish(ctx, obj, requeue)
 	}
 	setCondition(&obj.Status.Conditions, obj.Generation, conditionEngineReady, metav1.ConditionTrue, reasonReady, engine.Message)
 
 	bundle, err := compile.BuildProtection(input)
 	if err != nil {
 		setCondition(&obj.Status.Conditions, obj.Generation, conditionProgrammed, metav1.ConditionFalse, reasonParseError, err.Error())
-		return ctrl.Result{}, r.writeStatus(ctx, obj)
+		return r.finish(ctx, obj, requeue)
 	}
 	if err := compile.ParseProtection(bundle); err != nil {
 		setCondition(&obj.Status.Conditions, obj.Generation, conditionProgrammed, metav1.ConditionFalse, reasonParseError, err.Error())
-		return ctrl.Result{}, r.writeStatus(ctx, obj)
+		return r.finish(ctx, obj, requeue)
 	}
 	if len(bundle.Files) > 0 && !engine.Mounted {
 		setCondition(&obj.Status.Conditions, obj.Generation, conditionEngineReady, metav1.ConditionFalse, provider.ReasonMountMissing, "data files need the kubewaf-seclang volume")
 		_ = p.Retract(ctx, r.Client, obj.Namespace, wafv1alpha1.ObjectName(obj.Name))
 		setCondition(&obj.Status.Conditions, obj.Generation, conditionProgrammed, metav1.ConditionFalse, provider.ReasonMountMissing, "extension policy removed because data files are not mounted")
-		return ctrl.Result{}, r.writeStatus(ctx, obj)
+		return r.finish(ctx, obj, requeue)
 	}
 	if err := p.Apply(ctx, r.Client, bundle, obj.Spec.TargetRefs, r.ProxyNamespace); err != nil {
 		setCondition(&obj.Status.Conditions, obj.Generation, conditionProgrammed, metav1.ConditionFalse, applyReason(err), err.Error())
-		return ctrl.Result{}, r.writeStatus(ctx, obj)
+		return r.finish(ctx, obj, requeue)
 	}
 	if err := r.syncRateLimits(ctx, obj); err != nil {
 		return ctrl.Result{}, err
@@ -197,21 +200,22 @@ func (r *ProtectionReconciler) reconcile(ctx context.Context, p provider.Provide
 	}
 	if view.Accepted {
 		setCondition(&obj.Status.Conditions, obj.Generation, conditionProgrammed, metav1.ConditionTrue, reasonReady, "EnvoyExtensionPolicy is accepted")
-		return ctrl.Result{}, r.writeStatus(ctx, obj)
+		return r.finish(ctx, obj, requeue)
 	}
 	if view.Reason == "" {
 		view.Reason = reasonPending
 	}
 	setCondition(&obj.Status.Conditions, obj.Generation, conditionProgrammed, metav1.ConditionFalse, view.Reason, view.Message)
-	return ctrl.Result{}, r.writeStatus(ctx, obj)
+	return r.finish(ctx, obj, requeue)
 }
 
 func applyScore(obj *wafv1alpha1.Protection, in compile.ProtectionInput, sets []resolve.SetInfo) {
 	got := score.Compute(score.Input{
-		Spec:    in.Spec,
-		Sets:    scoreSets(sets),
-		Rules:   append(append([]seclangv1alpha1.SecRule{}, in.Rules...), in.RuleSetRules...),
-		Actions: append(append([]seclangv1alpha1.SecAction{}, in.Actions...), in.RuleSetActions...),
+		Spec:       in.Spec,
+		Sets:       scoreSets(sets),
+		Rules:      append(append([]seclangv1alpha1.SecRule{}, in.Rules...), in.RuleSetRules...),
+		Actions:    append(append([]seclangv1alpha1.SecAction{}, in.Actions...), in.RuleSetActions...),
+		Exclusions: in.Exclusions,
 	})
 	obj.Status.Score = &wafv1alpha1.ScoreStatus{
 		Value: got.Value, Grade: got.Grade, ObservedGeneration: obj.Generation,
@@ -283,8 +287,17 @@ func (r *ProtectionReconciler) resolve(ctx context.Context, obj *wafv1alpha1.Pro
 				}
 				in.Includes = append(in.Includes, compile.IncludeInput{Include: inc, Content: content})
 			}
+		case "Exclusion":
+			found, ok, reason, message := listExclusions(ctx, r.Client, obj.Namespace, sel)
+			if !ok {
+				return in, nil, false, reason, message
+			}
+			if len(found) == 0 && sel.Selector != nil {
+				return in, nil, false, reasonSelectorEmpty, "selector matched no Exclusion"
+			}
+			in.Exclusions = append(in.Exclusions, found...)
 		default:
-			return in, nil, false, reasonInvalid, fmt.Sprintf("unsupported custom rule kind %s", sel.Kind)
+			return in, nil, false, reasonInvalid, fmt.Sprintf("unsupported custom rule kind %s; exclusions are an Exclusion object, not a SecRule", sel.Kind)
 		}
 	}
 	return r.resolveRuleSets(ctx, obj, in, seenID)
@@ -322,6 +335,7 @@ func (r *ProtectionReconciler) resolveRuleSets(ctx context.Context, obj *wafv1al
 	in.RuleSetRules = exp.Input.Rules
 	in.RuleSetActions = exp.Input.Actions
 	in.RuleSetIncludes = exp.Input.Includes
+	in.Exclusions = append(in.Exclusions, exp.Exclusions...)
 	return in, exp.Sets, true, "", ""
 }
 
@@ -437,6 +451,16 @@ func (r *ProtectionReconciler) deleteRateLimits(ctx context.Context, obj *wafv1a
 	return nil
 }
 
+func (r *ProtectionReconciler) finish(ctx context.Context, obj *wafv1alpha1.Protection, after time.Duration) (ctrl.Result, error) {
+	if err := r.writeStatus(ctx, obj); err != nil {
+		return ctrl.Result{}, err
+	}
+	if after <= 0 {
+		return ctrl.Result{}, nil
+	}
+	return ctrl.Result{RequeueAfter: after}, nil
+}
+
 func (r *ProtectionReconciler) writeStatus(ctx context.Context, obj *wafv1alpha1.Protection) error {
 	ready := apimeta.IsStatusConditionTrue(obj.Status.Conditions, conditionRulesResolved) &&
 		apimeta.IsStatusConditionTrue(obj.Status.Conditions, conditionAccepted) &&
@@ -470,6 +494,7 @@ func (r *ProtectionReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Watches(&seclangv1alpha1.RuleSet{}, handler.EnqueueRequestsFromMapFunc(r.requestsAll)).
 		Watches(&seclangv1alpha1.ClusterRuleSet{}, handler.EnqueueRequestsFromMapFunc(r.requestsAll)).
 		Watches(&seclangv1alpha1.CRS{}, handler.EnqueueRequestsFromMapFunc(r.requestsAll)).
+		Watches(&seclangv1alpha1.Exclusion{}, handler.EnqueueRequestsFromMapFunc(r.requestsAll)).
 		Watches(&seclangv1alpha1.SecPolicy{}, handler.EnqueueRequestsFromMapFunc(r.requestsAll)).
 		Watches(&corev1.ConfigMap{}, handler.EnqueueRequestsFromMapFunc(r.requestsForSecLang)).
 		Watches(&gatewayv1.Gateway{}, handler.EnqueueRequestsFromMapFunc(r.requestsAll)).

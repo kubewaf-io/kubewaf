@@ -80,6 +80,7 @@ spec:
                       - SecAction
                       - Include
                       - CRS
+                      - Exclusion
                       type: string
                     name:
                       description: Name and Selector are mutually exclusive.

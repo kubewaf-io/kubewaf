@@ -29,9 +29,9 @@ The grant's `from.kind` is `Protection`. A `SecPolicy` still needs its own grant
 
 ## Shared CRS settings
 
-`seclang.kubewaf.io/v1alpha1` `CRS` holds the same fields as `Protection.spec.crs`: `paranoia` (`tx.blocking_paranoia_level`), optional `detectionParanoia` (`tx.detection_paranoia_level`, the level at which rules execute; it must be at least `paranoia`), anomaly thresholds, `removeIds`, `removeTags`, and `updateTargets`. A `RuleSet` or `ClusterRuleSet` names it like any other ref. The sample object is `crs-pl4-media` in `waf-security`, referenced from `preset-immich`. The Immich Protection does not set `spec.crs`.
+`seclang.kubewaf.io/v1alpha1` `CRS` holds tuning only: `paranoia` (`tx.blocking_paranoia_level`), optional `detectionParanoia` (`tx.detection_paranoia_level`, the level at which rules execute; it must be at least `paranoia`), and the anomaly thresholds. Removals and target updates are `Exclusion` objects. A `RuleSet` or `ClusterRuleSet` names a `CRS` like any other ref. The sample object is `crs-pl4-media` (paranoia 4) in `waf-security`, referenced from `preset-immich`. The Immich Protection does not set `spec.crs`.
 
-A Protection has one CRS source. Inline `spec.crs` together with a resolved `CRS` object, or two resolved `CRS` objects, sets `RulesResolved` to `CRSConflict` and the webhook rejects the object. Inline `removeIds` are not added on top of a referenced CRS.
+A Protection has one CRS source. Inline `spec.crs` together with a resolved `CRS` object, or two resolved `CRS` objects, sets `RulesResolved` to `CRSConflict` and the webhook rejects the object.
 
 Where the `CRS` object sits in the RuleSet does not change the SecLang. Its setvars are the paranoia action before `Include @owasp_crs`. Its removals and target updates are emitted after that include, with the other CRS exclusions, before `postDirectives`. The score uses that effective setup, so a Protection with only a referenced CRS is scored as if those fields were inline. `paranoia` is the blocking level in the score. A higher `detectionParanoia` does not add points.
 
@@ -43,7 +43,7 @@ For a Protection the bundle is:
 2. `Include @owasp_crs/*.conf`.
 3. The built-in pseudo-header exclusion (`SecRuleUpdateTargetByTag OWASP_CRS` for `:path`, `:authority`, `:method`, and `:scheme`).
 4. `ruleSetRefs`, in list order. Selector matches inside a set are sorted by name.
-5. Removals and target updates from the one effective CRS source, inline or referenced.
+5. Unscoped `Exclusion` directives (remove or retarget), then `postDirectives`.
 6. `postDirectives`.
 7. The phase-5 summary rule.
 
@@ -53,7 +53,7 @@ An unconditional `SecAction` whose only `ctl` actions are `ruleRemoveById`, `rul
 
 A missing target sets `RulesResolved` to `NotFound`. A cross-namespace `RuleSet` with no matching grant sets `RefNotPermitted`. The extension policy is removed when the grant is the problem. `ReferenceGrant` is watched when the cluster serves `gateway.networking.k8s.io/v1`.
 
-`config/samples/waf/shared-rules/` is the Immich shape: baseline, `crs-pl4-media` (paranoia 4 and `removeIds: [920273]`), the two presets, the grant, and the Protection. Rule 941120 and rule 920274 are not in the preset. The pseudo-header exclusion already keeps `:path` out of CRS.
+`config/samples/waf/shared-rules/` is the Immich shape: baseline, `crs-pl4-media` (paranoia 4 only), Exclusion objects for the Immich and OIDC false positives, the two presets, the grant, and the Protection. Rule 941120 and rule 920274 are not excluded. The pseudo-header exclusion already keeps `:path` out of CRS. Matched exclusions are emitted before `Include @owasp_crs` so they also cover phase-1 rules.
 
 ## Score
 
@@ -83,7 +83,7 @@ Removing a CRS rule costs more at a lower paranoia level. Columns are CRITICAL, 
 
 An id that is not in CRS 4.25 costs 3. The same id is counted once.
 
-A tag-wide exclusion (`removeTags`, `SecRuleUpdateTargetByTag`, `ctl:ruleRemoveTargetByTag`, `ctl:ruleRemoveByTag`) costs 5. An exclusion of one rule id costs 2, unless it is `ctl:ruleRemoveById` or `removeIds`, which use the table above. The same ctl on a `SecRule` that matches `REQUEST_FILENAME` or `REQUEST_URI` costs 1 (path-scoped).
+An `Exclusion` with a path or method and a target costs 1. An `Exclusion` that removes a whole rule, or that has no match, costs the table above for each id and 5 for each tag. Expired exclusions are ignored. The finding names the Exclusion.
 
 Blocks per 1k requests and reported false positives are not in the score yet.
 
@@ -95,7 +95,7 @@ topk(20, kubewaf_protection_score)
 
 kubeWAF does not ship a cluster policy CRD. A tenant floor is a Kyverno `ClusterPolicy` on `Protection`. This is not a chart template. Install Kyverno yourself and apply the policy.
 
-Admission can require `spec.mode: Blocking`, inline `spec.crs.paranoia >= 2`, and refuse `spec.crs.removeIds` entries `941100`, `941110`, `942100`, `932100`, `932110`, and `930100`. The namespace selector is `projectcapsule.dev/tenant: buttah-cloud`. An omitted mode is treated as `Blocking`. An omitted `spec.crs` is not treated as paranoia 1: that Protection takes its settings from a `CRS` object, which the second policy checks. An inline paranoia below 2 is still denied.
+Admission can require `spec.mode: Blocking` and inline `spec.crs.paranoia >= 2`. The namespace selector is `projectcapsule.dev/tenant: buttah-cloud`. An omitted mode is treated as `Blocking`. An omitted `spec.crs` is not treated as paranoia 1: that Protection takes its settings from a `CRS` object, which the second policy checks. An inline paranoia below 2 is still denied. Exclusions are a separate object; the company rules for them are in [exclusions.md](exclusions.md).
 
 ```yaml
 apiVersion: kyverno.io/v1
@@ -119,9 +119,7 @@ spec:
                     values:
                       - buttah-cloud
       validate:
-        message: >-
-          Protections in this tenant must set mode Blocking, crs.paranoia >= 2,
-          and must not remove 941100, 941110, 942100, 932100, 932110, or 930100.
+        message: Protections in this tenant must set mode Blocking and crs.paranoia >= 2.
         deny:
           conditions:
             any:
@@ -131,9 +129,6 @@ spec:
               - key: "{{ request.object.spec.crs.paranoia || `2` }}"
                 operator: LessThan
                 value: 2
-              - key: "{{ request.object.spec.crs.removeIds || `[]` }}"
-                operator: AnyIn
-                value: [941100, 941110, 942100, 932100, 932110, 930100]
 ```
 
 Optional: append the baseline `RuleSet` when it is not already listed. Delete this rule if app teams should opt in themselves. `ruleSetRefs` must already be an array; when it is absent, use `op: add` on `/spec/ruleSetRefs` with a one-element array instead of `/-`.
@@ -185,18 +180,13 @@ spec:
               kinds:
                 - seclang.kubewaf.io/v1alpha1/CRS
       validate:
-        message: >-
-          CRS objects must set paranoia >= 2 and must not remove 941100,
-          941110, 942100, 932100, 932110, or 930100.
+        message: CRS objects must set paranoia >= 2.
         deny:
           conditions:
             any:
               - key: "{{ request.object.spec.paranoia || `1` }}"
                 operator: LessThan
                 value: 2
-              - key: "{{ request.object.spec.removeIds || `[]` }}"
-                operator: AnyIn
-                value: [941100, 941110, 942100, 932100, 932110, 930100]
 ```
 
 `status.score` is written by the controller after the object is accepted, so admission cannot enforce it. A background policy can only audit it. `validationFailureAction: Audit` with `background: true` records misses in Kyverno policy reports. It does not reject the create.

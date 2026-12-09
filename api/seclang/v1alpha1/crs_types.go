@@ -66,31 +66,6 @@ type CRSSpec struct {
 	// +kubebuilder:validation:Minimum=1
 	// +kubebuilder:validation:Maximum=100000
 	OutboundAnomalyThreshold *int32 `json:"outboundAnomalyThreshold,omitempty"`
-
-	// RemoveIDs emits SecRuleRemoveById after the CRS include.
-	// +optional
-	// +kubebuilder:validation:MaxItems=64
-	RemoveIDs []int32 `json:"removeIds,omitempty"`
-
-	// RemoveTags emits SecRuleRemoveByTag after the CRS include.
-	// +optional
-	// +kubebuilder:validation:MaxItems=64
-	RemoveTags []string `json:"removeTags,omitempty"`
-
-	// UpdateTargets emits SecRuleUpdateTargetById after the CRS include.
-	// +optional
-	// +kubebuilder:validation:MaxItems=64
-	UpdateTargets []TargetUpdate `json:"updateTargets,omitempty"`
-}
-
-// TargetUpdate removes variables from one CRS rule.
-type TargetUpdate struct {
-	// +kubebuilder:validation:Minimum=1
-	ID int32 `json:"id"`
-	// Remove is a list of targets, for example ARGS:password. The compiler adds the ! prefix.
-	// +kubebuilder:validation:MinItems=1
-	// +kubebuilder:validation:MaxItems=32
-	Remove []string `json:"remove"`
 }
 
 // +kubebuilder:object:root=true

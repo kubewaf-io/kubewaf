@@ -25,6 +25,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	crs4 "github.com/corazawaf/coraza-coreruleset/v4"
 	seclangv1alpha1 "github.com/kubewaf-io/kubewaf/api/seclang/v1alpha1"
@@ -103,10 +104,11 @@ type Included struct {
 // Input is the static posture. Rules and Actions are the resolved objects,
 // including custom rules and ruleSetRefs.
 type Input struct {
-	Spec    wafv1alpha1.ProtectionSpec
-	Sets    []Included
-	Rules   []seclangv1alpha1.SecRule
-	Actions []seclangv1alpha1.SecAction
+	Spec       wafv1alpha1.ProtectionSpec
+	Sets       []Included
+	Rules      []seclangv1alpha1.SecRule
+	Actions    []seclangv1alpha1.SecAction
+	Exclusions []seclangv1alpha1.Exclusion
 }
 
 // Result is the clamped score and the findings that explain it.
@@ -165,16 +167,8 @@ func Compute(in Input) Result {
 	}
 
 	seen := map[int]struct{}{}
-	if in.Spec.CRS != nil {
-		for _, id := range in.Spec.CRS.RemoveIDs {
-			add(-removalPoints(int(id), seen), removalReason(int(id)), int32ptr(id))
-		}
-		for _, tag := range in.Spec.CRS.RemoveTags {
-			add(-Weights.TagExclusion, "removes tag "+tag, nil)
-		}
-		for _, update := range in.Spec.CRS.UpdateTargets {
-			add(-Weights.IDExclusion, "excludes targets on rule "+strconv.Itoa(int(update.ID)), int32ptr(update.ID))
-		}
+	for i := range in.Exclusions {
+		findings = append(findings, exclusionFindings(&in.Exclusions[i], seen)...)
 	}
 	for _, line := range in.Spec.PostDirectives {
 		findings = append(findings, directiveFindings(line, false, seen)...)
@@ -197,6 +191,37 @@ func Compute(in Input) Result {
 		sum = 100
 	}
 	return Result{Value: int32(sum), Grade: grade(int32(sum)), Findings: findings}
+}
+
+func exclusionFindings(obj *seclangv1alpha1.Exclusion, seen map[int]struct{}) []wafv1alpha1.Finding {
+	if obj.Spec.ExpiresAt != nil && !obj.Spec.ExpiresAt.Time.After(time.Now()) {
+		return nil
+	}
+	name := obj.Namespace + "/" + obj.Name
+	scoped := obj.Spec.Match != nil && (len(obj.Spec.Match.Paths) > 0 || len(obj.Spec.Match.Methods) > 0) && len(obj.Spec.Targets) > 0
+	if scoped {
+		return []wafv1alpha1.Finding{{
+			Points: int32(-Weights.PathExclusion),
+			Reason: "path-scoped exclusion " + name,
+		}}
+	}
+	var out []wafv1alpha1.Finding
+	for _, id := range obj.Spec.Rules.IDs {
+		points := removalPoints(int(id), seen)
+		if points == 0 {
+			continue
+		}
+		id32 := id
+		out = append(out, wafv1alpha1.Finding{
+			Points: int32(-points), Reason: "exclusion " + name + " " + removalReason(int(id)), RuleID: &id32,
+		})
+	}
+	for _, tag := range obj.Spec.Rules.Tags {
+		out = append(out, wafv1alpha1.Finding{
+			Points: int32(-Weights.TagExclusion), Reason: "exclusion " + name + " removes tag " + tag,
+		})
+	}
+	return out
 }
 
 func grade(v int32) string {

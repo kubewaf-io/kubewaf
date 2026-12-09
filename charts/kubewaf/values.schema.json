@@ -135,6 +135,17 @@
         "tolerations": {
             "type": "array"
         },
+        "exclusion": {
+            "type": "object",
+            "properties": {
+                "protectedRules": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
         "webhooks": {
             "type": "object",
             "properties": {

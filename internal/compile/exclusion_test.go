@@ -1,0 +1,103 @@
+/*
+Copyright 2025 Buzz-IT GmbH.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package compile
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/corazawaf/coraza/v3"
+	seclangv1alpha1 "github.com/kubewaf-io/kubewaf/api/seclang/v1alpha1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+)
+
+func TestPathScopedPhase1Exclusion(t *testing.T) {
+	obj := &seclangv1alpha1.Exclusion{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "buttah-cloud-prod", Name: "headers-path"},
+		Spec: seclangv1alpha1.ExclusionSpec{
+			Reason: "HTTP/2 :path is not a request header",
+			Rules:  seclangv1alpha1.ExclusionRules{IDs: []int32{920274}},
+			Match: &seclangv1alpha1.ExclusionMatch{Paths: []seclangv1alpha1.ExclusionPath{{
+				Prefix: "/api/socket.io/",
+			}}},
+			Targets: []string{"REQUEST_HEADERS::path"},
+		},
+	}
+	compiled, expired, err := CompileExclusion(obj, time.Now())
+	if err != nil || expired || len(compiled.Early) != 1 {
+		t.Fatal(err, expired, compiled)
+	}
+	// The generated rule is placed before the phase-1 CRS rule, which is how
+	// the bundle inserts it before Include @owasp_crs.
+	directives := "SecRuleEngine On\n" + compiled.Early[0] + "\n" +
+		`SecRule REQUEST_HEADERS "@rx \?" "id:920274,phase:1,deny,status:403,log,msg:'invalid char'"` + "\n"
+	if requestBlocked(t, directives, "/api/socket.io/", ":path", "/api/socket.io/?EIO=4&transport=websocket") {
+		t.Fatal("path-scoped exclusion did not skip phase-1 rule 920274")
+	}
+	plain := "SecRuleEngine On\n" +
+		`SecRule REQUEST_HEADERS "@rx \?" "id:920274,phase:1,deny,status:403,log,msg:'invalid char'"` + "\n"
+	if !headerBlocked(t, plain, ":path", "/api/socket.io/?EIO=4&transport=websocket") {
+		t.Fatal("920274 stand-in did not match :path")
+	}
+	other := "SecRuleEngine On\n" + compiled.Early[0] + "\n" +
+		`SecRule REQUEST_HEADERS "@rx \?" "id:920274,phase:1,deny,status:403,log,msg:'invalid char'"` + "\n"
+	if !requestBlocked(t, other, "/album", ":path", "/album?x=1") {
+		t.Fatal("exclusion also dropped 920274 off the matched path")
+	}
+	if _, err := coraza.NewWAF(coraza.NewWAFConfig().WithDirectives(directives)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestExclusionValidation(t *testing.T) {
+	bare := exclusion("ns", "bare", nil, nil, []string{"attack-sqli"}, []string{"ARGS"})
+	if err := ValidateExclusion(&bare); err == nil || !strings.Contains(err.Error(), "collection:key") {
+		t.Fatal(err)
+	}
+	core := exclusion("ns", "core", nil, []int32{949110}, nil, nil)
+	if err := ValidateExclusion(&core); err == nil || !strings.Contains(err.Error(), "cannot be excluded") {
+		t.Fatal(err)
+	}
+	bad := exclusion("ns", "re", &seclangv1alpha1.ExclusionMatch{Paths: []seclangv1alpha1.ExclusionPath{{Regex: "("}}}, nil, []string{"attack-xss"}, nil)
+	if err := ValidateExclusion(&bad); err == nil {
+		t.Fatal("broken regex accepted")
+	}
+	past := exclusion("ns", "old", nil, []int32{920273}, nil, nil)
+	past.Spec.ExpiresAt = &metav1.Time{Time: time.Now().Add(-time.Hour)}
+	_, expired, err := CompileExclusion(&past, time.Now())
+	if err != nil || !expired {
+		t.Fatal(err, expired)
+	}
+}
+
+func requestBlocked(t *testing.T, directives, uriPath, header, value string) bool {
+	t.Helper()
+	waf, err := coraza.NewWAF(coraza.NewWAFConfig().WithDirectives(directives))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx := waf.NewTransaction()
+	defer func() { _ = tx.Close() }()
+	tx.ProcessURI("https://photos.buttah.cloud"+uriPath, "GET", "HTTP/2.0")
+	tx.AddRequestHeader("Host", "photos.buttah.cloud")
+	tx.AddRequestHeader(header, value)
+	if it := tx.ProcessRequestHeaders(); it != nil {
+		return true
+	}
+	return tx.IsInterrupted()
+}

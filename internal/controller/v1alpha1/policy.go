@@ -85,6 +85,7 @@ type SecPolicyReconciler struct {
 // +kubebuilder:rbac:groups=seclang.kubewaf.io,resources=rulesets,verbs=get;list;watch
 // +kubebuilder:rbac:groups=seclang.kubewaf.io,resources=clusterrulesets,verbs=get;list;watch
 // +kubebuilder:rbac:groups=seclang.kubewaf.io,resources=crs,verbs=get;list;watch
+// +kubebuilder:rbac:groups=seclang.kubewaf.io,resources=exclusions,verbs=get;list;watch
 // +kubebuilder:rbac:groups="",resources=configmaps,verbs=get;list;watch
 // +kubebuilder:rbac:groups=gateway.envoyproxy.io,resources=envoyextensionpolicies,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=gateway.envoyproxy.io,resources=envoyproxies,verbs=get;list;watch
@@ -389,6 +390,7 @@ func (r *SecPolicyReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Watches(&seclangv1alpha1.RuleSet{}, handler.EnqueueRequestsFromMapFunc(r.requestsAll)).
 		Watches(&seclangv1alpha1.ClusterRuleSet{}, handler.EnqueueRequestsFromMapFunc(r.requestsAll)).
 		Watches(&seclangv1alpha1.CRS{}, handler.EnqueueRequestsFromMapFunc(r.requestsAll)).
+		Watches(&seclangv1alpha1.Exclusion{}, handler.EnqueueRequestsFromMapFunc(r.requestsAll)).
 		Watches(&corev1.ConfigMap{}, handler.EnqueueRequestsFromMapFunc(r.requestsForConfigMap)).
 		Watches(&gatewayv1.Gateway{}, handler.EnqueueRequestsFromMapFunc(r.requestsInNamespace)).
 		Watches(&gatewayv1.GatewayClass{}, handler.EnqueueRequestsFromMapFunc(r.requestsAll)).
@@ -549,6 +551,34 @@ func listRules(ctx context.Context, c client.Client, namespace string, sel secla
 		return nil, false, reasonNotFound, err.Error()
 	}
 	var out []seclangv1alpha1.SecRule
+	for _, item := range list.Items {
+		if selector.Matches(labels.Set(item.Labels)) {
+			out = append(out, item)
+		}
+	}
+	return out, true, "", ""
+}
+
+func listExclusions(ctx context.Context, c client.Client, namespace string, sel seclangv1alpha1.RuleSelector) ([]seclangv1alpha1.Exclusion, bool, string, string) {
+	if sel.Name != "" {
+		obj := &seclangv1alpha1.Exclusion{}
+		if err := c.Get(ctx, types.NamespacedName{Namespace: namespace, Name: sel.Name}, obj); err != nil {
+			if apierrors.IsNotFound(err) {
+				return nil, false, reasonNotFound, fmt.Sprintf("Exclusion %s not found", sel.Name)
+			}
+			return nil, false, reasonNotFound, err.Error()
+		}
+		return []seclangv1alpha1.Exclusion{*obj}, true, "", ""
+	}
+	var list seclangv1alpha1.ExclusionList
+	if err := c.List(ctx, &list, client.InNamespace(namespace)); err != nil {
+		return nil, false, reasonNotFound, err.Error()
+	}
+	selector, err := metav1.LabelSelectorAsSelector(sel.Selector)
+	if err != nil {
+		return nil, false, reasonNotFound, err.Error()
+	}
+	var out []seclangv1alpha1.Exclusion
 	for _, item := range list.Items {
 		if selector.Matches(labels.Set(item.Labels)) {
 			out = append(out, item)

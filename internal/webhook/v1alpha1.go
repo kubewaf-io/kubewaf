@@ -52,6 +52,10 @@ func SetupV1Alpha1(mgr ctrl.Manager) error {
 		WithValidator(&SecPolicyV1Alpha1{}).Complete(); err != nil {
 		return err
 	}
+	if err := ctrl.NewWebhookManagedBy(mgr, &seclangv1alpha1.Exclusion{}).
+		WithValidator(&ExclusionV1Alpha1{}).Complete(); err != nil {
+		return err
+	}
 	return ctrl.NewWebhookManagedBy(mgr, &wafv1alpha1.Protection{}).
 		WithValidator(&ProtectionV1Alpha1{Client: mgr.GetClient()}).Complete()
 }
@@ -162,6 +166,29 @@ func admitPolicy(policy *seclangv1alpha1.SecPolicy) error {
 		}
 	}
 	return admitPostDirectives("seclang.kubewaf.io", "SecPolicy", policy.Name, policy.Spec.PostDirectives)
+}
+
+// +kubebuilder:webhook:path=/validate-seclang-kubewaf-io-v1alpha1-exclusion,mutating=false,failurePolicy=fail,sideEffects=None,groups=seclang.kubewaf.io,resources=exclusions,verbs=create;update,versions=v1alpha1,name=v1a1exclusion.kubewaf.io,admissionReviewVersions=v1
+
+type ExclusionV1Alpha1 struct{}
+
+var _ admission.Validator[*seclangv1alpha1.Exclusion] = &ExclusionV1Alpha1{}
+
+func (v *ExclusionV1Alpha1) ValidateCreate(_ context.Context, obj *seclangv1alpha1.Exclusion) (admission.Warnings, error) {
+	return nil, admitExclusion(obj)
+}
+func (v *ExclusionV1Alpha1) ValidateUpdate(_ context.Context, _, obj *seclangv1alpha1.Exclusion) (admission.Warnings, error) {
+	return nil, admitExclusion(obj)
+}
+func (v *ExclusionV1Alpha1) ValidateDelete(_ context.Context, _ *seclangv1alpha1.Exclusion) (admission.Warnings, error) {
+	return nil, nil
+}
+
+func admitExclusion(obj *seclangv1alpha1.Exclusion) error {
+	if err := compile.ValidateExclusion(obj); err != nil {
+		return invalid("Exclusion", obj.Name, field.NewPath("spec"), fmt.Errorf("%w; removals belong on an Exclusion, not on CRS removeIds", err))
+	}
+	return nil
 }
 
 // +kubebuilder:webhook:path=/validate-waf-kubewaf-io-v1alpha1-protection,mutating=false,failurePolicy=fail,sideEffects=None,groups=waf.kubewaf.io,resources=protections,verbs=create;update,versions=v1alpha1,name=v1a1protection.kubewaf.io,admissionReviewVersions=v1

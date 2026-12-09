@@ -189,7 +189,7 @@ func TestNestedEdgeNeedsItsOwnGrant(t *testing.T) {
 func TestClusterRuleSetNamesCRS(t *testing.T) {
 	obj := &seclangv1alpha1.CRS{
 		ObjectMeta: metav1.ObjectMeta{Name: "crs-pl4-media", Namespace: "waf-security"},
-		Spec:       seclangv1alpha1.CRSSpec{Paranoia: 4, RemoveIDs: []int32{920273}},
+		Spec: seclangv1alpha1.CRSSpec{Paranoia: 4},
 	}
 	preset := &seclangv1alpha1.ClusterRuleSet{
 		ObjectMeta: metav1.ObjectMeta{Name: "preset-immich"},
@@ -204,7 +204,7 @@ func TestClusterRuleSetNamesCRS(t *testing.T) {
 		t.Fatal(err, len(exp.CRS))
 	}
 	got, err := OneCRS(nil, exp.CRS)
-	if err != nil || got == nil || got.Paranoia != 4 || len(got.RemoveIDs) != 1 {
+	if err != nil || got == nil || got.Paranoia != 4 {
 		t.Fatal(err, got)
 	}
 	if _, err := OneCRS(&seclangv1alpha1.CRSSpec{Paranoia: 1}, exp.CRS); reason(err) != ReasonCRSConflict {

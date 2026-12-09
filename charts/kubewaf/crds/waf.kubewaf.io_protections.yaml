@@ -96,44 +96,6 @@ spec:
                     maximum: 4
                     minimum: 1
                     type: integer
-                  removeIds:
-                    description: RemoveIDs emits SecRuleRemoveById after the CRS include.
-                    items:
-                      format: int32
-                      type: integer
-                    maxItems: 64
-                    type: array
-                  removeTags:
-                    description: RemoveTags emits SecRuleRemoveByTag after the CRS
-                      include.
-                    items:
-                      type: string
-                    maxItems: 64
-                    type: array
-                  updateTargets:
-                    description: UpdateTargets emits SecRuleUpdateTargetById after
-                      the CRS include.
-                    items:
-                      description: TargetUpdate removes variables from one CRS rule.
-                      properties:
-                        id:
-                          format: int32
-                          minimum: 1
-                          type: integer
-                        remove:
-                          description: Remove is a list of targets, for example ARGS:password.
-                            The compiler adds the ! prefix.
-                          items:
-                            type: string
-                          maxItems: 32
-                          minItems: 1
-                          type: array
-                      required:
-                      - id
-                      - remove
-                      type: object
-                    maxItems: 64
-                    type: array
                 type: object
               customRules:
                 description: |-
@@ -147,6 +109,7 @@ spec:
                       - SecRule
                       - SecAction
                       - Include
+                      - Exclusion
                       type: string
                     name:
                       description: Name and Selector are mutually exclusive. One is
@@ -343,6 +306,7 @@ spec:
                       - SecAction
                       - Include
                       - CRS
+                      - Exclusion
                       type: string
                     name:
                       description: Name and Selector are mutually exclusive.

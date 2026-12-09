@@ -117,11 +117,19 @@ func TestProtectionRuleSetRefs(t *testing.T) {
 	obj := protection("immich")
 	obj.Spec.CustomRules = nil
 	obj.Spec.RateLimit = nil
-	obj.Spec.CRS = &seclangv1alpha1.CRSSpec{Paranoia: 4, RemoveIDs: []int32{920273}}
+	obj.Spec.CRS = &seclangv1alpha1.CRSSpec{Paranoia: 4}
+	obj.Spec.CustomRules = []seclangv1alpha1.RuleSelector{{Kind: "Exclusion", Name: "strict-chars"}}
 	obj.Spec.RuleSetRefs = []seclangv1alpha1.ObjectRef{{
 		Group: seclangv1alpha1.GroupName, Kind: seclangv1alpha1.KindRuleSet, Name: "baseline",
 	}}
-	c := testClient(t, preset, set, platformProxy(), platformGateway())
+	drop := &seclangv1alpha1.Exclusion{
+		ObjectMeta: metav1.ObjectMeta{Name: "strict-chars", Namespace: "default"},
+		Spec: seclangv1alpha1.ExclusionSpec{
+			Reason: "invalid characters outside the strict set",
+			Rules:  seclangv1alpha1.ExclusionRules{IDs: []int32{920273}},
+		},
+	}
+	c := testClient(t, preset, set, drop, platformProxy(), platformGateway())
 	ctx := context.Background()
 	if err := c.Create(ctx, obj); err != nil {
 		t.Fatal(err)
@@ -176,7 +184,7 @@ func TestProtectionRuleSetRefs(t *testing.T) {
 func TestProtectionCRSObjectReplacesInline(t *testing.T) {
 	crs := &seclangv1alpha1.CRS{
 		ObjectMeta: metav1.ObjectMeta{Name: "crs-pl4-media", Namespace: "default"},
-		Spec:       seclangv1alpha1.CRSSpec{Paranoia: 4, RemoveIDs: []int32{920273}},
+		Spec: seclangv1alpha1.CRSSpec{Paranoia: 4},
 	}
 	set := &seclangv1alpha1.RuleSet{
 		ObjectMeta: metav1.ObjectMeta{Name: "media", Namespace: "default"},
@@ -209,8 +217,8 @@ func TestProtectionCRSObjectReplacesInline(t *testing.T) {
 	if !strings.Contains(text, "tx.blocking_paranoia_level=4") || !strings.Contains(text, "tx.detection_paranoia_level=4") {
 		t.Fatalf("paranoia setvars missing\n%s", text)
 	}
-	if strings.Index(text, "Include @owasp_crs/*.conf") > strings.Index(text, "SecRuleRemoveById 920273") {
-		t.Fatalf("removal before include\n%s", text)
+	if strings.Contains(text, "SecRuleRemoveById") {
+		t.Fatalf("CRS tuning must not remove rules\n%s", text)
 	}
 	got := &wafv1alpha1.Protection{}
 	if err := c.Get(ctx, types.NamespacedName{Namespace: "default", Name: "immich"}, got); err != nil {

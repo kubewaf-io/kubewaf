@@ -19,6 +19,7 @@ package compile
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	seclangv1alpha1 "github.com/kubewaf-io/kubewaf/api/seclang/v1alpha1"
 	wafv1alpha1 "github.com/kubewaf-io/kubewaf/api/waf/v1alpha1"
@@ -38,6 +39,8 @@ type ProtectionInput struct {
 	RuleSetRules    []seclangv1alpha1.SecRule
 	RuleSetActions  []seclangv1alpha1.SecAction
 	RuleSetIncludes []IncludeInput
+	// Exclusions come from ruleSetRefs and same-namespace customRules.
+	Exclusions []seclangv1alpha1.Exclusion
 }
 
 // BuildProtection compiles a Protection to the same bundle shape SecPolicy uses.
@@ -47,7 +50,11 @@ func BuildProtection(in ProtectionInput) (Bundle, error) {
 	if in.Namespace == "" || in.Name == "" {
 		return Bundle{}, fmt.Errorf("protection namespace and name are required")
 	}
-	lines, err := protectionLines(in.Spec.CRS, in.Spec.PostDirectives)
+	early, late, err := splitExclusions(in.Exclusions, time.Now())
+	if err != nil {
+		return Bundle{}, err
+	}
+	lines, err := protectionLines(append(late, in.Spec.PostDirectives...))
 	if err != nil {
 		return Bundle{}, err
 	}
@@ -68,7 +75,7 @@ func BuildProtection(in ProtectionInput) (Bundle, error) {
 	)
 	includes = append(includes, in.Includes...)
 	actions := append([]seclangv1alpha1.SecAction{action}, in.Actions...)
-	late, err := ruleSetLines(in)
+	ruleLate, err := ruleSetLines(in)
 	if err != nil {
 		return Bundle{}, err
 	}
@@ -88,7 +95,8 @@ func BuildProtection(in ProtectionInput) (Bundle, error) {
 		Actions:     actions,
 		Includes:    includes,
 		SummaryKind: "Protection",
-		Late:        late,
+		Early:       early,
+		Late:        ruleLate,
 	}.withIdentity(in.Namespace, wafv1alpha1.ObjectName(in.Name)))
 }
 
@@ -283,42 +291,15 @@ func ProtectionLines(spec wafv1alpha1.ProtectionSpec) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	lines, err := protectionLines(spec.CRS, spec.PostDirectives)
+	lines, err := protectionLines(spec.PostDirectives)
 	if err != nil {
 		return nil, err
 	}
 	return append([]string{text}, lines...), nil
 }
 
-func protectionLines(crs *seclangv1alpha1.CRSSpec, extra []string) ([]string, error) {
+func protectionLines(extra []string) ([]string, error) {
 	var lines []string
-	if crs != nil {
-		// Update a target while the CRS rule still exists. Removing it first makes
-		// Coraza reject SecRuleUpdateTargetById with "rule not found".
-		for _, update := range crs.UpdateTargets {
-			if update.ID < 1 {
-				return nil, fmt.Errorf("updateTargets.id must be positive")
-			}
-			for _, target := range update.Remove {
-				if !safeToken(target) {
-					return nil, fmt.Errorf("updateTargets remove %q is not a single token", target)
-				}
-				lines = append(lines, fmt.Sprintf("SecRuleUpdateTargetById %d \"!%s\"", update.ID, target))
-			}
-		}
-		for _, id := range crs.RemoveIDs {
-			if id < 1 {
-				return nil, fmt.Errorf("removeIds must be positive")
-			}
-			lines = append(lines, fmt.Sprintf("SecRuleRemoveById %d", id))
-		}
-		for _, tag := range crs.RemoveTags {
-			if !safeToken(tag) {
-				return nil, fmt.Errorf("removeTags entry %q is not a single token", tag)
-			}
-			lines = append(lines, "SecRuleRemoveByTag "+tag)
-		}
-	}
 	for _, line := range extra {
 		if strings.TrimSpace(line) == "" || strings.ContainsAny(line, "\n\r") {
 			return nil, fmt.Errorf("postDirectives entries must be single lines")
@@ -326,12 +307,27 @@ func protectionLines(crs *seclangv1alpha1.CRSSpec, extra []string) ([]string, er
 		lines = append(lines, line)
 	}
 	if len(lines) > 64 {
-		return nil, fmt.Errorf("protection emits more than 64 exclusion lines")
+		return nil, fmt.Errorf("protection emits more than 64 exclusion lines; put removals on Exclusion objects")
 	}
 	if err := checkExclusionOrder(lines); err != nil {
 		return nil, err
 	}
 	return lines, nil
+}
+
+func splitExclusions(items []seclangv1alpha1.Exclusion, now time.Time) (early, late []string, err error) {
+	for i := range items {
+		compiled, expired, err := CompileExclusion(&items[i], now)
+		if err != nil {
+			return nil, nil, fmt.Errorf("exclusion %s/%s: %w", items[i].Namespace, items[i].Name, err)
+		}
+		if expired {
+			continue
+		}
+		early = append(early, compiled.Early...)
+		late = append(late, compiled.Late...)
+	}
+	return early, late, nil
 }
 
 // checkExclusionOrder rejects an update of a rule id that an earlier

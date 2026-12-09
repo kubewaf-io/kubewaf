@@ -55,6 +55,9 @@ type Input struct {
 	Data     []DataInput
 	// SummaryKind is Protection or SecPolicy. Empty means SecPolicy.
 	SummaryKind string
+	// Early is SecLang inserted immediately before Include @owasp_crs.
+	// Matched Exclusions land here so a phase-1 ctl runs before CRS rules.
+	Early []string
 	// Late is SecLang inserted after the pseudo-header exclusion and before
 	// postDirectives. Protection ruleSetRefs land here so a preset can exclude
 	// a CRS target that the exclusion line has already narrowed.
@@ -201,6 +204,9 @@ func Build(in Input) (Bundle, error) {
 		} else {
 			after = append(after, p.text)
 		}
+	}
+	if len(in.Early) > 0 {
+		after = append(append([]string{}, in.Early...), after...)
 	}
 	// After the CRS rules exist, and before the caller's own exclusions.
 	after = appendPseudoHeaderExclusion(after)

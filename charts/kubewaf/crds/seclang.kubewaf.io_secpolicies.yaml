@@ -197,6 +197,7 @@ spec:
                       - SecAction
                       - Include
                       - CRS
+                      - Exclusion
                       type: string
                     name:
                       description: Name and Selector are mutually exclusive.
@@ -276,6 +277,7 @@ spec:
                       - SecRule
                       - SecAction
                       - Include
+                      - Exclusion
                       type: string
                     name:
                       description: Name and Selector are mutually exclusive. One is

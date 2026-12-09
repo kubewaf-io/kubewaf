@@ -22,6 +22,7 @@ import (
 
 	seclangv1alpha1 "github.com/kubewaf-io/kubewaf/api/seclang/v1alpha1"
 	wafv1alpha1 "github.com/kubewaf-io/kubewaf/api/waf/v1alpha1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 func TestBuildProtectionOrdersCRSAndExclusions(t *testing.T) {
@@ -45,12 +46,14 @@ func TestBuildProtectionOrdersCRSAndExclusions(t *testing.T) {
 			CRS: &seclangv1alpha1.CRSSpec{
 				Paranoia:                2,
 				InboundAnomalyThreshold: &inbound,
-				RemoveIDs:               []int32{942100},
-				RemoveTags:              []string{"attack-xss"},
-				UpdateTargets:           []seclangv1alpha1.TargetUpdate{{ID: 942100, Remove: []string{"ARGS:password"}}},
 			},
 		},
 		Rules: []seclangv1alpha1.SecRule{rule},
+		Exclusions: []seclangv1alpha1.Exclusion{
+			exclusion("default", "password", nil, []int32{942100}, nil, []string{"ARGS:password"}),
+			exclusion("default", "drop-942100", nil, []int32{942100}, nil, nil),
+			exclusion("default", "drop-xss", nil, nil, []string{"attack-xss"}, nil),
+		},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -105,12 +108,15 @@ func TestRuleSetLinesFollowThePseudoHeader(t *testing.T) {
 		Namespace: "buttah-cloud-prod", Name: "immich",
 		Spec: wafv1alpha1.ProtectionSpec{
 			Mode: "Blocking",
-			CRS:  &seclangv1alpha1.CRSSpec{Paranoia: 4, RemoveIDs: []int32{920273}},
+			CRS:  &seclangv1alpha1.CRSSpec{Paranoia: 4},
 			PostDirectives: []string{
 				`SecRuleUpdateTargetByTag attack-sqli "!ARGS:code"`,
 			},
 		},
 		RuleSetActions: []seclangv1alpha1.SecAction{action},
+		Exclusions: []seclangv1alpha1.Exclusion{
+			exclusion("buttah-cloud-prod", "strict-chars", nil, []int32{920273}, nil, nil),
+		},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -131,9 +137,10 @@ func TestDetectionParanoiaAndRemovals(t *testing.T) {
 		Namespace: "buttah-cloud-prod", Name: "immich",
 		Spec: wafv1alpha1.ProtectionSpec{
 			Mode: "Blocking",
-			CRS: &seclangv1alpha1.CRSSpec{
-				Paranoia: 2, DetectionParanoia: &detection, RemoveIDs: []int32{920273},
-			},
+			CRS:  &seclangv1alpha1.CRSSpec{Paranoia: 2, DetectionParanoia: &detection},
+		},
+		Exclusions: []seclangv1alpha1.Exclusion{
+			exclusion("buttah-cloud-prod", "strict-chars", nil, []int32{920273}, nil, nil),
 		},
 	})
 	if err != nil {
@@ -155,6 +162,16 @@ func TestDetectionParanoiaAndRemovals(t *testing.T) {
 	}); err == nil {
 		t.Fatal("detection paranoia below blocking was accepted")
 	}
+}
+
+func exclusion(namespace, name string, match *seclangv1alpha1.ExclusionMatch, ids []int32, tags, targets []string) seclangv1alpha1.Exclusion {
+	obj := seclangv1alpha1.Exclusion{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name}}
+	obj.Spec.Reason = "test"
+	obj.Spec.Rules.IDs = ids
+	obj.Spec.Rules.Tags = tags
+	obj.Spec.Targets = targets
+	obj.Spec.Match = match
+	return obj
 }
 
 func TestCustomRuleWithCRSOrderStillFollowsTheInclude(t *testing.T) {

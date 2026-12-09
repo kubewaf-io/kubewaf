@@ -21,6 +21,7 @@ import (
 
 	seclangv1alpha1 "github.com/kubewaf-io/kubewaf/api/seclang/v1alpha1"
 	wafv1alpha1 "github.com/kubewaf-io/kubewaf/api/waf/v1alpha1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 func TestCRSMeta(t *testing.T) {
@@ -44,8 +45,15 @@ func TestImmichPosture(t *testing.T) {
 		Spec: wafv1alpha1.ProtectionSpec{
 			Mode: "Blocking", Inspection: "Full",
 			RequestBodyAccess: &req, ResponseBodyAccess: &resp,
-			CRS: &seclangv1alpha1.CRSSpec{Paranoia: 4, RemoveIDs: []int32{920273}},
+			CRS: &seclangv1alpha1.CRSSpec{Paranoia: 4},
 		},
+		Exclusions: []seclangv1alpha1.Exclusion{{
+			ObjectMeta: metav1.ObjectMeta{Namespace: "waf-security", Name: "strict-chars"},
+			Spec: seclangv1alpha1.ExclusionSpec{
+				Reason: "global strict character rule",
+				Rules:  seclangv1alpha1.ExclusionRules{IDs: []int32{920273}},
+			},
+		}},
 		Sets: []Included{{Kind: seclangv1alpha1.KindRuleSet, Namespace: "waf-security", Name: "baseline", Labels: map[string]string{"kubewaf.io/tier": "baseline"}}},
 		Actions: []seclangv1alpha1.SecAction{
 			ctlAction(910101, "ruleRemoveTargetByTag=attack-sqli;REQUEST_COOKIES:Session-A"),

@@ -26,6 +26,7 @@ import (
 	egv1a1 "github.com/envoyproxy/gateway/api/v1alpha1"
 	seclangv1alpha1 "github.com/kubewaf-io/kubewaf/api/seclang/v1alpha1"
 	wafv1alpha1 "github.com/kubewaf-io/kubewaf/api/waf/v1alpha1"
+	"github.com/kubewaf-io/kubewaf/internal/compile"
 	v1alpha1 "github.com/kubewaf-io/kubewaf/internal/controller/v1alpha1"
 	"github.com/kubewaf-io/kubewaf/internal/provider/registry"
 	kubewafwebhook "github.com/kubewaf-io/kubewaf/internal/webhook"
@@ -63,9 +64,16 @@ func main() {
 	flag.StringVar(&webhookCertPath, "webhook-cert-path", "", "directory with tls.crt and tls.key")
 	flag.StringVar(&proxyNamespace, "proxy-namespace", "envoy-gateway-system",
 		"namespace for data-file ConfigMaps")
+	var protectedRules string
+	flag.StringVar(&protectedRules, "protected-rules", compile.DefaultProtectedRules,
+		"comma-separated rule ids or ranges an Exclusion cannot remove")
 	opts := zap.Options{Development: true}
 	opts.BindFlags(flag.CommandLine)
 	flag.Parse()
+	if err := compile.SetProtectedRules(protectedRules); err != nil {
+		setupLog.Error(err, "protected-rules")
+		os.Exit(1)
+	}
 	ctrl.SetLogger(zap.New(zap.UseFlagOptions(&opts)))
 
 	hook := webhook.NewServer(webhook.Options{TLSOpts: []func(*tls.Config){}})
@@ -98,6 +106,10 @@ func main() {
 	includeRec := &v1alpha1.IncludeReconciler{Client: mgr.GetClient(), Scheme: mgr.GetScheme()}
 	if err := includeRec.SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Include")
+		os.Exit(1)
+	}
+	if err := (&v1alpha1.ExclusionReconciler{Client: mgr.GetClient()}).SetupWithManager(mgr); err != nil {
+		setupLog.Error(err, "Exclusion")
 		os.Exit(1)
 	}
 	grants, err := v1alpha1.ReferenceGrantV1Served(mgr.GetConfig())
