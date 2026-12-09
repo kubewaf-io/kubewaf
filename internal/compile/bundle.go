@@ -128,43 +128,9 @@ func Build(in Input) (Bundle, error) {
 	if err != nil {
 		return Bundle{}, err
 	}
-
-	var pieces []piece
-	for i := range in.Rules {
-		rule := in.Rules[i]
-		text, err := emitRule(&rule, dataPaths)
-		if err != nil {
-			return Bundle{}, fmt.Errorf("SecRule %s: %w", rule.Name, err)
-		}
-		pieces = append(pieces, piece{rule.Spec.Order, rule.Name, "rule", place(rule.Spec.Placement), text, false})
-	}
-	for i := range in.Actions {
-		action := in.Actions[i]
-		text, err := EmitAction(&action)
-		if err != nil {
-			return Bundle{}, fmt.Errorf("SecAction %s: %w", action.Name, err)
-		}
-		pieces = append(pieces, piece{action.Spec.Order, action.Name, "action", place(action.Spec.Placement), text, false})
-	}
-	for _, inc := range in.Includes {
-		path, err := includePath(&inc.Include, "")
-		if err != nil {
-			return Bundle{}, fmt.Errorf("include %s: %w", inc.Include.Name, err)
-		}
-		var text string
-		if inc.Include.Spec.ConfigMapRef != nil {
-			if strings.TrimSpace(inc.Content) == "" {
-				return Bundle{}, fmt.Errorf("include %s: configMap content is not resolved", inc.Include.Name)
-			}
-			text = strings.TrimRight(inc.Content, "\n")
-		} else {
-			text = "Include " + path
-		}
-		if err := checkMarker(inc.Include.Spec.MarkerAfter); err != nil {
-			return Bundle{}, err
-		}
-		lead := inc.Include.Spec.VirtualPath == "@owasp_crs/*.conf"
-		pieces = append(pieces, piece{inc.Include.Spec.Order, inc.Include.Name, "include", place(inc.Include.Spec.Placement), withMarker(text, inc.Include.Spec.MarkerAfter), lead})
+	pieces, err := collectPieces(in, dataPaths)
+	if err != nil {
+		return Bundle{}, err
 	}
 
 	slices.SortStableFunc(pieces, func(a, c piece) int {
@@ -233,6 +199,55 @@ func Build(in Input) (Bundle, error) {
 	b.Hash = sum
 	b.Marker = "KUBEWAF" + sum[:16]
 	return b, nil
+}
+
+func collectPieces(in Input, dataPaths map[string]string) ([]piece, error) {
+	var pieces []piece
+	for i := range in.Rules {
+		rule := in.Rules[i]
+		text, err := emitRule(&rule, dataPaths)
+		if err != nil {
+			return nil, fmt.Errorf("SecRule %s: %w", rule.Name, err)
+		}
+		pieces = append(pieces, piece{rule.Spec.Order, rule.Name, "rule", place(rule.Spec.Placement), text, false})
+	}
+	for i := range in.Actions {
+		action := in.Actions[i]
+		text, err := EmitAction(&action)
+		if err != nil {
+			return nil, fmt.Errorf("SecAction %s: %w", action.Name, err)
+		}
+		pieces = append(pieces, piece{action.Spec.Order, action.Name, "action", place(action.Spec.Placement), text, false})
+	}
+	for _, inc := range in.Includes {
+		path, err := includePath(&inc.Include, "")
+		if err != nil {
+			return nil, fmt.Errorf("include %s: %w", inc.Include.Name, err)
+		}
+		text, err := includePiece(&inc, path)
+		if err != nil {
+			return nil, err
+		}
+		lead := inc.Include.Spec.VirtualPath == "@owasp_crs/*.conf"
+		pieces = append(pieces, piece{inc.Include.Spec.Order, inc.Include.Name, "include", place(inc.Include.Spec.Placement), text, lead})
+	}
+	return pieces, nil
+}
+
+func includePiece(inc *IncludeInput, path string) (string, error) {
+	if inc.Include.Spec.ConfigMapRef != nil {
+		if strings.TrimSpace(inc.Content) == "" {
+			return "", fmt.Errorf("include %s: configMap content is not resolved", inc.Include.Name)
+		}
+		if err := checkMarker(inc.Include.Spec.MarkerAfter); err != nil {
+			return "", err
+		}
+		return withMarker(strings.TrimRight(inc.Content, "\n"), inc.Include.Spec.MarkerAfter), nil
+	}
+	if err := checkMarker(inc.Include.Spec.MarkerAfter); err != nil {
+		return "", err
+	}
+	return withMarker("Include "+path, inc.Include.Spec.MarkerAfter), nil
 }
 
 func hashBundle(b Bundle) string {

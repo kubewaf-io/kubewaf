@@ -9,46 +9,83 @@
   "commitMessageLowerCase": "auto",
   "semanticCommits": "enabled",
   "semanticCommitType": "feat",
-  "ignorePaths": [
-      "docs"
-  ],
-  "flux": {
-    "fileMatch": ["^.*flux\\.yaml$"]
+  "ignorePaths": ["docs"],
+  "gomod": {
+    "postUpdateOptions": ["gomodTidy", "gomodUpdateImportPaths"]
+  },
+  "github-actions": {
+    "pinDigests": true
+  },
+  "dockerfile": {
+    "pinDigests": true
+  },
+  "helm-values": {
+    "enabled": true
   },
   "packageRules": [
     {
-      "matchManagers": ["github-actions", "flux"],
-      "groupName": "all-ci-updates",
-      "updateTypes": ["major", "minor", "patch"]
+      "description": "Kubernetes libraries and the controller-runtime release that matches them.",
+      "matchManagers": ["gomod"],
+      "matchPackageNames": [
+        "/^k8s\\.io//",
+        "sigs.k8s.io/controller-runtime",
+        "sigs.k8s.io/controller-tools"
+      ],
+      "groupName": "k8s libs"
+    },
+    {
+      "description": "Gateway API and the Envoy Gateway Go API.",
+      "matchPackageNames": [
+        "sigs.k8s.io/gateway-api",
+        "github.com/envoyproxy/gateway"
+      ],
+      "groupName": "gateway-api"
     },
     {
       "matchManagers": ["github-actions"],
+      "groupName": "actions"
+    },
+    {
+      "description": "CLI tools pinned in the Makefile and scripts.",
+      "matchManagers": ["custom.regex"],
+      "groupName": "tools"
+    },
+    {
+      "description": "Helm 4 changes the CLI and chart-testing plugins. Stay on 3.x until those are checked.",
+      "matchPackageNames": ["helm/helm"],
+      "allowedVersions": "<4.0.0"
+    },
+    {
+      "description": "The SLSA generator's builder-fetch.sh rejects a commit SHA ref.",
+      "matchPackageNames": ["slsa-framework/slsa-github-generator"],
+      "enabled": false
+    },
+    {
+      "description": "The tag releaser pins Cosign v3 on purpose.",
       "matchPackageNames": ["sigstore/cosign-installer"],
+      "matchFileNames": [".github/workflows/releaser.yml"],
       "enabled": false
     }
   ],
   "customManagers": [
     {
       "customType": "regex",
-      "fileMatch": ["^Makefile$"],
+      "description": "Versions annotated on the line above an assignment.",
+      "managerFilePatterns": ["/(^|/)Makefile$/", "/\\.(sh|ya?ml)$/"],
       "matchStrings": [
-        "(?<depName>[A-Z0-9_]+)_VERSION\\s*[:=?]+\\s*\"?(?<currentValue>[^\"\\r\\n]+)\"?[\\s\\S]*?(?<depName2>[A-Z0-9_]+)_LOOKUP\\s*[:=?]+\\s*\"?(?<lookupValue>[^\"\\r\\n]+)\"?(?:[\\s\\S]*?(?<depName3>[A-Z0-9_]+)_SOURCE\\s*[:=?]+\\s*\"?(?<sourceValue>[^\"\\r\\n]+)\"?)?"
-      ],
-      "depNameTemplate": "{{lookupValue}}",
-      "datasourceTemplate": "{{#sourceValue}}{{sourceValue}}{{/sourceValue}}{{^sourceValue}}github-tags{{/sourceValue}}",
-      "lookupNameTemplate": "{{lookupValue}}",
-      "versioningTemplate": "semver"
+        "# renovate: datasource=(?<datasource>[a-z0-9-]+) depName=(?<depName>\\S+)(?:\\s+versioning=(?<versioning>\\S+))?\\n[^\\n]*?(?<currentValue>v?\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.]+)?)"
+      ]
     },
     {
       "customType": "regex",
-      "fileMatch": [".*\\.pre-commit-config\\.ya?ml$"],
+      "description": "ko base image tag and digest in .ko.yaml.",
+      "managerFilePatterns": ["/^\\.ko\\.yaml$/"],
       "matchStrings": [
-         "repo:\\s*https://github\\.com/(?<lookupValue>[^/]+/[^\\s]+)[\\s\\S]*?rev:\\s*(?<currentValue>v?\\d+\\.\\d+\\.\\d+)"
+        "cgr\\.dev/chainguard/static:(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]+)"
       ],
-      "depNameTemplate": "{{lookupValue}}",
-      "datasourceTemplate": "github-tags",
-      "lookupNameTemplate": "{{lookupValue}}",
-      "versioningTemplate": "semver"
+      "datasourceTemplate": "docker",
+      "depNameTemplate": "cgr.dev/chainguard/static",
+      "versioningTemplate": "docker"
     }
   ]
 }

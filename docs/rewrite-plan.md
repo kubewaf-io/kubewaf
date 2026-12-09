@@ -1,6 +1,8 @@
 # kubeWAF rewrite plan
 
-Status: planning only. This document is the design. It does not change operator code.
+Status: historical design, written before the v1alpha1 operator on this branch. It is not the operator manual. Current behavior is [the README](../README.md), [rulesets.md](rulesets.md), [crs.md](crs.md), [exclusions.md](exclusions.md), and [shared-rules.md](shared-rules.md). Where this plan says there is no `RuleSet` CRD, or that `Protection.spec.crs` has `removeIds`, `removeTags`, or `updateTargets`, the code does not. `RuleSet`, `CRS`, and `Exclusion` shipped. Removals are `Exclusion` objects. `ClusterProtectionPolicy` and `ClusterRuleSet` were not shipped.
+
+Status when written: planning only. This document did not change operator code.
 
 Source tree: `github.com/kubewaf-io/kubewaf` at `v0.1.0-beta.5` (`git describe` → `v0.1.0-beta.5-1-g6d4cabc` on `main`). Latest release named by the owner: `v0.1.0-beta.5`.
 
@@ -1462,7 +1464,7 @@ What the seam deliberately does not include: a Go interface per Envoy filter, a 
 
 ## 9. Phase 2 Protection API
 
-Ship after the Kind test is green. Not in the v1alpha1 chart by default.
+Shipped in the v1alpha1 chart. The YAML below is the original sketch. `spec.crs` no longer has `removeIds`, `removeTags`, or `updateTargets`; those are `Exclusion` objects. See [exclusions.md](exclusions.md) and [crs.md](crs.md).
 
 Group `waf.kubewaf.io/v1alpha1`, kind `Protection`. It does not create `SecRule` objects. It builds a `Bundle` with `internal/compile` helpers and calls the same `Provider.Apply`. Users who outgrow a preset write `SecRule` and `SecPolicy`. A Gateway or HTTPRoute that already has a `SecPolicy` cannot also have a `Protection` (`DualAttachment`). An HTTPRoute policy overrides a Gateway policy for that route. It does not stack a second Coraza filter.
 

@@ -70,10 +70,10 @@ func TestImmichPosture(t *testing.T) {
 			tagExclusion("buttah-cloud-prod", "oidc-callback-url", []string{"OWASP_CRS"}, []string{"ARGS:json.url"}, exactPath("/api/oauth/callback")),
 			tagExclusion("buttah-cloud-prod", "oidc-iss", []string{"attack-rfi"}, []string{"ARGS:iss"}, exactPath("/api/oauth/callback")),
 			tagExclusion("buttah-cloud-prod", "oidc-code", []string{"attack-sqli"}, []string{"ARGS:code"}, exactPath("/api/oauth/callback")),
-			idExclusion("buttah-cloud-prod", "range-921230", 921230),
-			idExclusion("buttah-cloud-prod", "sqli-chars-942432", 942432),
-			idExclusion("buttah-cloud-prod", "strict-chars-920273", 920273),
-			idExclusion("buttah-cloud-prod", "rfi-931130", 931130),
+			idExclusion("range-921230", 921230),
+			idExclusion("sqli-chars-942432", 942432),
+			idExclusion("strict-chars-920273", 920273),
+			idExclusion("rfi-931130", 931130),
 		},
 	})
 	// 100 - 3 - 5 - 2 - 2 - 2 - 4 - 1 - 2 - 6 = 73
@@ -291,8 +291,8 @@ func tagExclusion(namespace, name string, tags, targets []string, match *seclang
 	return obj
 }
 
-func idExclusion(namespace, name string, id int32) seclangv1alpha1.Exclusion {
-	obj := seclangv1alpha1.Exclusion{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name}}
+func idExclusion(name string, id int32) seclangv1alpha1.Exclusion {
+	obj := seclangv1alpha1.Exclusion{ObjectMeta: metav1.ObjectMeta{Namespace: "buttah-cloud-prod", Name: name}}
 	obj.Spec.Reason = "test"
 	obj.Spec.Rules.IDs = []int32{id}
 	return obj

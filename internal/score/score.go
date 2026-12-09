@@ -367,7 +367,7 @@ func factorText(v float64) string {
 }
 
 func exclusionFindings(obj *seclangv1alpha1.Exclusion, seen map[int]struct{}) []wafv1alpha1.Finding {
-	if obj.Spec.ExpiresAt != nil && !obj.Spec.ExpiresAt.Time.After(time.Now()) {
+	if obj.Spec.ExpiresAt != nil && !obj.Spec.ExpiresAt.After(time.Now()) {
 		return nil
 	}
 	s := exclusionScope(obj.Spec)
@@ -520,7 +520,7 @@ func idsInLine(line string, update bool, s scope, seen map[int]struct{}) []wafv1
 	if err != nil {
 		return nil
 	}
-	var out []wafv1alpha1.Finding
+	out := make([]wafv1alpha1.Finding, 0, len(ids))
 	for _, id := range ids {
 		out = append(out, idFinding("", id, s, seen)...)
 	}

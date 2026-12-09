@@ -152,13 +152,12 @@ func CompileExclusion(obj *seclangv1alpha1.Exclusion, now time.Time) (CompiledEx
 	if err := ValidateExclusion(obj); err != nil {
 		return CompiledExclusion{}, false, err
 	}
-	if obj.Spec.ExpiresAt != nil && !obj.Spec.ExpiresAt.Time.After(now) {
+	if obj.Spec.ExpiresAt != nil && !obj.Spec.ExpiresAt.After(now) {
 		return CompiledExclusion{}, true, nil
 	}
 	matched := exclusionMatched(obj.Spec)
 	if !matched {
-		lines, err := loadTimeLines(obj.Spec)
-		return CompiledExclusion{Late: lines}, false, err
+		return CompiledExclusion{Late: loadTimeLines(obj.Spec)}, false, nil
 	}
 	id := ExclusionRuleID(obj.Namespace, obj.Name)
 	text, err := matchedRule(id, obj.Spec)
@@ -168,7 +167,7 @@ func CompileExclusion(obj *seclangv1alpha1.Exclusion, now time.Time) (CompiledEx
 	return CompiledExclusion{Early: []string{text}, RuleID: id}, false, nil
 }
 
-func loadTimeLines(spec seclangv1alpha1.ExclusionSpec) ([]string, error) {
+func loadTimeLines(spec seclangv1alpha1.ExclusionSpec) []string {
 	var lines []string
 	if len(spec.Targets) == 0 {
 		for _, id := range spec.Rules.IDs {
@@ -177,7 +176,7 @@ func loadTimeLines(spec seclangv1alpha1.ExclusionSpec) ([]string, error) {
 		for _, tag := range spec.Rules.Tags {
 			lines = append(lines, "SecRuleRemoveByTag "+tag)
 		}
-		return lines, nil
+		return lines
 	}
 	for _, id := range spec.Rules.IDs {
 		for _, target := range spec.Targets {
@@ -189,7 +188,7 @@ func loadTimeLines(spec seclangv1alpha1.ExclusionSpec) ([]string, error) {
 			lines = append(lines, fmt.Sprintf("SecRuleUpdateTargetByTag %s \"!%s\"", tag, target))
 		}
 	}
-	return lines, nil
+	return lines
 }
 
 func matchedRule(id int, spec seclangv1alpha1.ExclusionSpec) (string, error) {
@@ -320,7 +319,7 @@ func SoonestExpiry(items []seclangv1alpha1.Exclusion, now time.Time) time.Durati
 		if items[i].Spec.ExpiresAt == nil {
 			continue
 		}
-		wait := items[i].Spec.ExpiresAt.Time.Sub(now)
+		wait := items[i].Spec.ExpiresAt.Sub(now)
 		if wait <= 0 {
 			continue
 		}
@@ -333,5 +332,5 @@ func SoonestExpiry(items []seclangv1alpha1.Exclusion, now time.Time) time.Durati
 
 // Expired reports whether the exclusion is past expiresAt.
 func Expired(obj *seclangv1alpha1.Exclusion, now time.Time) bool {
-	return obj != nil && obj.Spec.ExpiresAt != nil && !obj.Spec.ExpiresAt.Time.After(now)
+	return obj != nil && obj.Spec.ExpiresAt != nil && !obj.Spec.ExpiresAt.After(now)
 }

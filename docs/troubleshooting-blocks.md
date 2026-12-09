@@ -49,7 +49,7 @@ spec:
     - REQUEST_COOKIES:Session-A
 ```
 
-That becomes, after the CRS include and before any removal of the same id:
+A `RuleSet` names that object, or a Protection in the same namespace selects it with `customRules`. The compiler emits, after the CRS include:
 
 ```
 SecRuleUpdateTargetById 942340 "!REQUEST_COOKIES:Session-A"

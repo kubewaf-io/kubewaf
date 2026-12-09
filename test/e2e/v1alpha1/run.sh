@@ -6,7 +6,12 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
 mkdir -p "$ROOT/bin"
 CLUSTER="${KIND_CLUSTER:-kubewaf-v1a1}"
-NODE_IMAGE="${KIND_NODE_IMAGE:-kindest/node:v1.34.0}"
+# renovate: datasource=docker depName=kindest/node versioning=docker
+NODE_IMAGE="${KIND_NODE_IMAGE:-kindest/node:v1.37.4}"
+# renovate: datasource=github-releases depName=envoyproxy/gateway
+EG_VERSION="${EG_VERSION:-v1.10.0}"
+# renovate: datasource=docker depName=ghcr.io/tetratelabs/built-on-envoy/composer versioning=docker
+COMPOSER_VERSION="${COMPOSER_VERSION:-0.13.0}"
 OPERATOR_IMAGE="${OPERATOR_IMAGE:-kubewaf-operator:dev}"
 KEEP="${E2E_KEEP:-false}"
 
@@ -66,24 +71,24 @@ CGO_ENABLED=0 GOOS=linux GOARCH="$(go env GOARCH)" go build -o "$ROOT/bin/operat
 docker build -t "$OPERATOR_IMAGE" -f "$ROOT/Dockerfile.operator" "$ROOT/bin"
 python3 "$ROOT/test/e2e/v1alpha1/load_image.py" "$OPERATOR_IMAGE" "$CLUSTER"
 
-cat >"$ROOT/bin/Dockerfile.composer-cp" <<'EOF'
-FROM ghcr.io/tetratelabs/built-on-envoy/composer:0.13.0 AS src
+cat >"$ROOT/bin/Dockerfile.composer-cp" <<EOF
+FROM ghcr.io/tetratelabs/built-on-envoy/composer:${COMPOSER_VERSION} AS src
 FROM busybox:1.36
 COPY --from=src /libcomposer.so /libcomposer.so
 ENTRYPOINT ["cp", "/libcomposer.so", "/modules/libcomposer.so"]
 EOF
-docker build -t composer-cp:0.13.0 -f "$ROOT/bin/Dockerfile.composer-cp" "$ROOT/bin"
-python3 "$ROOT/test/e2e/v1alpha1/load_image.py" composer-cp:0.13.0 "$CLUSTER"
-load docker.io/envoyproxy/gateway:v1.10.0
+docker build -t "composer-cp:${COMPOSER_VERSION}" -f "$ROOT/bin/Dockerfile.composer-cp" "$ROOT/bin"
+python3 "$ROOT/test/e2e/v1alpha1/load_image.py" "composer-cp:${COMPOSER_VERSION}" "$CLUSTER"
+load docker.io/envoyproxy/gateway:${EG_VERSION}
 load docker.io/envoyproxy/envoy:distroless-v1.40.2
 
-log "install Envoy Gateway v1.10.0"
+log "install Envoy Gateway ${EG_VERSION}"
 helm upgrade --install eg oci://docker.io/envoyproxy/gateway-helm \
-  --version v1.10.0 --namespace envoy-gateway-system --create-namespace \
+  --version "$EG_VERSION" --namespace envoy-gateway-system --create-namespace \
   --wait --timeout 10m
 
 QUICK="$ROOT/bin/eg-quickstart.yaml"
-curl -fsSL -o "$QUICK" https://github.com/envoyproxy/gateway/releases/download/v1.10.0/quickstart.yaml
+curl -fsSL -o "$QUICK" "https://github.com/envoyproxy/gateway/releases/download/${EG_VERSION}/quickstart.yaml"
 # Preload backend images referenced by the quickstart.
 grep -Eo 'image:[[:space:]]*[^[:space:]]+' "$QUICK" | awk '{print $2}' | sort -u | while read -r img; do
   load "$img" || true

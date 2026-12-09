@@ -19,6 +19,7 @@ spec:
   crs:
     paranoia: 2
     inboundAnomalyThreshold: 5
+  # Removals and target updates are Exclusion objects. See docs/exclusions.md.
   customRules:
     - kind: SecRule
       name: block-sqlmap

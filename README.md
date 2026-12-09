@@ -3,9 +3,9 @@
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 [![Go](https://img.shields.io/badge/Go-1.26-blue)](https://go.dev/)
 
-Kubernetes operator that compiles `SecRule`, `SecAction`, and `Include` objects into SecLang and attaches them to Envoy Gateway with a dynamic module.
+Kubernetes operator that compiles `SecRule`, `SecAction`, `Include`, `RuleSet`, `CRS`, and `Exclusion` objects into SecLang and attaches them to Envoy Gateway with a dynamic module. `Protection` (`waf.kubewaf.io/v1alpha1`) is the higher-level attachment and always includes the embedded CRS.
 
-The platform team owns the Envoy proxy. kubeWAF does not install Composer, patch `EnvoyProxy`, or patch `Gateway.spec.infrastructure.parametersRef`. It writes one `EnvoyExtensionPolicy` per `SecPolicy`, with the SecLang inline in the filter config. Data files for `@pmFromFile` still go in ConfigMap `kubewaf-seclang`.
+The platform team owns the Envoy proxy. kubeWAF does not install Composer, patch `EnvoyProxy`, or patch `Gateway.spec.infrastructure.parametersRef`. It writes one `EnvoyExtensionPolicy` per `SecPolicy` or `Protection`, with the SecLang inline in the filter `directives`. Data files for `@pmFromFile` still go in ConfigMap `kubewaf-seclang`.
 
 This is a breaking replacement of the 0.1.x / `v1beta1` operator. There is no conversion webhook.
 
@@ -16,10 +16,19 @@ This is a breaking replacement of the 0.1.x / `v1beta1` operator. There is no co
 3. Install this chart:
 
 ```bash
-helm install kubewaf charts/kubewaf -n kubewaf-system --create-namespace
+helm install kubewaf oci://ghcr.io/kubewaf-io/charts/kubewaf --version 0.2.0-alpha.1 -n kubewaf-system --create-namespace
 ```
 
-The Deployment runs `cmd/operator`. Metrics are on 8080 and health probes on 8081. It does not listen on 18001, 18002, or 5005.
+A checkout can use `helm install kubewaf charts/kubewaf -n kubewaf-system --create-namespace` instead. The image is `ghcr.io/kubewaf-io/kubewaf`. Preview builds publish `oci://ghcr.io/kubewaf-io/charts/kubewaf` at `0.0.0-<12-char sha>` and `ghcr.io/kubewaf-io/kubewaf:sha-<12-char sha>`.
+
+Upgrading this chart replaces CRDs before the new operator starts. Helm does not upgrade CRDs on `helm upgrade`:
+
+```bash
+helm show crds oci://ghcr.io/kubewaf-io/charts/kubewaf --version 0.2.0-alpha.1 \
+  | kubectl apply --server-side --force-conflicts -f -
+```
+
+The Deployment runs `cmd/operator` as `/operator`. Metrics are on 8080 and health probes on 8081. It does not listen on 18001, 18002, or 5005. The pod meets the restricted Pod Security profile (`runAsNonRoot`, `runAsUser` 65532, `seccompProfile: RuntimeDefault`, `allowPrivilegeEscalation: false`, `capabilities.drop: [ALL]`, `readOnlyRootFilesystem: true`). `/tmp` is an emptyDir. `proxyRBAC.enabled` defaults to false, so the chart does not create a Role in `envoy-gateway-system`. Cluster-wide configmap access is get, list, and watch. Turn `proxyRBAC.enabled` on only after that namespace exists and a policy uses `@pmFromFile` or `@ipMatchFromFile`.
 
 ### Hard upgrade from 0.1.x
 
@@ -29,7 +38,7 @@ The Deployment runs `cmd/operator`. Metrics are on 8080 and health probes on 808
 2. `helm uninstall` the 0.1.x release.
 3. Delete CRDs `secrules`, `secactions`, `phraselists`, `iplists`, `secruleidpools` (`seclang.kubewaf.io`) and `rulesets`, `wafs` (`waf.kubewaf.io`).
 4. Delete objects of those kinds. They are not converted.
-5. Install this chart and re-author rules as v1alpha1. `RuleSet`, `PhraseList`, `IPList`, `SecRuleIDPool`, and the Wasm / ECDS / extension-server ports are gone.
+5. Install this chart and re-author rules as v1alpha1. `PhraseList`, `IPList`, `SecRuleIDPool`, `WAF`, and the Wasm / ECDS / extension-server ports are gone. The current kinds are `SecRule`, `SecAction`, `Include`, `RuleSet`, `CRS`, `Exclusion`, `SecPolicy`, and `Protection`. `ClusterProtectionPolicy` and `ClusterRuleSet` are not part of this API.
 
 ## Attach a rule
 
@@ -80,9 +89,13 @@ spec:
 - `@crs-setup.conf`, placement `BeforeCRS`, order 20
 - `@owasp_crs/*.conf`, placement `AfterCRS`, order 10
 
-`config/samples/waf/crs.yaml` is that ruleset as a Protection on the quickstart HTTPRoute: paranoia 1, Blocking, RequestOnly. Comments in that file show `paranoia: 2` and `inboundAnomalyThreshold`. Removals and retargets are an `Exclusion`, not fields on `crs`. `config/samples/seclang/crs.yaml` is the same bundle as a RuleSet the SecPolicy selects with `ruleSetRefs` (`engine: "On"`). `hack/local-e2e.sh --crs` applies that file. Apply only one of them to a given route.
+`config/samples/waf/crs.yaml` is that ruleset as a Protection on the quickstart HTTPRoute: paranoia 1, Blocking, RequestOnly. Comments in that file show `paranoia: 2` and `inboundAnomalyThreshold`. Removals and retargets are an `Exclusion`, not fields on `crs`. `config/samples/seclang/crs.yaml` is the same bundle as a RuleSet the SecPolicy selects with `ruleSetRefs` (`engine: "On"`). `hack/local-e2e.sh --crs` applies `config/samples/seclang/crs.yaml`. Apply only one of them to a given route.
 
-`RuleSet` is an ordered list of references. `SecPolicy.spec.rules` is unchanged. `ruleSetRefs` name a `RuleSet` only. Cross-namespace names need a `gateway.networking.k8s.io/v1` ReferenceGrant in the target namespace; the chart does not install that CRD. `config/samples/seclang/scanners.yaml` is three scanner SecRules, a RuleSet, the grant, and a SecPolicy in another namespace. Decisions are in `docs/rulesets.md`.
+`RuleSet` is an ordered list of references. `SecPolicy.spec.rules` selects `SecRule`, `SecAction`, `Include`, and `Exclusion` in the policy namespace. `ruleSetRefs` name a `RuleSet` only. Cross-namespace names need a `gateway.networking.k8s.io/v1` ReferenceGrant in the target namespace; the chart does not install that CRD. `config/samples/seclang/scanners.yaml` is three scanner SecRules, a RuleSet, the grant, and a SecPolicy in another namespace. Decisions are in `docs/rulesets.md`. CRS setup fields are in `docs/crs.md`. Exclusions are in `docs/exclusions.md`. Shared rules and the 0-100 score are in `docs/shared-rules.md`.
+
+## How a change reaches Envoy
+
+The operator watches `SecRule`, `SecAction`, `Include`, `RuleSet`, `CRS`, `Exclusion`, `SecPolicy`, `Protection`, and, when the cluster serves it, `ReferenceGrant`. A spec change is compiled into SecLang and written as the `directives` list on one `EnvoyExtensionPolicy` (`kubewaf-<name>` for a SecPolicy, `kubewaf-p-<name>` for a Protection). Envoy Gateway sends that policy to Envoy over xDS. The operator does not push xDS itself. `@pmFromFile` bodies are the exception: they are keys in ConfigMap `kubewaf-seclang` in the proxy namespace, and Envoy re-reads them when the filter config's `SecMarker` hash changes.
 
 A ConfigMap include is mounted under `/etc/kubewaf/seclang`. `@coraza.conf` stays in the filter preamble.
 

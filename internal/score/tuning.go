@@ -125,7 +125,7 @@ func argFindings(limits *seclangv1alpha1.ArgLimits) []wafv1alpha1.Finding {
 	if limits == nil {
 		return nil
 	}
-	var out []wafv1alpha1.Finding
+	out := make([]wafv1alpha1.Finding, 0, 4)
 	out = append(out, raised(limits.MaxNumArgs, Weights.ExampleMaxNumArgs, "maxNumArgs")...)
 	out = append(out, raised(limits.ArgNameLength, Weights.ExampleArgNameLength, "argNameLength")...)
 	out = append(out, raised(limits.ArgLength, Weights.ExampleArgLength, "argLength")...)
@@ -137,7 +137,7 @@ func fileFindings(limits *seclangv1alpha1.FileLimits) []wafv1alpha1.Finding {
 	if limits == nil {
 		return nil
 	}
-	var out []wafv1alpha1.Finding
+	out := make([]wafv1alpha1.Finding, 0, 2)
 	out = append(out, raised(limits.MaxFileSize, Weights.ExampleMaxFileSize, "maxFileSize")...)
 	out = append(out, raised(limits.CombinedFileSizes, Weights.ExampleCombinedFiles, "combinedFileSizes")...)
 	return out
@@ -154,7 +154,7 @@ func anomalyFindings(scores *seclangv1alpha1.AnomalyScores) []wafv1alpha1.Findin
 	if scores == nil {
 		return nil
 	}
-	var out []wafv1alpha1.Finding
+	out := make([]wafv1alpha1.Finding, 0, 4)
 	out = append(out, lowScore(scores.Critical, Weights.DefaultCritical, "critical anomaly score")...)
 	out = append(out, lowScore(scores.Error, Weights.DefaultError, "error anomaly score")...)
 	out = append(out, lowScore(scores.Warning, Weights.DefaultWarning, "warning anomaly score")...)

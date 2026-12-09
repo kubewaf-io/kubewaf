@@ -21,7 +21,8 @@ import (
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
 )
 
-// SecPolicy binds SecRule, SecAction, and Include objects to a Gateway or HTTPRoute.
+// SecPolicy binds SecRule, SecAction, Include, and Exclusion objects, and
+// RuleSets named by ruleSetRefs, to a Gateway or HTTPRoute.
 // It does not create an EnvoyProxy and it does not patch a Gateway.
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status

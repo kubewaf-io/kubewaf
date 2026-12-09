@@ -66,7 +66,8 @@ func SelectCRS(protectionNamespace string, inline *seclangv1alpha1.CRSSpec, foun
 		switch {
 		case level > best:
 			rest = append(rest, winners...)
-			winners = []CRSHit{hit}
+			winners = make([]CRSHit, 1, 2)
+			winners[0] = hit
 			best = level
 		case level == best:
 			winners = append(winners, hit)
