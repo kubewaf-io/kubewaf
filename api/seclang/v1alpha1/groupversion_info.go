@@ -48,8 +48,6 @@ func addKnownTypes(scheme *runtime.Scheme) error {
 		&SecPolicyList{},
 		&RuleSet{},
 		&RuleSetList{},
-		&ClusterRuleSet{},
-		&ClusterRuleSetList{},
 		&CRS{},
 		&CRSList{},
 		&Exclusion{},

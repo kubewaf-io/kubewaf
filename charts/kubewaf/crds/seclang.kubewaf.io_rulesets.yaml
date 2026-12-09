@@ -63,10 +63,8 @@ spec:
                     Group and kind are an allow-list. There is no apiVersion or version.
                     Exactly one of name or selector is set.
                     A selector is evaluated only in the containing object's own namespace, so it
-                    cannot set namespace and a ClusterRuleSet cannot use one.
-                    Namespace on a named ref defaults to the referrer's namespace. It is required
-                    when a ClusterRuleSet names a namespaced kind, and it must be empty for a
-                    ClusterRuleSet target.
+                    cannot set namespace.
+                    Namespace on a named ref defaults to the referrer's namespace.
                   properties:
                     group:
                       enum:
@@ -75,7 +73,6 @@ spec:
                     kind:
                       enum:
                       - RuleSet
-                      - ClusterRuleSet
                       - SecRule
                       - SecAction
                       - Include
@@ -90,8 +87,8 @@ spec:
                       type: string
                     namespace:
                       description: |-
-                        Namespace is the target namespace for a named namespaced object.
-                        Empty means the referrer's namespace. ClusterRuleSet targets leave it empty.
+                        Namespace is the target namespace for a named object.
+                        Empty means the referrer's namespace.
                       maxLength: 63
                       pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
                       type: string
@@ -159,9 +156,6 @@ spec:
         - message: each ruleRef sets name or selector, not both
           rule: self.spec.ruleRefs.all(r, (has(r.name) && size(r.name) > 0 && !has(r.selector))
             || ((!has(r.name) || size(r.name) == 0) && has(r.selector)))
-        - message: ClusterRuleSet refs are named and have no namespace
-          rule: self.spec.ruleRefs.all(r, r.kind != 'ClusterRuleSet' || ((!has(r.namespace)
-            || size(r.namespace) == 0) && !has(r.selector)))
         - message: a selector stays in this namespace
           rule: self.spec.ruleRefs.all(r, !has(r.selector) || !has(r.namespace) ||
             size(r.namespace) == 0)

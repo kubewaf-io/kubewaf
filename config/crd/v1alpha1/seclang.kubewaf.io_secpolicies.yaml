@@ -169,10 +169,10 @@ spec:
                 type: boolean
               ruleSetRefs:
                 description: |-
-                  RuleSetRefs selects RuleSet and ClusterRuleSet objects.
+                  RuleSetRefs selects RuleSet objects.
                   A selector is only evaluated in this policy's namespace. A name may set
                   namespace to reference another namespace, which requires a ReferenceGrant
-                  in the target namespace. ClusterRuleSet has no namespace.
+                  in the target namespace.
                   There is no version field.
                 items:
                   description: |-
@@ -180,10 +180,8 @@ spec:
                     Group and kind are an allow-list. There is no apiVersion or version.
                     Exactly one of name or selector is set.
                     A selector is evaluated only in the containing object's own namespace, so it
-                    cannot set namespace and a ClusterRuleSet cannot use one.
-                    Namespace on a named ref defaults to the referrer's namespace. It is required
-                    when a ClusterRuleSet names a namespaced kind, and it must be empty for a
-                    ClusterRuleSet target.
+                    cannot set namespace.
+                    Namespace on a named ref defaults to the referrer's namespace.
                   properties:
                     group:
                       enum:
@@ -192,7 +190,6 @@ spec:
                     kind:
                       enum:
                       - RuleSet
-                      - ClusterRuleSet
                       - SecRule
                       - SecAction
                       - Include
@@ -207,8 +204,8 @@ spec:
                       type: string
                     namespace:
                       description: |-
-                        Namespace is the target namespace for a named namespaced object.
-                        Empty means the referrer's namespace. ClusterRuleSet targets leave it empty.
+                        Namespace is the target namespace for a named object.
+                        Empty means the referrer's namespace.
                       maxLength: 63
                       pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
                       type: string
@@ -480,14 +477,13 @@ spec:
         - message: set rules or ruleSetRefs
           rule: (has(self.spec.rules) && size(self.spec.rules) > 0) || (has(self.spec.ruleSetRefs)
             && size(self.spec.ruleSetRefs) > 0)
-        - message: ruleSetRefs are RuleSet or ClusterRuleSet, name or selector, selector
-            only in this namespace, ClusterRuleSet has no namespace
+        - message: ruleSetRefs are RuleSets, name or selector, selector only in this
+            namespace
           rule: '!has(self.spec.ruleSetRefs) || self.spec.ruleSetRefs.all(r, r.group
-            == ''seclang.kubewaf.io'' && r.kind in [''RuleSet'', ''ClusterRuleSet'']
-            && ((has(r.name) && size(r.name) > 0 && !has(r.selector)) || ((!has(r.name)
-            || size(r.name) == 0) && has(r.selector))) && (r.kind != ''ClusterRuleSet''
-            || ((!has(r.namespace) || size(r.namespace) == 0) && !has(r.selector)))
-            && (!has(r.selector) || !has(r.namespace) || size(r.namespace) == 0))'
+            == ''seclang.kubewaf.io'' && r.kind == ''RuleSet'' && ((has(r.name) &&
+            size(r.name) > 0 && !has(r.selector)) || ((!has(r.name) || size(r.name)
+            == 0) && has(r.selector))) && (!has(r.selector) || !has(r.namespace) ||
+            size(r.namespace) == 0))'
         - message: each data file sets content or configMapRef, not both
           rule: '!has(self.spec.dataFiles) || self.spec.dataFiles.all(f, (has(f.content)
             && !has(f.configMapRef)) || (!has(f.content) && has(f.configMapRef)))'

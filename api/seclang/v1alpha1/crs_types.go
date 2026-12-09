@@ -18,7 +18,7 @@ package v1alpha1
 
 import metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-// CRS is a reusable CRS setup. A RuleSet or ClusterRuleSet names it, and a
+// CRS is a reusable CRS setup. A RuleSet names it, and a
 // Protection that resolves exactly one CRS uses these settings instead of
 // spec.crs. Setvars are emitted before Include @owasp_crs. Removals and
 // target updates are emitted after that include, wherever the object sits

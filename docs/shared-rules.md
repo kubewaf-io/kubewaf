@@ -25,11 +25,57 @@ spec:
 
 The grant's `from.kind` is `Protection`. A `SecPolicy` still needs its own grant with `from.kind: SecPolicy`. One grant does not cover both.
 
-`ClusterRuleSet` is cluster-scoped. A Protection names it with no grant. The set itself may name `SecRule`, `SecAction`, and `CRS` objects in `waf-security`, because only a cluster admin can write a `ClusterRuleSet` and `ReferenceGrant` cannot name a cluster-scoped referrer. Selectors are still forbidden there. The sample presets are `preset-immich` and `preset-oidc-keycloak`.
+`preset-immich` and `preset-oidc-keycloak` are RuleSets in `waf-security`, next to the CRS and Exclusion objects they name. That hop is same-namespace, so it needs no grant. The Protection in `buttah-cloud-prod` names all three RuleSets with `namespace: waf-security`, and the grant's `to` list includes each name.
+
+Kyverno can create that grant for every tenant namespace. One ReferenceGrant per namespace keeps `from.namespace` exact. `generateExisting` covers namespaces that already exist.
+
+```yaml
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: kubewaf-tenant-referencegrant
+spec:
+  generateExisting: true
+  rules:
+    - name: grant-protection-to-presets
+      match:
+        any:
+          - resources:
+              kinds:
+                - Namespace
+              selector:
+                matchExpressions:
+                  - key: projectcapsule.dev/tenant
+                    operator: Exists
+      generate:
+        apiVersion: gateway.networking.k8s.io/v1
+        kind: ReferenceGrant
+        name: "{{ request.object.metadata.name }}-presets"
+        namespace: waf-security
+        synchronize: true
+        data:
+          spec:
+            from:
+              - group: waf.kubewaf.io
+                kind: Protection
+                namespace: "{{ request.object.metadata.name }}"
+            to:
+              - group: seclang.kubewaf.io
+                kind: RuleSet
+                name: baseline
+              - group: seclang.kubewaf.io
+                kind: RuleSet
+                name: preset-immich
+              - group: seclang.kubewaf.io
+                kind: RuleSet
+                name: preset-oidc-keycloak
+```
+
+Appending `from` entries onto one shared grant is the other shape. A per-namespace grant is easier to delete when the tenant namespace goes away (`synchronize: true`).
 
 ## Shared CRS settings
 
-`seclang.kubewaf.io/v1alpha1` `CRS` holds tuning only: `paranoia` (`tx.blocking_paranoia_level`), optional `detectionParanoia` (`tx.detection_paranoia_level`, the level at which rules execute; it must be at least `paranoia`), and the anomaly thresholds. Removals and target updates are `Exclusion` objects. A `RuleSet` or `ClusterRuleSet` names a `CRS` like any other ref. The sample object is `crs-pl4-media` (paranoia 4) in `waf-security`, referenced from `preset-immich`. The Immich Protection does not set `spec.crs`.
+`seclang.kubewaf.io/v1alpha1` `CRS` holds tuning only: `paranoia` (`tx.blocking_paranoia_level`), optional `detectionParanoia` (`tx.detection_paranoia_level`, the level at which rules execute; it must be at least `paranoia`), and the anomaly thresholds. Removals and target updates are `Exclusion` objects. A `RuleSet` names a `CRS` like any other ref. The sample object is `crs-pl4-media` (paranoia 4) in `waf-security`, referenced from the `preset-immich` RuleSet. The Immich Protection does not set `spec.crs`.
 
 A Protection has one CRS source. Inline `spec.crs` together with a resolved `CRS` object, or two resolved `CRS` objects, sets `RulesResolved` to `CRSConflict` and the webhook rejects the object.
 

@@ -34,7 +34,7 @@ import (
 // +kubebuilder:printcolumn:name="Grade",type=string,JSONPath=`.status.score.grade`
 // +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`
 // +kubebuilder:validation:XValidation:rule="!has(self.spec.ruleSetRefs) || size(self.spec.ruleSetRefs) <= 16",message="at most 16 ruleSetRefs"
-// +kubebuilder:validation:XValidation:rule="!has(self.spec.ruleSetRefs) || self.spec.ruleSetRefs.all(r, r.group == 'seclang.kubewaf.io' && r.kind in ['RuleSet', 'ClusterRuleSet'] && ((has(r.name) && size(r.name) > 0 && !has(r.selector)) || ((!has(r.name) || size(r.name) == 0) && has(r.selector))) && (r.kind != 'ClusterRuleSet' || ((!has(r.namespace) || size(r.namespace) == 0) && !has(r.selector))) && (!has(r.selector) || !has(r.namespace) || size(r.namespace) == 0))",message="ruleSetRefs are RuleSet or ClusterRuleSet, name or selector, selector only in this namespace, ClusterRuleSet has no namespace"
+// +kubebuilder:validation:XValidation:rule="!has(self.spec.ruleSetRefs) || self.spec.ruleSetRefs.all(r, r.group == 'seclang.kubewaf.io' && r.kind == 'RuleSet' && ((has(r.name) && size(r.name) > 0 && !has(r.selector)) || ((!has(r.name) || size(r.name) == 0) && has(r.selector))) && (!has(r.selector) || !has(r.namespace) || size(r.namespace) == 0))",message="ruleSetRefs are RuleSets, name or selector, selector only in this namespace"
 // +kubebuilder:validation:XValidation:rule="!has(self.spec.crs) || !has(self.spec.crs.detectionParanoia) || self.spec.crs.detectionParanoia >= self.spec.crs.paranoia",message="detectionParanoia must be greater than or equal to paranoia"
 // +kubebuilder:validation:XValidation:rule="self.spec.targetRefs.all(t, t.group == 'gateway.networking.k8s.io' && t.kind in ['Gateway', 'HTTPRoute'])",message="targetRefs must be a Gateway or HTTPRoute in gateway.networking.k8s.io"
 // +kubebuilder:validation:XValidation:rule="!has(self.spec.customRules) || self.spec.customRules.all(r, (has(r.name) && size(r.name) > 0 && !has(r.selector)) || ((!has(r.name) || size(r.name) == 0) && has(r.selector)))",message="each custom rule selector sets name or selector, not both"
@@ -89,11 +89,11 @@ type ProtectionSpec struct {
 	// +kubebuilder:validation:MaxItems=64
 	CustomRules []seclangv1alpha1.RuleSelector `json:"customRules,omitempty"`
 
-	// RuleSetRefs selects RuleSet and ClusterRuleSet objects. They are expanded
-	// in order after the CRS include and the built-in pseudo-header exclusion,
-	// and before postDirectives, so a shared preset can hold exclusions.
+	// RuleSetRefs selects RuleSet objects. They are expanded in order after the
+	// CRS include and the built-in pseudo-header exclusion, and before
+	// postDirectives, so a shared preset can hold exclusions.
 	// A RuleSet in another namespace needs a ReferenceGrant in that namespace
-	// whose from is this Protection. ClusterRuleSet needs no grant.
+	// whose from is this Protection.
 	// +optional
 	// +kubebuilder:validation:MaxItems=16
 	RuleSetRefs []seclangv1alpha1.ObjectRef `json:"ruleSetRefs,omitempty"`

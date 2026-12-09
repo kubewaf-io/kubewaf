@@ -1,5 +1,6 @@
-# Security team namespace. App teams attach baseline through a ReferenceGrant
-# whose from.kind is Protection. ClusterRuleSet presets need no grant.
+# Security team namespace. App teams attach RuleSets through a ReferenceGrant
+# whose from.kind is Protection. Presets in this namespace need no grant to
+# name CRS and Exclusion objects here.
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -184,6 +185,12 @@ spec:
     - group: seclang.kubewaf.io
       kind: RuleSet
       name: baseline
+    - group: seclang.kubewaf.io
+      kind: RuleSet
+      name: preset-immich
+    - group: seclang.kubewaf.io
+      kind: RuleSet
+      name: preset-oidc-keycloak
 ---
 apiVersion: seclang.kubewaf.io/v1alpha1
 kind: CRS
@@ -194,54 +201,47 @@ spec:
   paranoia: 4
 ---
 apiVersion: seclang.kubewaf.io/v1alpha1
-kind: ClusterRuleSet
+kind: RuleSet
 metadata:
   name: preset-immich
+  namespace: waf-security
 spec:
   ruleRefs:
     - group: seclang.kubewaf.io
       kind: CRS
       name: crs-pl4-media
-      namespace: waf-security
     - group: seclang.kubewaf.io
       kind: Exclusion
       name: session-a-cookie
-      namespace: waf-security
     - group: seclang.kubewaf.io
       kind: Exclusion
       name: args-c
-      namespace: waf-security
     - group: seclang.kubewaf.io
       kind: Exclusion
       name: range-921230
-      namespace: waf-security
     - group: seclang.kubewaf.io
       kind: Exclusion
       name: sqli-chars-942432
-      namespace: waf-security
     - group: seclang.kubewaf.io
       kind: Exclusion
       name: strict-chars-920273
-      namespace: waf-security
 ---
 apiVersion: seclang.kubewaf.io/v1alpha1
-kind: ClusterRuleSet
+kind: RuleSet
 metadata:
   name: preset-oidc-keycloak
+  namespace: waf-security
 spec:
   ruleRefs:
     - group: seclang.kubewaf.io
       kind: Exclusion
       name: oidc-callback-url
-      namespace: waf-security
     - group: seclang.kubewaf.io
       kind: Exclusion
       name: oidc-iss
-      namespace: waf-security
     - group: seclang.kubewaf.io
       kind: Exclusion
       name: oidc-code
-      namespace: waf-security
 ---
 apiVersion: waf.kubewaf.io/v1alpha1
 kind: Protection
@@ -264,8 +264,10 @@ spec:
       name: baseline
       namespace: waf-security
     - group: seclang.kubewaf.io
-      kind: ClusterRuleSet
+      kind: RuleSet
       name: preset-immich
+      namespace: waf-security
     - group: seclang.kubewaf.io
-      kind: ClusterRuleSet
+      kind: RuleSet
       name: preset-oidc-keycloak
+      namespace: waf-security

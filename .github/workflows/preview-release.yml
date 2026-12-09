@@ -39,6 +39,7 @@ on:
       - cursor/protection-rulesets-1bfe
       - cursor/crs-resource-1bfe
       - cursor/exclusion-kind-1bfe
+      - cursor/drop-clusterruleset-1bfe
   pull_request:
     branches:
       - main
@@ -65,7 +66,8 @@ jobs:
         github.ref == 'refs/heads/cursor/pseudo-header-skip-1bfe' ||
         github.ref == 'refs/heads/cursor/protection-rulesets-1bfe' ||
         github.ref == 'refs/heads/cursor/crs-resource-1bfe' ||
-        github.ref == 'refs/heads/cursor/exclusion-kind-1bfe')) ||
+        github.ref == 'refs/heads/cursor/exclusion-kind-1bfe' ||
+        github.ref == 'refs/heads/cursor/drop-clusterruleset-1bfe')) ||
       (github.event_name == 'pull_request' &&
        github.event.pull_request.head.repo.full_name == github.repository &&
        github.event.pull_request.head.ref != 'cursor/seclang-rewrite-1bfe' &&
@@ -80,7 +82,8 @@ jobs:
        github.event.pull_request.head.ref != 'cursor/pseudo-header-skip-1bfe' &&
        github.event.pull_request.head.ref != 'cursor/protection-rulesets-1bfe' &&
        github.event.pull_request.head.ref != 'cursor/crs-resource-1bfe' &&
-       github.event.pull_request.head.ref != 'cursor/exclusion-kind-1bfe')
+       github.event.pull_request.head.ref != 'cursor/exclusion-kind-1bfe' &&
+       github.event.pull_request.head.ref != 'cursor/drop-clusterruleset-1bfe')
     outputs:
       image_tag: ${{ steps.v.outputs.image_tag }}
       chart_version: ${{ steps.v.outputs.chart_version }}

@@ -278,21 +278,19 @@ spec:
                 type: boolean
               ruleSetRefs:
                 description: |-
-                  RuleSetRefs selects RuleSet and ClusterRuleSet objects. They are expanded
-                  in order after the CRS include and the built-in pseudo-header exclusion,
-                  and before postDirectives, so a shared preset can hold exclusions.
+                  RuleSetRefs selects RuleSet objects. They are expanded in order after the
+                  CRS include and the built-in pseudo-header exclusion, and before
+                  postDirectives, so a shared preset can hold exclusions.
                   A RuleSet in another namespace needs a ReferenceGrant in that namespace
-                  whose from is this Protection. ClusterRuleSet needs no grant.
+                  whose from is this Protection.
                 items:
                   description: |-
                     ObjectRef is one ordered entry in RuleSet.spec.ruleRefs or SecPolicy.spec.ruleSetRefs.
                     Group and kind are an allow-list. There is no apiVersion or version.
                     Exactly one of name or selector is set.
                     A selector is evaluated only in the containing object's own namespace, so it
-                    cannot set namespace and a ClusterRuleSet cannot use one.
-                    Namespace on a named ref defaults to the referrer's namespace. It is required
-                    when a ClusterRuleSet names a namespaced kind, and it must be empty for a
-                    ClusterRuleSet target.
+                    cannot set namespace.
+                    Namespace on a named ref defaults to the referrer's namespace.
                   properties:
                     group:
                       enum:
@@ -301,7 +299,6 @@ spec:
                     kind:
                       enum:
                       - RuleSet
-                      - ClusterRuleSet
                       - SecRule
                       - SecAction
                       - Include
@@ -316,8 +313,8 @@ spec:
                       type: string
                     namespace:
                       description: |-
-                        Namespace is the target namespace for a named namespaced object.
-                        Empty means the referrer's namespace. ClusterRuleSet targets leave it empty.
+                        Namespace is the target namespace for a named object.
+                        Empty means the referrer's namespace.
                       maxLength: 63
                       pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
                       type: string
@@ -569,14 +566,13 @@ spec:
         x-kubernetes-validations:
         - message: at most 16 ruleSetRefs
           rule: '!has(self.spec.ruleSetRefs) || size(self.spec.ruleSetRefs) <= 16'
-        - message: ruleSetRefs are RuleSet or ClusterRuleSet, name or selector, selector
-            only in this namespace, ClusterRuleSet has no namespace
+        - message: ruleSetRefs are RuleSets, name or selector, selector only in this
+            namespace
           rule: '!has(self.spec.ruleSetRefs) || self.spec.ruleSetRefs.all(r, r.group
-            == ''seclang.kubewaf.io'' && r.kind in [''RuleSet'', ''ClusterRuleSet'']
-            && ((has(r.name) && size(r.name) > 0 && !has(r.selector)) || ((!has(r.name)
-            || size(r.name) == 0) && has(r.selector))) && (r.kind != ''ClusterRuleSet''
-            || ((!has(r.namespace) || size(r.namespace) == 0) && !has(r.selector)))
-            && (!has(r.selector) || !has(r.namespace) || size(r.namespace) == 0))'
+            == ''seclang.kubewaf.io'' && r.kind == ''RuleSet'' && ((has(r.name) &&
+            size(r.name) > 0 && !has(r.selector)) || ((!has(r.name) || size(r.name)
+            == 0) && has(r.selector))) && (!has(r.selector) || !has(r.namespace) ||
+            size(r.namespace) == 0))'
         - message: detectionParanoia must be greater than or equal to paranoia
           rule: '!has(self.spec.crs) || !has(self.spec.crs.detectionParanoia) || self.spec.crs.detectionParanoia
             >= self.spec.crs.paranoia'

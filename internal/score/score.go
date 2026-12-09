@@ -93,7 +93,7 @@ func Delete(namespace, name string) {
 	protectionScore.DeleteLabelValues(namespace, name)
 }
 
-// Included is one resolved RuleSet or ClusterRuleSet.
+// Included is one resolved RuleSet.
 type Included struct {
 	Kind      string
 	Namespace string

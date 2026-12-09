@@ -22,28 +22,25 @@ const (
 	// GroupName is the only group a rule reference may name.
 	GroupName = "seclang.kubewaf.io"
 
-	KindRuleSet        = "RuleSet"
-	KindClusterRuleSet = "ClusterRuleSet"
-	KindSecRule        = "SecRule"
-	KindSecAction      = "SecAction"
-	KindInclude        = "Include"
-	KindCRS            = "CRS"
-	KindExclusion      = "Exclusion"
+	KindRuleSet   = "RuleSet"
+	KindSecRule   = "SecRule"
+	KindSecAction = "SecAction"
+	KindInclude   = "Include"
+	KindCRS       = "CRS"
+	KindExclusion = "Exclusion"
 )
 
 // ObjectRef is one ordered entry in RuleSet.spec.ruleRefs or SecPolicy.spec.ruleSetRefs.
 // Group and kind are an allow-list. There is no apiVersion or version.
 // Exactly one of name or selector is set.
 // A selector is evaluated only in the containing object's own namespace, so it
-// cannot set namespace and a ClusterRuleSet cannot use one.
-// Namespace on a named ref defaults to the referrer's namespace. It is required
-// when a ClusterRuleSet names a namespaced kind, and it must be empty for a
-// ClusterRuleSet target.
+// cannot set namespace.
+// Namespace on a named ref defaults to the referrer's namespace.
 type ObjectRef struct {
 	// +kubebuilder:validation:Enum=seclang.kubewaf.io
 	Group string `json:"group"`
 
-	// +kubebuilder:validation:Enum=RuleSet;ClusterRuleSet;SecRule;SecAction;Include;CRS;Exclusion
+	// +kubebuilder:validation:Enum=RuleSet;SecRule;SecAction;Include;CRS;Exclusion
 	Kind string `json:"kind"`
 
 	// Name and Selector are mutually exclusive.
@@ -57,8 +54,8 @@ type ObjectRef struct {
 	// +optional
 	Selector *metav1.LabelSelector `json:"selector,omitempty"`
 
-	// Namespace is the target namespace for a named namespaced object.
-	// Empty means the referrer's namespace. ClusterRuleSet targets leave it empty.
+	// Namespace is the target namespace for a named object.
+	// Empty means the referrer's namespace.
 	// +optional
 	// +kubebuilder:validation:MaxLength=63
 	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
@@ -75,7 +72,6 @@ type ObjectRef struct {
 // +kubebuilder:resource:path=rulesets,scope=Namespaced,shortName=rs,categories=waf;security
 // +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`
 // +kubebuilder:validation:XValidation:rule="self.spec.ruleRefs.all(r, (has(r.name) && size(r.name) > 0 && !has(r.selector)) || ((!has(r.name) || size(r.name) == 0) && has(r.selector)))",message="each ruleRef sets name or selector, not both"
-// +kubebuilder:validation:XValidation:rule="self.spec.ruleRefs.all(r, r.kind != 'ClusterRuleSet' || ((!has(r.namespace) || size(r.namespace) == 0) && !has(r.selector)))",message="ClusterRuleSet refs are named and have no namespace"
 // +kubebuilder:validation:XValidation:rule="self.spec.ruleRefs.all(r, !has(r.selector) || !has(r.namespace) || size(r.namespace) == 0)",message="a selector stays in this namespace"
 type RuleSet struct {
 	metav1.TypeMeta   `json:",inline"`
@@ -97,34 +93,4 @@ type RuleSetList struct {
 	metav1.TypeMeta `json:",inline"`
 	metav1.ListMeta `json:"metadata,omitempty"`
 	Items           []RuleSet `json:"items"`
-}
-
-// ClusterRuleSet is a cluster-scoped ordered list of rule references.
-// It has no namespace of its own.
-//
-// A ClusterRuleSet target is named, with an empty namespace, and needs no
-// ReferenceGrant: the target is not namespaced.
-//
-// A namespaced target (RuleSet, SecRule, SecAction, Include) must set namespace
-// and must not use a selector. A ClusterRuleSet is written by a cluster admin,
-// and ReferenceGrant cannot name a cluster-scoped from, so those named refs are
-// read without a grant. Selectors stay forbidden. A namespaced RuleSet still
-// needs a ReferenceGrant for each cross-namespace hop.
-// +kubebuilder:object:root=true
-// +kubebuilder:resource:path=clusterrulesets,scope=Cluster,shortName=clrs,categories=waf;security
-// +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`
-// +kubebuilder:validation:XValidation:rule="self.spec.ruleRefs.all(r, has(r.name) && size(r.name) > 0 && !has(r.selector))",message="ClusterRuleSet refs are named, not selected"
-// +kubebuilder:validation:XValidation:rule="self.spec.ruleRefs.all(r, r.kind == 'ClusterRuleSet' ? (!has(r.namespace) || size(r.namespace) == 0) : (has(r.namespace) && size(r.namespace) > 0))",message="namespaced targets set namespace; ClusterRuleSet targets do not"
-type ClusterRuleSet struct {
-	metav1.TypeMeta   `json:",inline"`
-	metav1.ObjectMeta `json:"metadata,omitempty"`
-
-	Spec RuleSetSpec `json:"spec"`
-}
-
-// +kubebuilder:object:root=true
-type ClusterRuleSetList struct {
-	metav1.TypeMeta `json:",inline"`
-	metav1.ListMeta `json:"metadata,omitempty"`
-	Items           []ClusterRuleSet `json:"items"`
 }

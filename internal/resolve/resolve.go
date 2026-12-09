@@ -104,7 +104,7 @@ func (r *Resolver) Policy(ctx context.Context, policy *seclangv1alpha1.SecPolicy
 		}
 	}
 	for _, ref := range policy.Spec.RuleSetRefs {
-		if ref.Kind != seclangv1alpha1.KindRuleSet && ref.Kind != seclangv1alpha1.KindClusterRuleSet {
+		if ref.Kind != seclangv1alpha1.KindRuleSet {
 			return st.in, invalid("ruleSetRefs kind %s is not a RuleSet", ref.Kind)
 		}
 		if err := st.expand(ctx, r, self, ref, 0, true); err != nil {
@@ -117,7 +117,7 @@ func (r *Resolver) Policy(ctx context.Context, policy *seclangv1alpha1.SecPolicy
 	return st.in, nil
 }
 
-// SetInfo is one RuleSet or ClusterRuleSet visited while expanding refs.
+// SetInfo is one RuleSet visited while expanding refs.
 type SetInfo struct {
 	Kind      string
 	Namespace string
@@ -134,11 +134,11 @@ type Expansion struct {
 }
 
 // Expand resolves an ordered ref list for a SecPolicy or a Protection.
-// Top-level refs must be RuleSet or ClusterRuleSet. Nested refs may name rules.
+// Top-level refs must be RuleSet. Nested refs may name rules.
 func (r *Resolver) Expand(ctx context.Context, from Referrer, refs []seclangv1alpha1.ObjectRef) (Expansion, error) {
 	st := &state{seen: map[string]struct{}{}, seenID: map[int]string{}}
 	for _, ref := range refs {
-		if ref.Kind != seclangv1alpha1.KindRuleSet && ref.Kind != seclangv1alpha1.KindClusterRuleSet {
+		if ref.Kind != seclangv1alpha1.KindRuleSet {
 			return Expansion{}, invalid("ruleSetRefs kind %s is not a RuleSet", ref.Kind)
 		}
 		if err := st.expand(ctx, r, from, ref, 0, true); err != nil {
@@ -285,24 +285,6 @@ func (s *state) expandOne(ctx context.Context, r *Resolver, kind, namespace, nam
 		}
 		s.stack = s.stack[:len(s.stack)-1]
 		return nil
-	case seclangv1alpha1.KindClusterRuleSet:
-		if depth >= maxDepth {
-			return &Error{Reason: ReasonDepthExceeded, Message: fmt.Sprintf("RuleSet nesting is deeper than %d", maxDepth)}
-		}
-		obj := &seclangv1alpha1.ClusterRuleSet{}
-		if err := get(ctx, r.Client, seclangv1alpha1.KindClusterRuleSet, "", name, obj); err != nil {
-			return err
-		}
-		s.sets = append(s.sets, SetInfo{Kind: seclangv1alpha1.KindClusterRuleSet, Name: name, Labels: obj.Labels})
-		s.stack = append(s.stack, id)
-		next := Referrer{Group: seclangv1alpha1.GroupName, Kind: seclangv1alpha1.KindClusterRuleSet, Name: name}
-		for _, child := range obj.Spec.RuleRefs {
-			if err := s.expand(ctx, r, next, child, depth+1, false); err != nil {
-				return err
-			}
-		}
-		s.stack = s.stack[:len(s.stack)-1]
-		return nil
 	default:
 		return invalid("unknown kind %s", kind)
 	}
@@ -313,7 +295,7 @@ func validateRef(from Referrer, ref seclangv1alpha1.ObjectRef, setOnly bool) err
 		return invalid("group %q is not %s", ref.Group, seclangv1alpha1.GroupName)
 	}
 	switch ref.Kind {
-	case seclangv1alpha1.KindRuleSet, seclangv1alpha1.KindClusterRuleSet:
+	case seclangv1alpha1.KindRuleSet:
 	case seclangv1alpha1.KindSecRule, seclangv1alpha1.KindSecAction, seclangv1alpha1.KindInclude, seclangv1alpha1.KindCRS, seclangv1alpha1.KindExclusion:
 		if setOnly {
 			return invalid("ruleSetRefs kind %s is not a RuleSet", ref.Kind)
@@ -326,52 +308,35 @@ func validateRef(from Referrer, ref seclangv1alpha1.ObjectRef, setOnly bool) err
 	if named == selected {
 		return invalid("ref sets exactly one of name or selector")
 	}
-	if ref.Kind == seclangv1alpha1.KindClusterRuleSet {
-		if ref.Namespace != "" || selected {
-			return invalid("ClusterRuleSet %s is named and has no namespace", ref.Name)
-		}
-	}
 	if selected {
-		if from.Kind == seclangv1alpha1.KindClusterRuleSet || from.Namespace == "" {
+		if from.Namespace == "" {
 			return invalid("a selector needs the referrer's namespace")
 		}
 		if ref.Namespace != "" {
 			return invalid("a selector cannot set namespace")
-		}
-		if ref.Kind == seclangv1alpha1.KindClusterRuleSet {
-			return invalid("ClusterRuleSet cannot be selected")
-		}
-	}
-	if from.Kind == seclangv1alpha1.KindClusterRuleSet && ref.Kind != seclangv1alpha1.KindClusterRuleSet {
-		if selected || ref.Namespace == "" {
-			return invalid("ClusterRuleSet refs to %s require namespace and a name", ref.Kind)
 		}
 	}
 	return nil
 }
 
 func targetNamespace(from Referrer, ref seclangv1alpha1.ObjectRef) (string, error) {
-	if ref.Kind == seclangv1alpha1.KindClusterRuleSet {
-		return "", nil
-	}
 	if ref.Namespace != "" {
 		return ref.Namespace, nil
 	}
 	if from.Namespace == "" {
-		return "", invalid("ClusterRuleSet refs to %s require namespace", ref.Kind)
+		return "", invalid("ref to %s requires a namespace", ref.Kind)
 	}
 	return from.Namespace, nil
 }
 
 func (r *Resolver) authorize(ctx context.Context, from Referrer, kind, namespace, name string) error {
-	if kind == seclangv1alpha1.KindClusterRuleSet || namespace == from.Namespace {
+	if namespace == from.Namespace {
 		return nil
 	}
-	// A ClusterRuleSet is cluster-admin configuration. It names the target
-	// namespace explicitly. ReferenceGrant.from cannot name a cluster-scoped
-	// referrer, so the named ref is the grant.
-	if from.Kind == seclangv1alpha1.KindClusterRuleSet {
-		return nil
+	if from.Namespace == "" {
+		return &Error{Reason: ReasonRefNotPermitted, Message: fmt.Sprintf(
+			"%s %s is not permitted to reference %s %s/%s",
+			from.Kind, from.Name, kind, namespace, name)}
 	}
 	ok, err := r.grantsInstalled(ctx)
 	if err != nil {

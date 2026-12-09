@@ -186,20 +186,27 @@ func TestNestedEdgeNeedsItsOwnGrant(t *testing.T) {
 	}
 }
 
-func TestClusterRuleSetNamesCRS(t *testing.T) {
+func TestRuleSetNamesCRSInTheSameNamespace(t *testing.T) {
 	obj := &seclangv1alpha1.CRS{
 		ObjectMeta: metav1.ObjectMeta{Name: "crs-pl4-media", Namespace: "waf-security"},
-		Spec: seclangv1alpha1.CRSSpec{Paranoia: 4},
+		Spec:       seclangv1alpha1.CRSSpec{Paranoia: 4},
 	}
-	preset := &seclangv1alpha1.ClusterRuleSet{
-		ObjectMeta: metav1.ObjectMeta{Name: "preset-immich"},
-		Spec: seclangv1alpha1.RuleSetSpec{RuleRefs: []seclangv1alpha1.ObjectRef{
-			refNamed(seclangv1alpha1.KindCRS, "crs-pl4-media", "waf-security"),
-		}},
+	preset := ruleSet("waf-security", "preset-immich", refNamed(seclangv1alpha1.KindCRS, "crs-pl4-media", ""))
+	name := gatewayv1.ObjectName("preset-immich")
+	allow := &gatewayv1.ReferenceGrant{
+		ObjectMeta: metav1.ObjectMeta{Name: "allow-immich", Namespace: "waf-security"},
+		Spec: gatewayv1.ReferenceGrantSpec{
+			From: []gatewayv1.ReferenceGrantFrom{{
+				Group: "waf.kubewaf.io", Kind: "Protection", Namespace: "buttah-cloud-prod",
+			}},
+			To: []gatewayv1.ReferenceGrantTo{{
+				Group: seclangv1alpha1.GroupName, Kind: seclangv1alpha1.KindRuleSet, Name: &name,
+			}},
+		},
 	}
-	exp, err := New(testClient(t, obj, preset)).Expand(context.Background(), Referrer{
+	exp, err := New(testClient(t, obj, preset, allow)).Expand(context.Background(), Referrer{
 		Group: "waf.kubewaf.io", Kind: "Protection", Namespace: "buttah-cloud-prod", Name: "immich",
-	}, []seclangv1alpha1.ObjectRef{refNamed(seclangv1alpha1.KindClusterRuleSet, "preset-immich", "")})
+	}, []seclangv1alpha1.ObjectRef{refNamed(seclangv1alpha1.KindRuleSet, "preset-immich", "waf-security")})
 	if err != nil || len(exp.CRS) != 1 || exp.CRS[0].Spec.Paranoia != 4 {
 		t.Fatal(err, len(exp.CRS))
 	}
@@ -235,52 +242,12 @@ func TestReferenceGrantCRDAbsent(t *testing.T) {
 	}
 }
 
-func TestClusterRuleSetSemantics(t *testing.T) {
-	rule := readyRule("security-team", "block-sqlmap", 1)
-	leaf := &seclangv1alpha1.ClusterRuleSet{
-		ObjectMeta: metav1.ObjectMeta{Name: "leaves"},
-		Spec:       seclangv1alpha1.RuleSetSpec{RuleRefs: []seclangv1alpha1.ObjectRef{refNamed(seclangv1alpha1.KindSecRule, "block-sqlmap", "security-team")}},
-	}
-	pol := policy("app", refNamed(seclangv1alpha1.KindClusterRuleSet, "leaves", ""))
-	in, err := New(testClient(t, rule, leaf)).Policy(context.Background(), pol)
-	if err != nil || len(in.Rules) != 1 || in.Rules[0].Name != "block-sqlmap" {
-		t.Fatal(err, len(in.Rules))
-	}
-	bogus := leaf.DeepCopy()
-	bogus.Spec.RuleRefs[0].Namespace = ""
-	_, err = New(testClient(t, bogus)).Policy(context.Background(), policy("app", refNamed(seclangv1alpha1.KindClusterRuleSet, "leaves", "")))
+func TestClusterRuleSetKindIsRejected(t *testing.T) {
+	pol := policy("app", seclangv1alpha1.ObjectRef{
+		Group: seclangv1alpha1.GroupName, Kind: "ClusterRuleSet", Name: "leaves",
+	})
+	_, err := New(testClient(t)).Policy(context.Background(), pol)
 	if reason(err) != ReasonInvalidRef {
-		t.Fatal(err)
-	}
-	namedNS := &seclangv1alpha1.ClusterRuleSet{
-		ObjectMeta: metav1.ObjectMeta{Name: "bad-ns"},
-		Spec: seclangv1alpha1.RuleSetSpec{RuleRefs: []seclangv1alpha1.ObjectRef{{
-			Group: seclangv1alpha1.GroupName, Kind: seclangv1alpha1.KindClusterRuleSet, Name: "other", Namespace: "default",
-		}}},
-	}
-	_, err = New(testClient(t, namedNS)).Policy(context.Background(), policy("app", refNamed(seclangv1alpha1.KindClusterRuleSet, "bad-ns", "")))
-	if reason(err) != ReasonInvalidRef {
-		t.Fatal(err)
-	}
-	selected := &seclangv1alpha1.ClusterRuleSet{
-		ObjectMeta: metav1.ObjectMeta{Name: "bad-sel"},
-		Spec: seclangv1alpha1.RuleSetSpec{RuleRefs: []seclangv1alpha1.ObjectRef{{
-			Group: seclangv1alpha1.GroupName, Kind: seclangv1alpha1.KindSecRule,
-			Selector: &metav1.LabelSelector{}, Namespace: "default",
-		}}},
-	}
-	_, err = New(testClient(t, selected)).Policy(context.Background(), policy("app", refNamed(seclangv1alpha1.KindClusterRuleSet, "bad-sel", "")))
-	if reason(err) != ReasonInvalidRef {
-		t.Fatal(err)
-	}
-	child := &seclangv1alpha1.ClusterRuleSet{ObjectMeta: metav1.ObjectMeta{Name: "child"}, Spec: seclangv1alpha1.RuleSetSpec{RuleRefs: []seclangv1alpha1.ObjectRef{
-		refNamed(seclangv1alpha1.KindClusterRuleSet, "child", ""),
-	}}}
-	parent := &seclangv1alpha1.ClusterRuleSet{ObjectMeta: metav1.ObjectMeta{Name: "parent"}, Spec: seclangv1alpha1.RuleSetSpec{RuleRefs: []seclangv1alpha1.ObjectRef{
-		refNamed(seclangv1alpha1.KindClusterRuleSet, "child", ""),
-	}}}
-	_, err = New(testClient(t, parent, child)).Policy(context.Background(), policy("app", refNamed(seclangv1alpha1.KindClusterRuleSet, "parent", "")))
-	if reason(err) != ReasonCycle {
 		t.Fatal(err)
 	}
 }
