@@ -226,6 +226,23 @@ func TestDataFileConflictAndSize(t *testing.T) {
 	}
 }
 
+func TestApplyWritesDetectionOnly(t *testing.T) {
+	c := fakeClient(t)
+	p := New("envoy-gateway-system")
+	bundle := sampleBundle("default", "edge", "KUBEWAF0123456789abcdef", "")
+	bundle.Engine = "DetectionOnly"
+	if err := p.Apply(context.Background(), c, bundle, gatewayRef(), "envoy-gateway-system"); err != nil {
+		t.Fatal(err)
+	}
+	ext := &egv1a1.EnvoyExtensionPolicy{}
+	if err := c.Get(context.Background(), types.NamespacedName{Namespace: "default", Name: "kubewaf-edge"}, ext); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(ext.Spec.DynamicModule[0].Config.Raw), "SecRuleEngine DetectionOnly") {
+		t.Fatalf("engine line missing: %s", ext.Spec.DynamicModule[0].Config.Raw)
+	}
+}
+
 func TestApplyRejectsDisallowedDirectives(t *testing.T) {
 	c := fakeClient(t)
 	p := New("envoy-gateway-system")

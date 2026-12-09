@@ -137,7 +137,7 @@ func Build(in Input) (Bundle, error) {
 		return Bundle{}, fmt.Errorf("inspection must be RequestOnly or Full")
 	}
 	switch b.Engine {
-	case "On", "DetectionOnly", "Off":
+	case "On", modeDetectionOnly, "Off":
 	default:
 		return Bundle{}, fmt.Errorf("engine must be On, DetectionOnly, or Off")
 	}
@@ -236,6 +236,34 @@ func CheckBundle(b Bundle) error {
 		}
 	}
 	return nil
+}
+
+// CheckDirectives runs the denylist over the lines about to be written.
+// The operator's own SecRuleEngine On or DetectionOnly line is not user content.
+// The same text from a rule, action, or include is still rejected.
+func CheckDirectives(b Bundle, lines []string) error {
+	own := ""
+	switch orEngine(b.Engine) {
+	case "On", modeDetectionOnly:
+		own = "SecRuleEngine " + orEngine(b.Engine)
+	}
+	user := make([]string, 0, len(lines))
+	for _, line := range lines {
+		if own != "" && line == own {
+			continue
+		}
+		user = append(user, line)
+	}
+	return CheckBundle(Bundle{After: strings.Join(user, "\n")})
+}
+
+const modeDetectionOnly = "DetectionOnly"
+
+func orEngine(v string) string {
+	if v == "" {
+		return "On"
+	}
+	return v
 }
 
 func collectPieces(in Input, dataPaths map[string]string) ([]piece, error) {

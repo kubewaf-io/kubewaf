@@ -75,8 +75,8 @@ func BuildWAFPolicy(in WAFPolicyInput) (Bundle, error) {
 	}
 	lines := late
 	engine := "On"
-	if orString(in.Spec.Mode, "Blocking") == "DetectionOnly" {
-		engine = "DetectionOnly"
+	if orString(in.Spec.Mode, "Blocking") == modeDetectionOnly {
+		engine = modeDetectionOnly
 	} else if orString(in.Spec.Mode, "Blocking") != "Blocking" {
 		return Bundle{}, fmt.Errorf("mode must be Blocking or DetectionOnly")
 	}

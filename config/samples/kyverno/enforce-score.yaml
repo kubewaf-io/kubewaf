@@ -50,7 +50,7 @@ spec:
               - key: object
                 value: "{{ request.object }}"
       validate:
-        message: "WAFPolicy posture must be at least 60 ({{ posture.error || posture.grade }} {{ posture.value }}). Enforce only sees this admission request."
+        message: "WAFPolicy posture must be at least 60. error={{ posture.error }} grade={{ posture.grade }} value={{ posture.value }}. Enforce only sees this admission request."
         deny:
           conditions:
             any:

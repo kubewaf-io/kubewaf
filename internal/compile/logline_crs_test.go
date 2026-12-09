@@ -17,6 +17,7 @@ limitations under the License.
 package compile
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"strings"
@@ -136,37 +137,82 @@ func TestRemoveByIDLoadsWithMatchSetvar(t *testing.T) {
 }
 
 func TestBenignRequestDoesNotLogSummary(t *testing.T) {
-	_, logged := evalSummary(t, 1, false, "/healthz", "", "", "")
-	if logged != "" {
-		t.Fatalf("benign request logged %s", logged)
+	_, sum := evalSummary(t, 1, false, "/healthz", "", "", "")
+	if sum.Event != "" {
+		t.Fatalf("benign request logged %+v", sum)
+	}
+}
+
+func TestLongMatchesStayInsideTheLogLimit(t *testing.T) {
+	payload := strings.Repeat("abc~", 250) // 1000 bytes, several chunks
+	lines, err := summaryParts("kubewaf.block", "deny", "app/edge", "WAFPolicy", "app/Gateway/eg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var logged []string
+	waf, err := coraza.NewWAF(coraza.NewWAFConfig().
+		WithErrorCallback(func(mr types.MatchedRule) {
+			msg := mr.Message()
+			if msg == "" {
+				return
+			}
+			if len(msg) > corazaMsgLimit {
+				t.Errorf("rule %d msg is %d bytes", mr.Rule().ID(), len(msg))
+			}
+			if !json.Valid([]byte(msg)) {
+				t.Errorf("rule %d msg is not JSON: %s", mr.Rule().ID(), msg)
+			}
+			logged = append(logged, msg)
+		}).
+		WithDirectives("SecRuleEngine On\nSecAction \"id:1,phase:1,pass,nolog,setvar:tx.kubewaf_score=5,setvar:tx.kw_enc=" + payload + "\"\n" + strings.Join(lines, "\n") + "\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx := waf.NewTransaction()
+	defer func() { _ = tx.Close() }()
+	tx.ProcessConnection("203.0.113.10", 1, "10.0.0.1", 80)
+	tx.ProcessURI("http://example.test/", "GET", "HTTP/1.1")
+	tx.AddRequestHeader("Host", "example.test")
+	tx.ProcessRequestHeaders()
+	tx.ProcessLogging()
+	sum, err := blocklog.Join(logged)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sum.Matches != payload {
+		t.Fatalf("matches %d bytes, want %d", len(sum.Matches), len(payload))
+	}
+	if !json.Valid([]byte(logged[0])) {
+		t.Fatal(logged[0])
 	}
 }
 
 func runSummary(t *testing.T, paranoia int, values bool, path, header, value, cookie string) blocklog.Summary {
 	t.Helper()
-	interrupted, line := evalSummary(t, paranoia, values, path, header, value, cookie)
+	interrupted, sum := evalSummary(t, paranoia, values, path, header, value, cookie)
 	if !interrupted {
 		t.Fatal("expected the anomaly score to deny")
 	}
-	if line == "" {
+	if sum.Event == "" {
 		t.Fatal("summary rule did not log")
-	}
-	sum, err := blocklog.Parse(line)
-	if err != nil {
-		t.Fatalf("parse: %v\n%s", err, line)
 	}
 	return sum
 }
 
-func evalSummary(t *testing.T, paranoia int, values bool, path, header, value, cookie string) (bool, string) {
+func evalSummary(t *testing.T, paranoia int, values bool, path, header, value, cookie string) (bool, blocklog.Summary) {
 	t.Helper()
-	var logged string
+	var logged []string
 	waf, err := coraza.NewWAF(coraza.NewWAFConfig().
 		WithRootFS(crs4.FS).
 		WithErrorCallback(func(mr types.MatchedRule) {
-			if mr.Rule().ID() == SummaryRuleID {
-				logged = mr.Message()
+			msg := mr.Message()
+			if msg == "" || !strings.HasPrefix(msg, "{") {
+				return
 			}
+			if len(msg) > corazaMsgLimit {
+				t.Errorf("rule %d msg is %d bytes", mr.Rule().ID(), len(msg))
+			}
+			logged = append(logged, msg)
 		}).
 		WithDirectives(summaryDirectives(t, paranoia, values)))
 	if err != nil {
@@ -192,7 +238,11 @@ func evalSummary(t *testing.T, paranoia int, values bool, path, header, value, c
 		t.Fatal(err)
 	}
 	tx.ProcessLogging()
-	return tx.IsInterrupted(), logged
+	sum, err := blocklog.Join(logged)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tx.IsInterrupted(), sum
 }
 
 func summaryDirectives(t *testing.T, paranoia int, values bool) string {
@@ -232,7 +282,7 @@ func TestBlockSummaryEncodesClientFields(t *testing.T) {
 		t.Fatalf("client field is copied into the line:\n%s", last)
 	}
 	text := strings.Join(lines, "\n")
-	if !strings.Contains(text, "REQUEST_HEADERS.Host") || !strings.Contains(text, "t:urlEncode") || !strings.Contains(text, "%{TX.kw_host}") {
+	if !strings.Contains(text, "REQUEST_HEADERS.Host") || !strings.Contains(text, "t:urlEncode") || !strings.Contains(text, "tx.kw_host") {
 		t.Fatalf("encoded fields missing:\n%s", text)
 	}
 }

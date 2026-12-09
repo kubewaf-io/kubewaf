@@ -236,7 +236,8 @@ func (e *Envoy) Apply(ctx context.Context, c client.Client, b compile.Bundle, re
 	if err := compile.CheckBundle(b); err != nil {
 		return err
 	}
-	if err := compile.CheckBundle(compile.Bundle{After: strings.Join(directiveLines(b), "\n")}); err != nil {
+	lines := directiveLines(b)
+	if err := compile.CheckDirectives(b, lines); err != nil {
 		return err
 	}
 	if err := e.writeConfigMap(ctx, c, b, proxyNamespace); err != nil {

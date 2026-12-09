@@ -1,6 +1,6 @@
 # Reading a block
 
-kubeWAF writes phase-5 SecLang, rule id `980100`, that logs one JSON object when the inbound anomaly score reaches `TX:inbound_anomaly_score_threshold`. Composer prints that message from Coraza's error callback. Schema `v2` keeps every v1 field. A line with no `schema` is v1.
+kubeWAF writes phase-5 SecLang, rule id `980100`, when the inbound anomaly score reaches `TX:inbound_anomaly_score_threshold`. Composer prints that message from Coraza's error callback. Coraza v3.8.1 keeps 280 bytes of `msg`, so schema `v2` is several JSON objects with a `part` number. `internal/blocklog.Join` puts them back into one summary. A line with no `schema` is v1.
 
 | Field | Meaning |
 |---|---|

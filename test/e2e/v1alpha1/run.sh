@@ -280,6 +280,32 @@ for _ in $(seq 1 30); do
 done
 [[ "$PROT_AFTER" == "200" ]] || die "want sqlmap 200 after wafpolicy delete, got $PROT_AFTER"
 
+log "DetectionOnly programs and does not block"
+kubectl apply -f "$ROOT/test/e2e/v1alpha1/wafpolicy-detection.yaml"
+det_ready=false
+for _ in $(seq 1 48); do
+  line="$(kubectl get wafpolicy edge -n default -o jsonpath='{range .status.conditions[*]}{.type}={.status}/{.reason} {.message}{" | "}{end}' 2>/dev/null || true)"
+  log "detection $line"
+  if [[ " $line" == *" Programmed=True/"* ]]; then
+    det_ready=true
+    break
+  fi
+  sleep 5
+done
+[[ "$det_ready" == "true" ]] || die "DetectionOnly wafpolicy was not Programmed"
+DET=""
+for _ in $(seq 1 30); do
+  DET="$(probe -H 'User-Agent: sqlmap/1.0')"
+  log "probe detection sqlmap=$DET"
+  [[ "$DET" == "200" ]] && break
+  sleep 5
+done
+[[ "$DET" == "200" ]] || die "want DetectionOnly sqlmap 200, got $DET"
+if ! kubectl logs -n envoy-gateway-system -l gateway.envoyproxy.io/owning-gateway-name=eg -c envoy --tail=200 | grep -q 'kubewaf.detect'; then
+  die "DetectionOnly did not log kubewaf.detect"
+fi
+kubectl delete wafpolicy edge -n default --wait=true
+
 if [[ "${E2E_CRS:-false}" == "true" ]]; then
   log "nightly CRS includes"
   kubectl apply -f "$ROOT/test/e2e/v1alpha1/crs-includes.yaml"

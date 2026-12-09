@@ -23,6 +23,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -109,6 +110,90 @@ type Meta struct {
 	Route      string
 	// MatchedValues copies the matched bytes onto each rule. Leave it false.
 	MatchedValues bool
+}
+
+// Join merges the JSON parts of one block. Coraza's error log keeps 280 bytes
+// of msg, so the phase-5 rules log several objects that share a part number.
+// A single complete line is accepted too.
+func Join(lines []string) (Summary, error) {
+	type row struct {
+		Summary
+		Part int `json:"part"`
+	}
+	rows := make([]row, 0, len(lines))
+	for _, line := range lines {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		var item row
+		if err := json.Unmarshal([]byte(line), &item); err != nil {
+			return Summary{}, err
+		}
+		rows = append(rows, item)
+	}
+	sort.SliceStable(rows, func(i, j int) bool { return rows[i].Part < rows[j].Part })
+	var sum Summary
+	var matches, host, method, path, ip, req, route, policy strings.Builder
+	for _, item := range rows {
+		if item.Schema != "" {
+			sum.Schema = item.Schema
+		}
+		if item.Event != "" {
+			sum.Event = item.Event
+		}
+		if item.Action != "" {
+			sum.Action = item.Action
+		}
+		if item.PolicyKind != "" {
+			sum.PolicyKind = item.PolicyKind
+		}
+		if item.Score != "" {
+			sum.Score = item.Score
+		}
+		if item.Threshold != "" {
+			sum.Threshold = item.Threshold
+		}
+		if item.Paranoia != "" {
+			sum.Paranoia = item.Paranoia
+		}
+		if item.MatchesTruncated != "" {
+			sum.MatchesTruncated = item.MatchesTruncated
+		}
+		if item.Scores != nil {
+			sum.Scores = item.Scores
+		}
+		if item.Families != nil {
+			sum.Families = item.Families
+		}
+		policy.WriteString(item.Policy)
+		route.WriteString(item.Route)
+		host.WriteString(item.Host)
+		method.WriteString(item.Method)
+		path.WriteString(item.Path)
+		ip.WriteString(item.ClientIP)
+		req.WriteString(item.RequestID)
+		matches.WriteString(item.Matches)
+	}
+	sum.Policy = policy.String()
+	sum.Route = route.String()
+	sum.Host = host.String()
+	sum.Method = method.String()
+	sum.Path = path.String()
+	sum.ClientIP = ip.String()
+	sum.RequestID = req.String()
+	sum.Matches = matches.String()
+	if sum.Schema == "" {
+		sum.Schema = SchemaV2
+	}
+	if len(sum.Rules) == 0 && sum.Matches != "" {
+		rules, err := DecodeMatches(sum.Matches)
+		if err != nil {
+			return Summary{}, err
+		}
+		sum.Rules = rules
+	}
+	return sum, nil
 }
 
 // Parse reads a v1 or v2 line. A v2 line that only has matches is decoded

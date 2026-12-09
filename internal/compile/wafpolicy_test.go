@@ -167,6 +167,29 @@ func exclusion(namespace, name string, match *wafv1alpha1.ExclusionMatch, ids []
 	return obj
 }
 
+func TestDetectionOnlyModeCompiles(t *testing.T) {
+	bundle, err := BuildWAFPolicy(WAFPolicyInput{
+		Namespace: "ns", Name: "edge",
+		Spec: wafv1alpha1.WAFPolicySpec{Mode: "DetectionOnly"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bundle.Engine != "DetectionOnly" {
+		t.Fatal(bundle.Engine)
+	}
+	inc := wafv1alpha1.Include{ObjectMeta: metav1.ObjectMeta{Name: "extra"}}
+	inc.Spec.ConfigMapRef = &wafv1alpha1.ConfigMapKeyRef{Name: "rules", Key: "extra.conf"}
+	bad := IncludeInput{Include: inc, Content: "SecRuleEngine DetectionOnly\n"}
+	if _, err := BuildWAFPolicy(WAFPolicyInput{
+		Namespace: "ns", Name: "edge",
+		Spec:            wafv1alpha1.WAFPolicySpec{Mode: "DetectionOnly"},
+		RuleSetIncludes: []IncludeInput{bad},
+	}); err == nil {
+		t.Fatal("user DetectionOnly was accepted")
+	}
+}
+
 func TestRuleSetIncludeBodyIsCheckedAndWritten(t *testing.T) {
 	inc := wafv1alpha1.Include{ObjectMeta: metav1.ObjectMeta{Name: "extra"}}
 	inc.Spec.ConfigMapRef = &wafv1alpha1.ConfigMapKeyRef{Name: "rules", Key: "extra.conf"}

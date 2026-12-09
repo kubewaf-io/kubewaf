@@ -29,6 +29,7 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
 )
 
 // Gate checks a caller token. The score handler then reads with the operator identity.
@@ -130,20 +131,19 @@ func (l *limiter) allow(key string, now time.Time) bool {
 	return true
 }
 
-// namespaceClient reads and lists only in one namespace.
+// namespaceClient lists ordinary objects only in the caller's namespace.
+// ReferenceGrants are read in the namespace the resolver asks for, and a Get
+// may cross namespaces after that grant check. The operator identity is used
+// for both. The caller's token is not impersonated.
 type namespaceClient struct {
 	client.Client
 	namespace string
 }
 
-func (n namespaceClient) Get(ctx context.Context, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
-	if key.Namespace != "" && key.Namespace != n.namespace {
-		return fmt.Errorf("denied")
-	}
-	return n.Client.Get(ctx, key, obj, opts...)
-}
-
 func (n namespaceClient) List(ctx context.Context, list client.ObjectList, opts ...client.ListOption) error {
+	if _, ok := list.(*gatewayv1.ReferenceGrantList); ok {
+		return n.Client.List(ctx, list, opts...)
+	}
 	lo := &client.ListOptions{}
 	for _, opt := range opts {
 		opt.ApplyToList(lo)

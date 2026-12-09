@@ -106,7 +106,7 @@ func matchStateInit() string {
 
 func blockSummaryRules(in Input, engine string) ([]string, error) {
 	event, action := "kubewaf.block", "deny"
-	if engine == "DetectionOnly" {
+	if engine == modeDetectionOnly {
 		event, action = "kubewaf.detect", "detect"
 	}
 	kind := in.SummaryKind
@@ -114,12 +114,6 @@ func blockSummaryRules(in Input, engine string) ([]string, error) {
 		kind = "WAFPolicy"
 	}
 	values := in.Policy.Logging != nil && in.Policy.Logging.MatchedValues
-	msg := summaryMessage(event, action, in.Policy.Namespace+"/"+in.Policy.Name, kind, routeLabel(in.Policy.Namespace, in.Policy.TargetRefs))
-	// The action list is not unescaped. The JSON stays inside single quotes, so
-	// its double quotes are fine. An apostrophe would close that quoting.
-	if strings.ContainsAny(msg, "'\n\r") {
-		return nil, fmt.Errorf("block summary message cannot contain an apostrophe or newline")
-	}
 	// A missing TX key expands to the key name, not the empty string. The dot
 	// sentinel makes the first append a real value so later rules concatenate.
 	record := "%{rule.id}/%{rule.severity}:%{matched_var_name}~"
@@ -131,7 +125,8 @@ func blockSummaryRules(in Input, engine string) ([]string, error) {
 	// truncation check means "longer than what the cut keeps".
 	cut := "@rx ^(" + strings.Repeat(".{0,1000}", matchCaptureChunks) + ")"
 	overflow := "@rx ^" + strings.Repeat(".{1000}", matchCaptureChunks) + "."
-	lines := []string{
+	// The list grows with the JSON parts, so the initial size is not the capacity.
+	lines := []string{ //nolint:prealloc
 		encodeClientField(hostRawRuleID, hostEncodeRuleID, "REQUEST_HEADERS.Host", "kw_host"),
 		encodeClientField(methodRawRuleID, methodEncodeRuleID, "REQUEST_METHOD", "kw_method"),
 		encodeClientField(pathRawRuleID, pathEncodeRuleID, "REQUEST_FILENAME", "kw_path"),
@@ -146,15 +141,174 @@ func blockSummaryRules(in Input, engine string) ([]string, error) {
 		fmt.Sprintf(`SecRule TX:KW "%s" "id:%d,%s,setvar:tx.kw_truncated=1"`, overflow, matchTruncRuleID, phase5Quiet),
 		fmt.Sprintf(`SecRule TX:KW "%s" "id:%d,%s,capture,setvar:tx.kw_cut=%%{TX.1}"`, cut, matchCutRuleID, phase5Quiet),
 		fmt.Sprintf(`SecRule TX:KW_CUT "@rx ^[\s\S]+" "id:%d,%s,t:urlEncode,capture,setvar:tx.kw_enc=%%{TX.0}"`, matchEncodeRuleID, phase5Quiet),
-		fmt.Sprintf(`SecRule TX:KUBEWAF_SCORE "@rx ^[0-9]+$" "id:%d,phase:5,pass,log,t:none,severity:NOTICE,msg:'%s'"`, SummaryRuleID, msg),
+	}
+	// Coraza's error log keeps 280 bytes of msg. Each part is one JSON object
+	// under that limit. blocklog.Join puts the parts back together.
+	parts, err := summaryParts(event, action, in.Policy.Namespace+"/"+in.Policy.Name, kind, routeLabel(in.Policy.Namespace, in.Policy.TargetRefs))
+	if err != nil {
+		return nil, err
+	}
+	lines = append(lines, parts...)
+	return lines, nil
+}
+
+// corazaMsgLimit is MatchedRule.writeDetails maxSizeLogMessage in Coraza v3.8.1.
+const corazaMsgLimit = 280
+
+const (
+	logPartStart = 980120
+	logPartEnd   = 980169
+)
+
+func summaryParts(event, action, policy, kind, route string) ([]string, error) {
+	next := logPartStart
+	take := func() (int, error) {
+		if next > logPartEnd {
+			return 0, fmt.Errorf("block summary needs more rule ids than the open range")
+		}
+		id := next
+		next++
+		return id, nil
+	}
+	var lines []string
+	add := func(msg string) error {
+		if strings.ContainsAny(msg, "'\n\r") {
+			return fmt.Errorf("block summary message cannot contain an apostrophe or newline")
+		}
+		id, err := take()
+		if err != nil {
+			return err
+		}
+		msg = fmt.Sprintf(`{"schema":"v2","part":%d,%s}`, id, msg)
+		if logLen(msg, 0) > corazaMsgLimit {
+			return fmt.Errorf("block summary part is %d bytes", logLen(msg, 0))
+		}
+		lines = append(lines, fmt.Sprintf(
+			`SecRule TX:KUBEWAF_SCORE "@rx ^[0-9]+$" "id:%d,phase:5,pass,log,t:none,msg:'%s'"`,
+			id, msg))
+		return nil
+	}
+	core := fmt.Sprintf(
+		`{"schema":"v2","part":%d,"event":"%s","action":"%s","policy_kind":"%s","score":"%%{TX.kubewaf_score}","threshold":"%%{TX.inbound_anomaly_score_threshold}","paranoia":"%%{TX.blocking_paranoia_level}","matches_truncated":"%%{TX.kw_truncated}"}`,
+		SummaryRuleID, event, action, kind)
+	// The first part keeps the stable id the log readers already look for.
+	if len(core) > corazaMsgLimit || strings.ContainsAny(core, "'\n\r") {
+		return nil, fmt.Errorf("block summary core does not fit the log limit")
+	}
+	lines = append(lines, fmt.Sprintf(
+		`SecRule TX:KUBEWAF_SCORE "@rx ^[0-9]+$" "id:%d,phase:5,pass,log,t:none,severity:NOTICE,msg:'%s'"`,
+		SummaryRuleID, core))
+	if err := add(`"scores":{"pl1":"%{TX.inbound_anomaly_score_pl1}","pl2":"%{TX.inbound_anomaly_score_pl2}","pl3":"%{TX.inbound_anomaly_score_pl3}","pl4":"%{TX.inbound_anomaly_score_pl4}"}`); err != nil {
+		return nil, err
+	}
+	if err := add(`"families":{"sqli":"%{TX.sql_injection_score}","xss":"%{TX.xss_score}","rfi":"%{TX.rfi_score}","lfi":"%{TX.lfi_score}","rce":"%{TX.rce_score}","php":"%{TX.php_injection_score}","protocol":"%{TX.http_violation_score}","session":"%{TX.session_fixation_score}"}`); err != nil {
+		return nil, err
+	}
+	if err := addChunks(&lines, take, "policy", policy, 100); err != nil {
+		return nil, err
+	}
+	if err := addChunks(&lines, take, "route", route, 100); err != nil {
+		return nil, err
+	}
+	for _, field := range []struct{ key, tx string }{
+		{"host", "kw_host"},
+		{"method", "kw_method"},
+		{"path", "kw_path"},
+		{"client_ip", "kw_ip"},
+		{"request_id", "kw_reqid"},
+	} {
+		if err := addTXChunks(&lines, take, field.key, field.tx, 100, 4); err != nil {
+			return nil, err
+		}
+	}
+	if err := addTXChunks(&lines, take, "matches", "kw_enc", 200, 20); err != nil {
+		return nil, err
 	}
 	return lines, nil
 }
 
-func summaryMessage(event, action, policy, kind, route string) string {
-	return `{"schema":"v2","event":"` + event + `","action":"` + action + `","policy":"` + policy +
-		`","policy_kind":"` + kind + `","route":"` + route +
-		`","host":"%{TX.kw_host}","method":"%{TX.kw_method}","path":"%{TX.kw_path}","client_ip":"%{TX.kw_ip}","score":"%{TX.kubewaf_score}","threshold":"%{TX.inbound_anomaly_score_threshold}","paranoia":"%{TX.blocking_paranoia_level}","request_id":"%{TX.kw_reqid}","scores":{"pl1":"%{TX.inbound_anomaly_score_pl1}","pl2":"%{TX.inbound_anomaly_score_pl2}","pl3":"%{TX.inbound_anomaly_score_pl3}","pl4":"%{TX.inbound_anomaly_score_pl4}"},"families":{"sqli":"%{TX.sql_injection_score}","xss":"%{TX.xss_score}","rfi":"%{TX.rfi_score}","lfi":"%{TX.lfi_score}","rce":"%{TX.rce_score}","php":"%{TX.php_injection_score}","protocol":"%{TX.http_violation_score}","session":"%{TX.session_fixation_score}"},"matches":"%{TX.kw_enc}","matches_truncated":"%{TX.kw_truncated}"}`
+func addChunks(lines *[]string, take func() (int, error), field, value string, width int) error {
+	if value == "" {
+		value = ""
+	}
+	for i := 0; i < len(value) || i == 0; i += width {
+		end := i + width
+		if end > len(value) {
+			end = len(value)
+		}
+		chunk := ""
+		if value != "" {
+			chunk = value[i:end]
+		}
+		id, err := take()
+		if err != nil {
+			return err
+		}
+		msg := fmt.Sprintf(`{"schema":"v2","part":%d,"%s":"%s"}`, id, field, chunk)
+		if len(msg) > corazaMsgLimit || strings.ContainsAny(msg, "'\n\r\\") {
+			return fmt.Errorf("block summary %s part does not fit", field)
+		}
+		*lines = append(*lines, fmt.Sprintf(
+			"SecRule TX:KUBEWAF_SCORE \"@rx ^[0-9]+$\" \"id:%d,phase:5,pass,log,t:none,msg:'%s'\"",
+			id, msg))
+		if value == "" {
+			break
+		}
+	}
+	return nil
+}
+
+func addTXChunks(lines *[]string, take func() (int, error), field, tx string, width, count int) error {
+	for n := 0; n < count; n++ {
+		id, err := take()
+		if err != nil {
+			return err
+		}
+		msg := fmt.Sprintf(`{"schema":"v2","part":%d,"%s":"%%{TX.1}"}`, id, field)
+		if logLen(msg, width) > corazaMsgLimit {
+			return fmt.Errorf("block summary %s part does not fit", field)
+		}
+		skip := skipPrefix(n * width)
+		*lines = append(*lines, fmt.Sprintf(
+			"SecRule TX:%s \"@rx ^%s(.{0,%d})\" \"id:%d,phase:5,pass,log,t:none,capture,msg:'%s',chain\"\nSecRule TX:KUBEWAF_SCORE \"@rx ^[0-9]+$\" \"t:none\"",
+			strings.ToUpper(tx), skip, width, id, msg))
+	}
+	return nil
+}
+
+// logLen estimates the expanded msg. Numeric TX macros become five digits.
+// %{TX.1} becomes width bytes, the chunk the regex keeps.
+func skipPrefix(n int) string {
+	var b strings.Builder
+	for n >= 1000 {
+		b.WriteString(".{1000}")
+		n -= 1000
+	}
+	if n > 0 {
+		fmt.Fprintf(&b, ".{%d}", n)
+	}
+	return b.String()
+}
+
+func logLen(msg string, captureWidth int) int {
+	n := len(msg)
+	if captureWidth > 0 {
+		token := "%{TX.1}"
+		if strings.Contains(msg, token) {
+			n = n - len(token) + captureWidth
+		}
+	}
+	for _, token := range []string{
+		"%{TX.kubewaf_score}", "%{TX.inbound_anomaly_score_threshold}", "%{TX.blocking_paranoia_level}", "%{TX.kw_truncated}",
+		"%{TX.inbound_anomaly_score_pl1}", "%{TX.inbound_anomaly_score_pl2}", "%{TX.inbound_anomaly_score_pl3}", "%{TX.inbound_anomaly_score_pl4}",
+		"%{TX.sql_injection_score}", "%{TX.xss_score}", "%{TX.rfi_score}", "%{TX.lfi_score}", "%{TX.rce_score}",
+		"%{TX.php_injection_score}", "%{TX.http_violation_score}", "%{TX.session_fixation_score}",
+	} {
+		if strings.Contains(msg, token) {
+			n = n - len(token) + 5
+		}
+	}
+	return n
 }
 
 func encodeClientField(rawID, encID int, macro, name string) string {

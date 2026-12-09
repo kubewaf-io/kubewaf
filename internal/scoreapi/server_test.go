@@ -31,6 +31,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	ctrlmetrics "sigs.k8s.io/controller-runtime/pkg/metrics"
+	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
 )
 
 func TestEmptyWAFPolicyScores47(t *testing.T) {
@@ -111,6 +112,52 @@ func TestBaselineRuleSetScores100(t *testing.T) {
 	}
 }
 
+func TestCrossNamespaceRuleSetUsesTheGrant(t *testing.T) {
+	set := &wafv1alpha1.RuleSet{
+		ObjectMeta: metav1.ObjectMeta{Name: "baseline", Namespace: "security"},
+	}
+	name := gatewayv1.ObjectName("baseline")
+	grant := &gatewayv1.ReferenceGrant{
+		ObjectMeta: metav1.ObjectMeta{Name: "allow", Namespace: "security"},
+		Spec: gatewayv1.ReferenceGrantSpec{
+			From: []gatewayv1.ReferenceGrantFrom{{
+				Group: "waf.kubewaf.io", Kind: "WAFPolicy", Namespace: "app",
+			}},
+			To: []gatewayv1.ReferenceGrantTo{{
+				Group: "waf.kubewaf.io", Kind: "RuleSet", Name: &name,
+			}},
+		},
+	}
+	refs := []wafv1alpha1.ObjectRef{{
+		Group: wafv1alpha1.GroupName, Kind: wafv1alpha1.KindRuleSet, Name: "baseline", Namespace: "security",
+	}}
+	body := wafpolicyBody(t, refs)
+	srv := &Server{Client: testClient(t, set, grant), RequireAuth: true, Gate: stubGate{user: "alice"}}
+	req := httptest.NewRequest(http.MethodPost, "/v1/score", strings.NewReader(body))
+	req.Header.Set("Authorization", "Bearer caller")
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	var out response
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if rec.Code != http.StatusOK || out.Error != "" || out.Value == nil {
+		t.Fatalf("with grant: %d %s", rec.Code, rec.Body.String())
+	}
+	denied := &Server{Client: testClient(t, set), RequireAuth: true, Gate: stubGate{user: "alice"}}
+	req = httptest.NewRequest(http.MethodPost, "/v1/score", strings.NewReader(body))
+	req.Header.Set("Authorization", "Bearer caller")
+	rec = httptest.NewRecorder()
+	denied.ServeHTTP(rec, req)
+	out = response{}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if rec.Code != http.StatusOK || out.Error == "" || out.Value != nil {
+		t.Fatalf("without grant: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
 func TestNamespaceRequired(t *testing.T) {
 	body := `{"apiVersion":"waf.kubewaf.io/v1alpha1","kind":"WAFPolicy","metadata":{"name":"edge"},"spec":{}}`
 	got := post(t, newServer(t), body)
@@ -151,6 +198,9 @@ func testClient(t *testing.T, objs ...client.Object) client.Client {
 		t.Fatal(err)
 	}
 	if err := wafv1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	if err := gatewayv1.Install(scheme); err != nil {
 		t.Fatal(err)
 	}
 	return fake.NewClientBuilder().WithScheme(scheme).WithObjects(objs...).Build()
