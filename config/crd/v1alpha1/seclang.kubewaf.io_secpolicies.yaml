@@ -3,7 +3,7 @@ apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
 metadata:
   annotations:
-    controller-gen.kubebuilder.io/version: v0.21.0
+    controller-gen.kubebuilder.io/version: v0.23.0
   name: secpolicies.seclang.kubewaf.io
 spec:
   group: seclang.kubewaf.io
@@ -30,7 +30,8 @@ spec:
     schema:
       openAPIV3Schema:
         description: |-
-          SecPolicy binds SecRule, SecAction, and Include objects to a Gateway or HTTPRoute.
+          SecPolicy binds SecRule, SecAction, Include, and Exclusion objects, and
+          RuleSets named by ruleSetRefs, to a Gateway or HTTPRoute.
           It does not create an EnvoyProxy and it does not patch a Gateway.
         properties:
           apiVersion:

@@ -225,14 +225,16 @@ KUSTOMIZE ?= $(LOCALBIN)/kustomize
 ENVTEST ?= $(LOCALBIN)/setup-envtest
 
 ## Tool Versions
-KUSTOMIZE_VERSION ?= v5.7.1
-CONTROLLER_TOOLS_VERSION ?= v0.21.0
-# kubectl client pin (aligned with kindest/node used by e2e Kind clusters)
-KUBECTL_VERSION ?= v1.32.2
-# kindest/node image tag for helm-create / chart install CI (must match a published kind node image)
-KUBERNETES_SUPPORTED_VERSION ?= v1.32.2
-# Helm CLI pin (https://github.com/helm/helm/releases)
-HELM_VERSION ?= v3.17.3
+# renovate: datasource=go depName=sigs.k8s.io/kustomize/kustomize/v5
+KUSTOMIZE_VERSION ?= v5.8.3
+# renovate: datasource=github-releases depName=kubernetes-sigs/controller-tools
+CONTROLLER_TOOLS_VERSION ?= v0.23.0
+# renovate: datasource=github-releases depName=kubernetes/kubernetes
+KUBECTL_VERSION ?= v1.37.4
+# renovate: datasource=github-releases depName=kubernetes/kubernetes
+KUBERNETES_SUPPORTED_VERSION ?= v1.37.4
+# renovate: datasource=github-releases depName=helm/helm
+HELM_VERSION ?= v3.22.2
 
 #ENVTEST_VERSION is the version of controller-runtime release branch to fetch the envtest setup script (i.e. release-0.20)
 ENVTEST_VERSION ?= $(shell v='$(call gomodver,sigs.k8s.io/controller-runtime)'; \
@@ -244,7 +246,8 @@ ENVTEST_K8S_VERSION ?= $(shell v='$(call gomodver,k8s.io/api)'; \
   [ -n "$$v" ] || { echo "Set ENVTEST_K8S_VERSION manually (k8s.io/api replace has no tag)" >&2; exit 1; }; \
   printf '%s\n' "$$v" | sed -E 's/^v?[0-9]+\.([0-9]+).*/1.\1/')
 
-GOLANGCI_LINT_VERSION ?= v2.5.0
+# renovate: datasource=github-releases depName=golangci/golangci-lint
+GOLANGCI_LINT_VERSION ?= v2.16.0
 .PHONY: kustomize
 kustomize: $(KUSTOMIZE) ## Download kustomize locally if necessary.
 $(KUSTOMIZE): $(LOCALBIN)
@@ -407,14 +410,16 @@ helm-plugin-schema: helm
 	fi
 
 HELM_DOCS         := $(LOCALBIN)/helm-docs
-HELM_DOCS_VERSION := v1.14.1
+# renovate: datasource=github-releases depName=norwoodj/helm-docs
+HELM_DOCS_VERSION := v1.15.1
 HELM_DOCS_LOOKUP  := norwoodj/helm-docs
 helm-doc:
 	@test -s $(HELM_DOCS) || \
 	$(call go-install-tool,$(HELM_DOCS),github.com/$(HELM_DOCS_LOOKUP)/cmd/helm-docs@$(HELM_DOCS_VERSION))
 
 CONTROLLER_GEN         := $(LOCALBIN)/controller-gen
-CONTROLLER_GEN_VERSION ?= v0.21.0
+# renovate: datasource=github-releases depName=kubernetes-sigs/controller-tools
+CONTROLLER_GEN_VERSION ?= v0.23.0
 CONTROLLER_GEN_LOOKUP  := kubernetes-sigs/controller-tools
 controller-gen:
 	@test -s $(CONTROLLER_GEN) && $(CONTROLLER_GEN) --version | grep -q $(CONTROLLER_GEN_VERSION) || \
@@ -456,14 +461,16 @@ docs-build: ## Build the static documentation site into ./website2/public/ (for 
 
 
 CT         := $(LOCALBIN)/ct
-CT_VERSION := v3.14.0
+# renovate: datasource=github-releases depName=helm/chart-testing
+CT_VERSION := v3.15.0
 CT_LOOKUP  := helm/chart-testing
 ct:
 	@test -s $(CT) && $(CT) version | grep -q $(CT_VERSION) || \
 	$(call go-install-tool,$(CT),github.com/$(CT_LOOKUP)/v3/ct@$(CT_VERSION))
 
 KIND         := $(LOCALBIN)/kind
-KIND_VERSION := v0.31.0
+# renovate: datasource=github-releases depName=kubernetes-sigs/kind
+KIND_VERSION := v0.33.0
 KIND_LOOKUP  := kubernetes-sigs/kind
 kind:
 	@test -s $(KIND) && $(KIND) --version | grep -q $(KIND_VERSION) || \
@@ -497,21 +504,22 @@ kubectl: $(LOCALBIN) ## Download kubectl locally if missing or version-mismatche
 	"$(KUBECTL)" version --client
 
 KO           := $(LOCALBIN)/ko
-KO_VERSION   := v0.18.1
+# renovate: datasource=github-releases depName=google/ko
+KO_VERSION   := v0.19.1
 KO_LOOKUP    := google/ko
 ko:
 	@test -s $(KO) && $(KO) -h | grep -q $(KO_VERSION) || \
 	$(call go-install-tool,$(KO),github.com/$(KO_LOOKUP)@$(KO_VERSION))
 
 NWA           := $(LOCALBIN)/nwa
-NWA_VERSION   := v0.7.8
+# renovate: datasource=github-releases depName=b1nary-gr0up/nwa
+NWA_VERSION   := v0.8.1
 NWA_LOOKUP    := B1NARY-GR0UP/nwa
 nwa:
 	@test -s $(NWA) && $(NWA) -h | grep -q $(NWA_VERSION) || \
 	$(call go-install-tool,$(NWA),github.com/$(NWA_LOOKUP)@$(NWA_VERSION))
 
 GOLANGCI_LINT          := $(LOCALBIN)/golangci-lint
-GOLANGCI_LINT_VERSION  := v2.12.2
 GOLANGCI_LINT_LOOKUP   := golangci/golangci-lint
 golangci-lint: ## Download golangci-lint locally if necessary.
 	@test -s $(GOLANGCI_LINT) && $(GOLANGCI_LINT) -h | grep -q $(GOLANGCI_LINT_VERSION) || \

@@ -86,7 +86,7 @@ type ProtectionSpec struct {
 	// +optional
 	CRS *seclangv1alpha1.CRSSpec `json:"crs,omitempty"`
 
-	// CustomRules selects SecRule, SecAction, and Include objects in this namespace.
+	// CustomRules selects SecRule, SecAction, Include, and Exclusion objects in this namespace.
 	// They are appended after the CRS include.
 	// +optional
 	// +kubebuilder:validation:MaxItems=64

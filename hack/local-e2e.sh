@@ -26,9 +26,12 @@ set -euo pipefail
 
 # ---------------------------------------------------------------- settings
 CLUSTER_NAME="${CLUSTER_NAME:-kubewaf-local}"
-KIND_NODE_IMAGE="${KIND_NODE_IMAGE:-kindest/node:v1.34.0}"
+# renovate: datasource=docker depName=kindest/node versioning=docker
+KIND_NODE_IMAGE="${KIND_NODE_IMAGE:-kindest/node:v1.37.4}"
+# renovate: datasource=github-releases depName=envoyproxy/gateway
 EG_VERSION="${EG_VERSION:-v1.10.0}"
 ENVOY_IMAGE="${ENVOY_IMAGE:-docker.io/envoyproxy/envoy:distroless-v1.40.2}"
+# renovate: datasource=docker depName=ghcr.io/tetratelabs/built-on-envoy/composer versioning=docker
 COMPOSER_VERSION="${COMPOSER_VERSION:-0.13.0}"
 OPERATOR_REPO="${OPERATOR_REPO:-kubewaf-operator}"   # tag = hash of the built binary
 KEEP="${KEEP:-true}"        # keep the cluster after the run (false = delete on exit)
