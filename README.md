@@ -57,4 +57,4 @@ spec:
 
 ## Development
 
-`make test` and `make build`. The Kind smoke script is `bash test/e2e/v1alpha1/run.sh`.
+`make test` and `make build`. The Kind smoke script is `bash test/e2e/v1alpha1/run.sh`. Details are in [CONTRIBUTING.md](CONTRIBUTING.md).
