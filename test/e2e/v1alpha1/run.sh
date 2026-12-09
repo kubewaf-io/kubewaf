@@ -301,7 +301,17 @@ for _ in $(seq 1 30); do
   sleep 5
 done
 [[ "$DET" == "200" ]] || die "want DetectionOnly sqlmap 200, got $DET"
-if ! kubectl logs -n envoy-gateway-system -l gateway.envoyproxy.io/owning-gateway-name=eg -c envoy --tail=200 | grep -q 'kubewaf.detect'; then
+logged=false
+for _ in $(seq 1 20); do
+  probe -H 'User-Agent: sqlmap/1.0' >/dev/null || true
+  if kubectl logs -n envoy-gateway-system -l gateway.envoyproxy.io/owning-gateway-name=eg -c envoy --tail=400 2>/dev/null | grep -q 'kubewaf.detect'; then
+    logged=true
+    break
+  fi
+  sleep 3
+done
+if [[ "$logged" != "true" ]]; then
+  kubectl logs -n envoy-gateway-system -l gateway.envoyproxy.io/owning-gateway-name=eg -c envoy --tail=80 2>/dev/null | grep -E 'kubewaf|980100' || true
   die "DetectionOnly did not log kubewaf.detect"
 fi
 kubectl delete wafpolicy edge -n default --wait=true
