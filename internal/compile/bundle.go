@@ -198,6 +198,8 @@ func Build(in Input) (Bundle, error) {
 			after = append(after, p.text)
 		}
 	}
+	// After the CRS rules exist, and before the caller's own exclusions.
+	after = appendPseudoHeaderExclusion(after)
 	for _, line := range in.Policy.Spec.PostDirectives {
 		if strings.TrimSpace(line) == "" || strings.ContainsAny(line, "\n\r") {
 			return Bundle{}, fmt.Errorf("postDirectives entries must be single lines")

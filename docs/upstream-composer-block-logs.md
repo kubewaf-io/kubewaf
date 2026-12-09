@@ -57,9 +57,13 @@ for _, header := range headerMap {
 }
 ```
 
-`:path` therefore becomes `REQUEST_HEADERS::path`. CRS 920274 (PL4) matches `?`, `&`, and `=` in that value and blocks Immich's websocket. The response loop does the same with `:status`.
+`:path` therefore becomes `REQUEST_HEADERS::path`. Phase 2 runs from `OnRequestHeaders` when `endOfStream` is set (`handleRequestBody`, `waf.go` 251 and 655), so the match is recorded in `ProcessRequestBody` even for a GET with no body.
 
-Skip names that start with `:` in both loops. `:authority` is already passed to `AddRequestHeader("Host", host)` and `SetServerName`. Do not copy it a second time as a header named `:authority`.
+CRS 4.25 rule 941120 (paranoia 1, XSS event handler) inspects `REQUEST_HEADERS` and matches a thumbnail query whose cache key starts with `on` (`c=onUJHghWlwdoiIiHeIWHeGiIJZBvBLg=`). An `ARGS:c` exclusion does not cover the raw URL. CRS 920274 (paranoia 4) matches `?`, `&`, and `=` in the same value and blocks Immich's websocket. The response loop does the same with `:status`.
+
+Skip names that start with `:` in both loops. `:authority` is already passed to `AddRequestHeader("Host", host)` and `SetServerName`. Do not copy it a second time as a header named `:authority`. Map that same host into the value Coraza prints as hostname: pass it to `ProcessConnection` as the server address instead of the hard-coded `127.0.0.1`, or teach Coraza to print `SERVER_NAME` there. Do not let a hostname string satisfy `SERVER_ADDR` IP operators.
+
+kubeWAF currently appends `SecRuleUpdateTargetByTag OWASP_CRS "!REQUEST_HEADERS::path|!REQUEST_HEADERS::authority|!REQUEST_HEADERS::method|!REQUEST_HEADERS::scheme"` after the CRS include. That is a stand-in for this skip on Composer 0.13.0. It does not fix `[hostname "127.0.0.1"]`.
 
 ```go
 for _, header := range headerMap {

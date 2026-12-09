@@ -76,8 +76,9 @@ func TestBuildProtectionOrdersCRSAndExclusions(t *testing.T) {
 	remove := strings.Index(after, "SecRuleRemoveById 942100")
 	tag := strings.Index(after, "SecRuleRemoveByTag attack-xss")
 	update := strings.Index(after, `SecRuleUpdateTargetById 942100 "!ARGS:password"`)
+	pseudo := strings.Index(after, pseudoHeaderExclusion)
 	summary := strings.Index(after, "id:980100")
-	if owasp < 0 || custom < owasp || update < custom || remove < update || tag < remove || summary < tag {
+	if owasp < 0 || custom < owasp || pseudo < custom || update < pseudo || remove < update || tag < remove || summary < tag {
 		t.Fatalf("after order\n%s", after)
 	}
 	if !strings.HasPrefix(before, "SecDebugLogLevel 0\n") {

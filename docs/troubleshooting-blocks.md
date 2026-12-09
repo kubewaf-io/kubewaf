@@ -73,24 +73,49 @@ Use that only when many SQLi rules match the cookie. It also removes the cookie 
 
 The admission webhook syntax-checks `SecRuleUpdateTargetById` and `SecRuleUpdateTargetByTag` without loading CRS, so a CRS id in `postDirectives` is accepted. An update that follows `SecRuleRemoveById` for the same id is still rejected. A rejected line is quoted in the error; it is not `Invalid value: ""`.
 
-## HTTP/2 pseudo-headers and rule 920274
+## HTTP/2 pseudo-headers
 
-Composer 0.13.0 copies every Envoy header into Coraza, including the HTTP/2 pseudo-headers `:path`, `:authority`, `:method`, and `:scheme`. Those are not request headers. ModSecurity, nginx, and coraza-proxy-wasm do not expose them as `REQUEST_HEADERS`. kubeWAF does not add them; the loop is `OnRequestHeaders` in `extensions/composer/waf/waf.go` (`headers.GetAll()` then `AddRequestHeader`). The same loop on the response copies `:status`.
+Composer 0.13.0 copies every Envoy header into Coraza, including the HTTP/2 pseudo-headers `:path`, `:authority`, `:method`, and `:scheme`. Those are not request headers. ModSecurity, nginx, and coraza-proxy-wasm do not expose them as `REQUEST_HEADERS`. kubeWAF does not add them; the loop is `OnRequestHeaders` in `extensions/composer/waf/waf.go` (`headers.GetAll()` then `AddRequestHeader`). Phase 2 then runs from that same function when the headers end the stream (`handleRequestBody` at `waf.go` 251 and 655), so a bodyless GET is still scored in phase 2. The response loop copies `:status` the same way.
 
-At paranoia 4, CRS **920274** (invalid character in a request header) matches `:path` because the value is a URL path and query (`/api/socket.io/?EIO=4&transport=websocket`, `/api/memories?order=desc&page=1&size=250`). That blocks Immich's websocket. `:authority` is already copied again as `Host` and `SetServerName`. The error-log token `[hostname "127.0.0.1"]` is not that name: Coraza prints `SERVER_ADDR`, and Composer passes `127.0.0.1` because it does not know the destination socket. Skipping pseudo-headers does not by itself change that field. The upstream note says to log `SERVER_NAME` (the authority) as the hostname.
+CRS 4.25 rule **941120** (paranoia 1, XSS event handler) inspects the whole `REQUEST_HEADERS` collection. A thumbnail URL whose cache key starts with `on` matches `=on...=&` in `:path`:
 
-Until Composer skips `:`-prefixed names, exclude them. In Coraza 3.8.1 the header key is `:path`, so the target is written with two colons. This is accepted by `SecRuleUpdateTargetById` and does not remove ordinary headers:
+```text
+/api/assets/<id>/thumbnail?size=thumbnail&c=onUJHghWlwdoiIiHeIWHeGiIJZBvBLg=&edited=true
+```
+
+The logged variable is `REQUEST_HEADERS::path`. Excluding `ARGS:c` does not cover that copy of the raw URL. The argument value itself does not match 941120: the `=` before `on` is the query separator, not part of `ARGS:c`. At paranoia 4, rule **920274** matches `?`, `&`, and `=` in the same header and blocks Immich's websocket (`/api/socket.io/?EIO=4&transport=websocket`, `/api/memories?order=desc&page=1&size=250`).
+
+kubeWAF appends this after `Include @owasp_crs/*.conf`, before your `postDirectives`:
+
+```text
+SecRuleUpdateTargetByTag OWASP_CRS "!REQUEST_HEADERS::path|!REQUEST_HEADERS::authority|!REQUEST_HEADERS::method|!REQUEST_HEADERS::scheme"
+```
+
+That is the skip until Composer stops copying `:`-prefixed names. Ordinary headers stay in the rules. `:authority` is already copied to `Host` and `SetServerName`. The error-log token `[hostname "127.0.0.1"]` is `SERVER_ADDR`: Composer passes `127.0.0.1` to `ProcessConnection` because it does not know the destination socket. This exclusion does not change that field. The JSON summary line uses `REQUEST_HEADERS.Host`, which is the authority.
+
+On a chart that does not emit the line yet, this is the same exclusion for `:path` only. It parses on Coraza 3.8.1 with CRS 4.25, and 941120 then no longer matches or denies that thumbnail:
+
+```yaml
+postDirectives:
+  - SecRuleUpdateTargetByTag OWASP_CRS "!REQUEST_HEADERS::path"
+```
+
+One id, when you would rather not retarget every CRS rule:
 
 ```yaml
 postDirectives:
   - SecRuleUpdateTargetById 920274 "!REQUEST_HEADERS::path"
+  - SecRuleUpdateTargetById 941120 "!REQUEST_HEADERS::path"
 ```
 
-The same form works for the other pseudo-headers: `!REQUEST_HEADERS::authority`, `!REQUEST_HEADERS::method`, `!REQUEST_HEADERS::scheme`. One directive can list them with `|`:
+The header key is `:path`, so the target is written with two colons. `!REQUEST_HEADERS::authority`, `!REQUEST_HEADERS::method`, and `!REQUEST_HEADERS::scheme` are the other request pseudo-headers. `crs.updateTargets.remove: ["REQUEST_HEADERS::path"]` emits the `!` for you.
+
+## Rule 921230 and Range requests
+
+CRS **921230** (paranoia 3) matches any `Range` header. Video playback sends `Range`, so a media app at paranoia 3 or 4 should drop that rule:
 
 ```yaml
-postDirectives:
-  - SecRuleUpdateTargetById 920274 "!REQUEST_HEADERS::path|!REQUEST_HEADERS::authority|!REQUEST_HEADERS::method|!REQUEST_HEADERS::scheme"
+crs:
+  paranoia: 4
+  removeIds: [921230]
 ```
-
-Or on the Protection `crs.updateTargets` entry, with `remove: ["REQUEST_HEADERS::path"]`. The compiler adds the `!`.
