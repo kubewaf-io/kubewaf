@@ -27,7 +27,7 @@ spec:
 
 `Same` allows only the object's own namespace. `All` allows every namespace. `Selector` allows namespaces whose labels match `selector`. The object's own namespace is always allowed. `selector` is required when `from` is `Selector` and must be omitted otherwise. The CRD defaults `from` to `Same` and rejects the other shapes.
 
-A `WAFPolicy` in namespace X may use `RuleSet` R in namespace Y when X is Y, `from` is `All`, or `from` is `Selector` and X's Namespace labels match. Anything else sets `RulesResolved` to False, reason `RefNotPermitted`, with a message that names the RuleSet. A missing object is `NotFound`.
+A `WAFPolicy` in namespace X may use `RuleSet` R in namespace Y when X is Y, `from` is `All`, or `from` is `Selector` and X's Namespace labels match. Anything else sets `RulesResolved` to False, reason `RefNotPermitted`, with a message that names the RuleSet. A missing object is `NotFound`. The validating webhook does not apply this check. It admits the WAFPolicy. The controller writes the condition, so the policy can be applied before the RuleSet or the namespace label exists, and a later label change updates the same condition.
 
 The check is per hop. A `WAFPolicy` that is allowed to use a `RuleSet` does not authorize that `RuleSet` to name an object in a third namespace. `RuleSet`, `CRS`, `Include`, and `Exclusion` each carry `allowedNamespaces`, and the target's field is what permits the hop. `SecRule` and `SecAction` have no field: a cross-namespace name of those kinds is `RefNotPermitted`. Share those objects by sharing the `RuleSet` that names them in their own namespace.
 

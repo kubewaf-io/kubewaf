@@ -234,9 +234,24 @@ func (v *WAFPolicyV1Alpha1) admitRuleSetRefs(ctx context.Context, obj *wafv1alph
 	if v.Client == nil || len(obj.Spec.RuleSetRefs) == 0 {
 		return nil
 	}
+	// Cross-namespace ruleSetRefs are not resolved here. allowedNamespaces is a
+	// status check (RulesResolved=False/RefNotPermitted), same as Gateway API
+	// allowedRoutes. Rejecting at admission would block a WAFPolicy applied
+	// before the RuleSet or the namespace label exists, and reading the target
+	// would show whether that RuleSet exists. CEL still checks the ref shape.
+	local := make([]wafv1alpha1.ObjectRef, 0, len(obj.Spec.RuleSetRefs))
+	for _, ref := range obj.Spec.RuleSetRefs {
+		if ref.Namespace != "" && ref.Namespace != obj.Namespace {
+			continue
+		}
+		local = append(local, ref)
+	}
+	if len(local) == 0 {
+		return nil
+	}
 	exp, err := resolve.New(v.Client).Expand(ctx, resolve.Referrer{
 		Group: "waf.kubewaf.io", Kind: "WAFPolicy", Namespace: obj.Namespace, Name: obj.Name,
-	}, obj.Spec.RuleSetRefs)
+	}, local)
 	if err == nil {
 		if _, crsErr := resolve.SelectCRS(obj.Namespace, exp.CRS); crsErr != nil {
 			return invalidValue("waf.kubewaf.io", "WAFPolicy", obj.Name, field.NewPath("spec").Child("crs"), resolve.ReasonCRSConflict, crsErr)
