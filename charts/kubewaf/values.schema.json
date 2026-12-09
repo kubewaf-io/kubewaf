@@ -5,6 +5,18 @@
         "affinity": {
             "type": "object"
         },
+        "exclusion": {
+            "type": "object",
+            "properties": {
+                "protectedRules": {
+                    "description": "Rule ids or ranges an Exclusion cannot remove. Entries are N or N-M.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
         "fullnameOverride": {
             "type": "string"
         },
@@ -134,17 +146,6 @@
         },
         "tolerations": {
             "type": "array"
-        },
-        "exclusion": {
-            "type": "object",
-            "properties": {
-                "protectedRules": {
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    }
-                }
-            }
         },
         "webhooks": {
             "type": "object",
