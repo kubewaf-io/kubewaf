@@ -172,7 +172,12 @@ func main() {
 		setupLog.Error(err, "readyz")
 		os.Exit(1)
 	}
-	setupLog.Info("starting v1alpha1 operator", "proxy-namespace", proxyNamespace, "version", version, "commit", commit, "date", date)
+	setupLog.Info("starting v1alpha1 operator",
+		"proxy-namespace", proxyNamespace,
+		"version", version,
+		"commit", commit,
+		"date", date,
+	)
 	if err := mgr.Start(ctrl.SetupSignalHandler()); err != nil {
 		setupLog.Error(err, "problem running manager")
 		os.Exit(1)
