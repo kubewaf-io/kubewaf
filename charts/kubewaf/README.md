@@ -36,7 +36,7 @@ The operator Deployment meets the restricted Pod Security profile by default (`r
 
 The CRDs are `SecRule`, `SecAction`, `Include`, `RuleSet`, `CRS`, `Exclusion`, `SecPolicy` (`seclang.kubewaf.io/v1alpha1`) and `Protection` (`waf.kubewaf.io/v1alpha1`). There is no `ClusterRuleSet` and no `ClusterProtectionPolicy`.
 
-`Protection` always includes the embedded CRS. Paranoia and the other CRS 4.25 setup fields are `spec.crs` or a `CRS` object reached through `ruleSetRefs`. Precedence is inline `spec.crs`, then a `CRS` named by a RuleSet in the Protection namespace, then a `CRS` named by a RuleSet in another namespace. Two objects at the winning level are `CRSConflict`. A replaced object is a `CRSOverridden` finding. Removals are `Exclusion` objects, not fields on `spec.crs`. A sample is `config/samples/waf/protection-edge.yaml`. The extension policy name is `kubewaf-p-<name>`. A `rateLimit` entry creates a local Envoy Gateway `BackendTrafficPolicy` named `kubewaf-ratelimit-<protection>-<name>`. A Protection and a SecPolicy cannot target the same Gateway or HTTPRoute.
+`Protection` always includes the embedded CRS. Paranoia and the other CRS 4.25 setup fields are `spec.crs` or a `CRS` object reached through `ruleSetRefs`. Precedence is inline `spec.crs`, then a `CRS` named by a RuleSet in the Protection namespace, then a `CRS` named by a RuleSet in another namespace. Two objects at the winning level are `CRSConflict`. A replaced object is a `CRSOverridden` finding. Removals are `Exclusion` objects, not fields on `spec.crs`. `exclusion.protectedRules` lists rule ids or ranges an Exclusion cannot remove. A sample is `config/samples/waf/protection-edge.yaml`. The extension policy name is `kubewaf-p-<name>`. A `rateLimit` entry creates a local Envoy Gateway `BackendTrafficPolicy` named `kubewaf-ratelimit-<protection>-<name>`. A Protection and a SecPolicy cannot target the same Gateway or HTTPRoute.
 
 A spec change is compiled and written into that policy's inline `directives`. Envoy Gateway pushes the policy over xDS. The operator does not speak xDS.
 
@@ -45,6 +45,7 @@ A spec change is compiled and written into that policy's inline `directives`. En
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
 | affinity | object | `{}` |  |
+| exclusion.protectedRules | list | `["949110","959100","980000-980999","901000-901999"]` | Rule ids or ranges an Exclusion cannot remove. Entries are N or N-M. |
 | fullnameOverride | string | `""` |  |
 | image.pullPolicy | string | `"IfNotPresent"` |  |
 | image.repository | string | `"ghcr.io/kubewaf-io/kubewaf"` |  |
@@ -67,5 +68,3 @@ A spec change is compiled and written into that policy's inline `directives`. En
 | tolerations | list | `[]` |  |
 | webhooks.enabled | bool | `true` |  |
 | webhooks.failurePolicy | string | `"Fail"` |  |
-| exclusion.protectedRules | list | `["949110","959100","980000-980999","901000-901999"]` | Rule ids or ranges an Exclusion cannot remove. |
-
