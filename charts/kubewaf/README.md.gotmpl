@@ -11,9 +11,18 @@ This chart installs the `seclang.kubewaf.io/v1alpha1` operator (`cmd/operator`).
 3. Delete any objects of those kinds. They are not converted.
 4. Install this chart. The platform team applies `config/samples/envoygateway/platform-envoyproxy.yaml` and points the Gateway `spec.infrastructure.parametersRef` at that `EnvoyProxy` before this chart is expected to program filters.
 
+Upgrading an install of this chart does not update CRDs. Apply them before the new operator starts:
+
+```bash
+helm show crds oci://ghcr.io/kubewaf-io/charts/kubewaf --version 0.2.0-alpha.1 \
+  | kubectl apply --server-side --force-conflicts -f -
+```
+
+The image repository is `ghcr.io/kubewaf-io/kubewaf`. An empty `image.tag` uses `Chart.appVersion` (`0.2.0-alpha.1`). Preview builds use chart `0.0.0-<12-char sha>` and image tag `sha-<12-char sha>`.
+
 This chart does not set a Composer image, an init-container command, or a module delivery method. Those belong to the platform `EnvoyProxy`.
 
-Values that exist: `image`, `replicaCount`, `proxyNamespace` (default `envoy-gateway-system`), `proxyRBAC.enabled` (default `false`), `podSecurityContext`, `securityContext`, `webhooks.enabled`, `leaderElection.enabled`, `metrics.enabled`.
+Values that exist: `image`, `replicaCount`, `proxyNamespace` (default `envoy-gateway-system`), `proxyRBAC.enabled` (default `false`), `podSecurityContext`, `securityContext`, `webhooks.enabled`, `leaderElection.enabled`, `metrics.enabled`, `exclusion.protectedRules`.
 
 The Deployment runs `/operator` from `cmd/operator`. It does not listen on 18001, 18002, or 5005.
 
@@ -25,7 +34,11 @@ The operator Deployment meets the restricted Pod Security profile by default (`r
 
 `proxyRBAC.enabled` is false. The chart then installs into any namespace, including one on a cluster that has no `envoy-gateway-system`. The Role it would create grants `configmaps` get, list, watch, create, update, patch, and delete in `proxyNamespace` only. `internal/provider/envoygateway/provider.go` `writeConfigMap` uses those verbs when a bundle has data files; a bundle with no files does not create the ConfigMap. Cluster-wide configmap access stays get, list, and watch. Turn `proxyRBAC.enabled` on after Envoy Gateway has created `proxyNamespace` and a policy uses `@pmFromFile` or `@ipMatchFromFile`.
 
-`Protection` (`waf.kubewaf.io/v1alpha1`) is the higher-level attachment. It always includes the embedded CRS, emits paranoia and exclusion directives, and can select existing SecRule objects. It does not create those objects. A sample is `config/samples/waf/protection-edge.yaml`. The extension policy name is `kubewaf-p-<name>`. A `rateLimit` entry creates a local Envoy Gateway `BackendTrafficPolicy` named `kubewaf-ratelimit-<protection>-<name>`. A Protection and a SecPolicy cannot target the same Gateway or HTTPRoute.
+The CRDs are `SecRule`, `SecAction`, `Include`, `RuleSet`, `CRS`, `Exclusion`, `SecPolicy` (`seclang.kubewaf.io/v1alpha1`) and `Protection` (`waf.kubewaf.io/v1alpha1`). There is no `ClusterRuleSet` and no `ClusterProtectionPolicy`.
+
+`Protection` always includes the embedded CRS. Paranoia and the other CRS 4.25 setup fields are `spec.crs` or a `CRS` object reached through `ruleSetRefs`. Precedence is inline `spec.crs`, then a `CRS` named by a RuleSet in the Protection namespace, then a `CRS` named by a RuleSet in another namespace. Two objects at the winning level are `CRSConflict`. A replaced object is a `CRSOverridden` finding. Removals are `Exclusion` objects, not fields on `spec.crs`. `exclusion.protectedRules` lists rule ids or ranges an Exclusion cannot remove. A sample is `config/samples/waf/protection-edge.yaml`. The extension policy name is `kubewaf-p-<name>`. A `rateLimit` entry creates a local Envoy Gateway `BackendTrafficPolicy` named `kubewaf-ratelimit-<protection>-<name>`. A Protection and a SecPolicy cannot target the same Gateway or HTTPRoute.
+
+A spec change is compiled and written into that policy's inline `directives`. Envoy Gateway pushes the policy over xDS. The operator does not speak xDS.
 
 {{ template "chart.requirementsSection" . }}
 

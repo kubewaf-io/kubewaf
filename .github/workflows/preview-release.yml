@@ -45,6 +45,7 @@ on:
       - cursor/crs-tunables-1bfe
       - cursor/combined-stack-1bfe
       - cursor/docs-deps-1bfe
+      - cursor/chart-readme-1bfe
   pull_request:
     branches:
       - main
@@ -77,7 +78,8 @@ jobs:
         github.ref == 'refs/heads/cursor/score-100-1bfe' ||
         github.ref == 'refs/heads/cursor/crs-tunables-1bfe' ||
         github.ref == 'refs/heads/cursor/combined-stack-1bfe' ||
-        github.ref == 'refs/heads/cursor/docs-deps-1bfe')) ||
+        github.ref == 'refs/heads/cursor/docs-deps-1bfe' ||
+        github.ref == 'refs/heads/cursor/chart-readme-1bfe')) ||
       (github.event_name == 'pull_request' &&
        github.event.pull_request.head.repo.full_name == github.repository &&
        github.event.pull_request.head.ref != 'cursor/seclang-rewrite-1bfe' &&
@@ -98,7 +100,8 @@ jobs:
        github.event.pull_request.head.ref != 'cursor/score-100-1bfe' &&
        github.event.pull_request.head.ref != 'cursor/crs-tunables-1bfe' &&
        github.event.pull_request.head.ref != 'cursor/combined-stack-1bfe' &&
-       github.event.pull_request.head.ref != 'cursor/docs-deps-1bfe')
+       github.event.pull_request.head.ref != 'cursor/docs-deps-1bfe' &&
+       github.event.pull_request.head.ref != 'cursor/chart-readme-1bfe')
     outputs:
       image_tag: ${{ steps.v.outputs.image_tag }}
       chart_version: ${{ steps.v.outputs.chart_version }}
