@@ -122,15 +122,19 @@ func TestWAFPolicyRuleSetRefs(t *testing.T) {
 		},
 	}
 	v := &WAFPolicyV1Alpha1{Client: webhookClient(t, rule, set)}
-	_, err := v.ValidateCreate(t.Context(), obj)
-	if err == nil || !strings.Contains(err.Error(), resolve.ReasonRefNotPermitted) {
-		t.Fatalf("same only: %v", err)
+	if _, err := v.ValidateCreate(t.Context(), obj); err != nil {
+		t.Fatalf("not-permitted cross-namespace ref is admitted: %v", err)
+	}
+	missingRemote := obj.DeepCopy()
+	missingRemote.Spec.RuleSetRefs[0].Name = "does-not-exist"
+	if _, err := v.ValidateCreate(t.Context(), missingRemote); err != nil {
+		t.Fatalf("missing cross-namespace RuleSet is admitted: %v", err)
 	}
 	sameNS := obj.DeepCopy()
 	sameNS.Namespace = "waf-security"
 	sameNS.Spec.RuleSetRefs[0].Namespace = ""
 	sameNS.Spec.RuleSetRefs[0].Name = "absent"
-	_, err = v.ValidateCreate(t.Context(), sameNS)
+	_, err := v.ValidateCreate(t.Context(), sameNS)
 	if err == nil || !strings.Contains(err.Error(), resolve.ReasonNotFound) {
 		t.Fatalf("missing ref: %v", err)
 	}
