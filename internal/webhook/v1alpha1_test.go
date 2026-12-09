@@ -59,9 +59,9 @@ func TestV1Alpha1SecRuleParse(t *testing.T) {
 }
 
 func TestV1Alpha1IncludeAndPolicy(t *testing.T) {
-	inc := &seclangv1alpha1.Include{
+	inc := &wafv1alpha1.Include{
 		ObjectMeta: metav1.ObjectMeta{Name: "crs-setup"},
-		Spec:       seclangv1alpha1.IncludeSpec{VirtualPath: "@crs-setup.conf"},
+		Spec:       wafv1alpha1.IncludeSpec{VirtualPath: "@crs-setup.conf"},
 	}
 	if _, err := (&IncludeV1Alpha1{}).ValidateCreate(t.Context(), inc); err != nil {
 		t.Fatal(err)
@@ -72,32 +72,41 @@ func TestV1Alpha1IncludeAndPolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	both := inc.DeepCopy()
-	both.Spec.ConfigMapRef = &seclangv1alpha1.ConfigMapKeyRef{Name: "c", Key: "a.conf"}
+	both.Spec.ConfigMapRef = &wafv1alpha1.ConfigMapKeyRef{Name: "c", Key: "a.conf"}
 	if _, err := (&IncludeV1Alpha1{}).ValidateCreate(t.Context(), both); err == nil {
 		t.Fatal("two sources")
 	}
+}
 
-	policy := &seclangv1alpha1.SecLangPolicy{
-		ObjectMeta: metav1.ObjectMeta{Name: "edge"},
-		Spec: seclangv1alpha1.SecLangPolicySpec{
-			DefaultActions: []seclangv1alpha1.DefaultAction{{Phase: 1, Actions: "log,auditlog,deny,status:403"}},
-		},
+func TestIncludeWebhookReadsConfigMap(t *testing.T) {
+	inc := &wafv1alpha1.Include{
+		ObjectMeta: metav1.ObjectMeta{Name: "extra", Namespace: "default"},
+		Spec:       wafv1alpha1.IncludeSpec{ConfigMapRef: &wafv1alpha1.ConfigMapKeyRef{Name: "rules", Key: "extra.conf"}},
 	}
-	if _, err := (&SecLangPolicyV1Alpha1{}).ValidateCreate(t.Context(), policy); err != nil {
+	cm := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "rules", Namespace: "default"}, Data: map[string]string{
+		"extra.conf": "SecRule ARGS \"@inspectFile /bin/true\" \"id:9,phase:1,pass,nolog\"\n",
+	}}
+	v := &IncludeV1Alpha1{Client: webhookClient(t, cm)}
+	if _, err := v.ValidateCreate(t.Context(), inc); err == nil {
+		t.Fatal("disallowed configmap body was admitted")
+	}
+	cm.Data["extra.conf"] = "SecRule ARGS \"@rx sqlmap\" \"id:9,phase:1,deny,nolog\"\n"
+	v = &IncludeV1Alpha1{Client: webhookClient(t, cm)}
+	if _, err := v.ValidateCreate(t.Context(), inc); err != nil {
 		t.Fatal(err)
 	}
-	policy = policy.DeepCopy()
-	policy.Spec.DefaultActions = []seclangv1alpha1.DefaultAction{{Phase: 1, Actions: "not-an-action"}}
-	if _, err := (&SecLangPolicyV1Alpha1{}).ValidateCreate(t.Context(), policy); err == nil {
-		t.Fatal("bad default action")
+	missing := inc.DeepCopy()
+	missing.Spec.ConfigMapRef.Name = "absent"
+	if _, err := v.ValidateCreate(t.Context(), missing); err != nil {
+		t.Fatal(err)
 	}
 }
 
 func TestWAFPolicyRuleSetRefs(t *testing.T) {
 	rule := readyWebhookRule("waf-security", "block-scanners", 910001)
-	set := &seclangv1alpha1.RuleSet{
+	set := &wafv1alpha1.RuleSet{
 		ObjectMeta: metav1.ObjectMeta{Name: "baseline", Namespace: "waf-security"},
-		Spec: seclangv1alpha1.RuleSetSpec{RuleRefs: []seclangv1alpha1.ObjectRef{{
+		Spec: wafv1alpha1.RuleSetSpec{RuleRefs: []wafv1alpha1.ObjectRef{{
 			Group: seclangv1alpha1.GroupName, Kind: seclangv1alpha1.KindSecRule, Name: "block-scanners",
 		}}},
 	}
@@ -107,8 +116,8 @@ func TestWAFPolicyRuleSetRefs(t *testing.T) {
 			TargetRefs: []gatewayv1.LocalPolicyTargetReference{{
 				Group: "gateway.networking.k8s.io", Kind: "HTTPRoute", Name: "immich",
 			}},
-			RuleSetRefs: []seclangv1alpha1.ObjectRef{{
-				Group: seclangv1alpha1.GroupName, Kind: seclangv1alpha1.KindRuleSet, Name: "baseline", Namespace: "waf-security",
+			RuleSetRefs: []wafv1alpha1.ObjectRef{{
+				Group: wafv1alpha1.GroupName, Kind: wafv1alpha1.KindRuleSet, Name: "baseline", Namespace: "waf-security",
 			}},
 		},
 	}
@@ -133,7 +142,7 @@ func TestWAFPolicyRuleSetRefs(t *testing.T) {
 				Group: "waf.kubewaf.io", Kind: "WAFPolicy", Namespace: "buttah-cloud-prod",
 			}},
 			To: []gatewayv1.ReferenceGrantTo{{
-				Group: seclangv1alpha1.GroupName, Kind: seclangv1alpha1.KindRuleSet, Name: &name,
+				Group: wafv1alpha1.GroupName, Kind: wafv1alpha1.KindRuleSet, Name: &name,
 			}},
 		},
 	}
@@ -142,13 +151,13 @@ func TestWAFPolicyRuleSetRefs(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	crs := &seclangv1alpha1.CRS{
+	crs := &wafv1alpha1.CRS{
 		ObjectMeta: metav1.ObjectMeta{Name: "crs-pl4-media", Namespace: "waf-security"},
-		Spec:       seclangv1alpha1.CRSSpec{Paranoia: 4},
+		Spec:       wafv1alpha1.CRSSpec{Paranoia: 4},
 	}
 	withCRS := set.DeepCopy()
-	withCRS.Spec.RuleRefs = append(withCRS.Spec.RuleRefs, seclangv1alpha1.ObjectRef{
-		Group: seclangv1alpha1.GroupName, Kind: seclangv1alpha1.KindCRS, Name: "crs-pl4-media",
+	withCRS.Spec.RuleRefs = append(withCRS.Spec.RuleRefs, wafv1alpha1.ObjectRef{
+		Group: wafv1alpha1.GroupName, Kind: wafv1alpha1.KindCRS, Name: "crs-pl4-media",
 	})
 	both := obj.DeepCopy()
 	both.Namespace = "waf-security"
@@ -160,8 +169,8 @@ func TestWAFPolicyRuleSetRefs(t *testing.T) {
 	second := crs.DeepCopy()
 	second.Name = "other"
 	withTwo := withCRS.DeepCopy()
-	withTwo.Spec.RuleRefs = append(withTwo.Spec.RuleRefs, seclangv1alpha1.ObjectRef{
-		Group: seclangv1alpha1.GroupName, Kind: seclangv1alpha1.KindCRS, Name: "other",
+	withTwo.Spec.RuleRefs = append(withTwo.Spec.RuleRefs, wafv1alpha1.ObjectRef{
+		Group: wafv1alpha1.GroupName, Kind: wafv1alpha1.KindCRS, Name: "other",
 	})
 	tie := both.DeepCopy()
 	tie.Name = "tie"

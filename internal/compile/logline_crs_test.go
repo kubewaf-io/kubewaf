@@ -22,10 +22,11 @@ import (
 	"strings"
 	"testing"
 
+	wafv1alpha1 "github.com/kubewaf-io/kubewaf/api/waf/v1alpha1"
+
 	crs4 "github.com/corazawaf/coraza-coreruleset/v4"
 	"github.com/corazawaf/coraza/v3"
 	"github.com/corazawaf/coraza/v3/types"
-	seclangv1alpha1 "github.com/kubewaf-io/kubewaf/api/seclang/v1alpha1"
 	"github.com/kubewaf-io/kubewaf/internal/blocklog"
 )
 
@@ -200,7 +201,7 @@ func summaryDirectives(t *testing.T, paranoia int, values bool) string {
 	in.Policy.Namespace = "buttah-cloud-prod"
 	in.Policy.Name = "immich"
 	if values {
-		in.Policy.Spec.Logging = &seclangv1alpha1.LoggingSpec{MatchedValues: true}
+		in.Policy.Logging = &wafv1alpha1.LoggingSpec{MatchedValues: true}
 	}
 	lines, err := blockSummaryRules(in, "On")
 	if err != nil {

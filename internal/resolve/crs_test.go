@@ -20,7 +20,6 @@ import (
 	"strings"
 	"testing"
 
-	seclangv1alpha1 "github.com/kubewaf-io/kubewaf/api/seclang/v1alpha1"
 	wafv1alpha1 "github.com/kubewaf-io/kubewaf/api/waf/v1alpha1"
 	"github.com/kubewaf-io/kubewaf/internal/compile"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -98,16 +97,16 @@ func TestRenderedConfigKeepsOnlyTheWinner(t *testing.T) {
 }
 
 func TestExpandRecordsTheRuleSetNamespace(t *testing.T) {
-	baseline := &seclangv1alpha1.CRS{
+	baseline := &wafv1alpha1.CRS{
 		ObjectMeta: metav1.ObjectMeta{Name: "baseline-crs", Namespace: "waf-system"},
-		Spec:       seclangv1alpha1.CRSSpec{Paranoia: 2, InboundAnomalyThreshold: int32ptr(20)},
+		Spec:       wafv1alpha1.CRSSpec{Paranoia: 2, InboundAnomalyThreshold: int32ptr(20)},
 	}
-	immich := &seclangv1alpha1.CRS{
+	immich := &wafv1alpha1.CRS{
 		ObjectMeta: metav1.ObjectMeta{Name: "immich-crs", Namespace: "waf-system"},
-		Spec:       seclangv1alpha1.CRSSpec{Paranoia: 4, InboundAnomalyThreshold: int32ptr(10)},
+		Spec:       wafv1alpha1.CRSSpec{Paranoia: 4, InboundAnomalyThreshold: int32ptr(10)},
 	}
-	baseSet := ruleSet("waf-system", "baseline", refNamed(seclangv1alpha1.KindCRS, "baseline-crs", ""))
-	appSet := ruleSet("buttah-cloud-prod", "immich", refNamed(seclangv1alpha1.KindCRS, "immich-crs", "waf-system"))
+	baseSet := ruleSet("waf-system", "baseline", refNamed(wafv1alpha1.KindCRS, "baseline-crs", ""))
+	appSet := ruleSet("buttah-cloud-prod", "immich", refNamed(wafv1alpha1.KindCRS, "immich-crs", "waf-system"))
 	baseName := gatewayv1.ObjectName("baseline")
 	crsName := gatewayv1.ObjectName("immich-crs")
 	allowSet := &gatewayv1.ReferenceGrant{
@@ -117,7 +116,7 @@ func TestExpandRecordsTheRuleSetNamespace(t *testing.T) {
 				Group: "waf.kubewaf.io", Kind: "WAFPolicy", Namespace: "buttah-cloud-prod",
 			}},
 			To: []gatewayv1.ReferenceGrantTo{{
-				Group: seclangv1alpha1.GroupName, Kind: seclangv1alpha1.KindRuleSet, Name: &baseName,
+				Group: wafv1alpha1.GroupName, Kind: wafv1alpha1.KindRuleSet, Name: &baseName,
 			}},
 		},
 	}
@@ -125,18 +124,18 @@ func TestExpandRecordsTheRuleSetNamespace(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{Name: "allow-immich-crs", Namespace: "waf-system"},
 		Spec: gatewayv1.ReferenceGrantSpec{
 			From: []gatewayv1.ReferenceGrantFrom{{
-				Group: seclangv1alpha1.GroupName, Kind: seclangv1alpha1.KindRuleSet, Namespace: "buttah-cloud-prod",
+				Group: wafv1alpha1.GroupName, Kind: wafv1alpha1.KindRuleSet, Namespace: "buttah-cloud-prod",
 			}},
 			To: []gatewayv1.ReferenceGrantTo{{
-				Group: seclangv1alpha1.GroupName, Kind: seclangv1alpha1.KindCRS, Name: &crsName,
+				Group: wafv1alpha1.GroupName, Kind: wafv1alpha1.KindCRS, Name: &crsName,
 			}},
 		},
 	}
 	exp, err := New(testClient(t, baseline, immich, baseSet, appSet, allowSet, allowCRS)).Expand(t.Context(), Referrer{
 		Group: "waf.kubewaf.io", Kind: "WAFPolicy", Namespace: "buttah-cloud-prod", Name: "immich",
-	}, []seclangv1alpha1.ObjectRef{
-		refNamed(seclangv1alpha1.KindRuleSet, "baseline", "waf-system"),
-		refNamed(seclangv1alpha1.KindRuleSet, "immich", ""),
+	}, []wafv1alpha1.ObjectRef{
+		refNamed(wafv1alpha1.KindRuleSet, "baseline", "waf-system"),
+		refNamed(wafv1alpha1.KindRuleSet, "immich", ""),
 	})
 	if err != nil || len(exp.CRS) != 2 {
 		t.Fatal(err, len(exp.CRS))
@@ -155,9 +154,9 @@ func TestExpandRecordsTheRuleSetNamespace(t *testing.T) {
 
 func crsHit(namespace, name, ruleSetNamespace, ruleSetName string, paranoia int32, inbound *int32) CRSHit {
 	return CRSHit{
-		Object: seclangv1alpha1.CRS{
+		Object: wafv1alpha1.CRS{
 			ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name},
-			Spec:       seclangv1alpha1.CRSSpec{Paranoia: paranoia, InboundAnomalyThreshold: inbound},
+			Spec:       wafv1alpha1.CRSSpec{Paranoia: paranoia, InboundAnomalyThreshold: inbound},
 		},
 		RuleSetNamespace: ruleSetNamespace,
 		RuleSetName:      ruleSetName,

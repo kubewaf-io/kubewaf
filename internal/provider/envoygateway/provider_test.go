@@ -226,6 +226,20 @@ func TestDataFileConflictAndSize(t *testing.T) {
 	}
 }
 
+func TestApplyRejectsDisallowedDirectives(t *testing.T) {
+	c := fakeClient(t)
+	p := New("envoy-gateway-system")
+	bundle := sampleBundle("default", "edge", "KUBEWAF0123456789abcdef", "")
+	bundle.After = "SecRule ARGS \"@inspectFile /bin/true\" \"id:9,phase:1,pass,nolog\"\n"
+	if err := p.Apply(context.Background(), c, bundle, gatewayRef(), "envoy-gateway-system"); err == nil {
+		t.Fatal("disallowed directive was written")
+	}
+	ext := &egv1a1.EnvoyExtensionPolicy{}
+	if err := c.Get(context.Background(), types.NamespacedName{Namespace: "default", Name: "kubewaf-edge"}, ext); err == nil {
+		t.Fatal("extension policy was written")
+	}
+}
+
 func sampleBundle(ns, name, marker, before string) compile.Bundle {
 	return compile.Bundle{
 		Namespace: ns, Name: name, Hash: strings.TrimPrefix(marker, "KUBEWAF"), Marker: marker,

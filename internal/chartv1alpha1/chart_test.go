@@ -43,9 +43,9 @@ func TestChartIsTheV1Alpha1Operator(t *testing.T) {
 	for _, want := range []string{
 		"--proxy-namespace=envoy-gateway-system",
 		"--enable-webhooks=true",
-		"includes.seclang.kubewaf.io",
-		"crs.seclang.kubewaf.io",
-		"exclusions.seclang.kubewaf.io",
+		"includes.waf.kubewaf.io",
+		"crs.waf.kubewaf.io",
+		"exclusions.waf.kubewaf.io",
 		"containerPort: 8081",
 		"resources: [\"envoyproxies\"]",
 	} {
@@ -55,6 +55,7 @@ func TestChartIsTheV1Alpha1Operator(t *testing.T) {
 	}
 	for _, banned := range []string{
 		":18001", ":18002", ":5005", "dynamicModule.image", "victoria-metrics", "ecds-bind-address",
+		"seclangpolicies.seclang.kubewaf.io",
 	} {
 		if strings.Contains(s, banned) {
 			t.Fatalf("rendered chart still contains %s", banned)
@@ -86,10 +87,10 @@ func TestChartIsTheV1Alpha1Operator(t *testing.T) {
 	}
 	for _, want := range []string{
 		"v1a1exclusion.kubewaf.io",
-		"/validate-seclang-kubewaf-io-v1alpha1-exclusion",
+		"/validate-waf-kubewaf-io-v1alpha1-exclusion",
 		"exclusions",
 		"v1a1crs.kubewaf.io",
-		"/validate-seclang-kubewaf-io-v1alpha1-crs",
+		"/validate-waf-kubewaf-io-v1alpha1-crs",
 		"kind: NetworkPolicy",
 	} {
 		if !strings.Contains(s, want) {
@@ -131,7 +132,7 @@ func TestChartIsTheV1Alpha1Operator(t *testing.T) {
 		t.Cleanup(func() { _ = env.Stop() })
 	}
 	crds, err := os.ReadDir(filepath.Join(dir, "crds"))
-	if err != nil || len(crds) != 8 {
+	if err != nil || len(crds) != 7 {
 		t.Fatalf("crds: %v %v", crds, err)
 	}
 }

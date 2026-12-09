@@ -20,13 +20,13 @@ import (
 	"slices"
 	"strings"
 
-	seclangv1alpha1 "github.com/kubewaf-io/kubewaf/api/seclang/v1alpha1"
+	wafv1alpha1 "github.com/kubewaf-io/kubewaf/api/waf/v1alpha1"
 )
 
 // CRSHit is a CRS object and the RuleSet that named it.
 // Precedence uses the RuleSet namespace, not the CRS object's namespace.
 type CRSHit struct {
-	Object           seclangv1alpha1.CRS
+	Object           wafv1alpha1.CRS
 	RuleSetNamespace string
 	RuleSetName      string
 }
@@ -34,7 +34,7 @@ type CRSHit struct {
 // CRSChoice is the winning CRS setup. Lower sources are replaced entirely.
 type CRSChoice struct {
 	// Spec is a copy of the winner. Nil when the WAFPolicy has no CRS source.
-	Spec *seclangv1alpha1.CRSSpec
+	Spec *wafv1alpha1.CRSSpec
 	// Winner is "namespace/name". Empty when Spec is nil.
 	Winner string
 	// Overridden are the CRS objects the winner replaced.

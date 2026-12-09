@@ -7,8 +7,8 @@ kubeWAF writes phase-5 SecLang, rule id `980100`, that logs one JSON object when
 | `schema` | `v2`. Absent on older lines |
 | `event` | `kubewaf.block` or `kubewaf.detect` |
 | `action` | `deny` or `detect` |
-| `policy` | `namespace/name` of the WAFPolicy or SecLangPolicy |
-| `policy_kind` | `WAFPolicy` or `SecLangPolicy` |
+| `policy` | `namespace/name` of the WAFPolicy |
+| `policy_kind` | `WAFPolicy` |
 | `route` | `namespace/Kind/name` of each target, comma-separated |
 | `host` | `Host` header (`:authority`) |
 | `method` | HTTP method |
@@ -36,7 +36,7 @@ SecLang cannot walk `MatchedRules()`. The list is built by appending `setvar` on
 
 ## Logging knob
 
-`spec.logging.level` on WAFPolicy and SecLangPolicy:
+`spec.logging.level` on WAFPolicy:
 
 - `Normal` (default) emits `SecDebugLogLevel 0`. Coraza then drops the `key not found in collection` warnings CRS prints when a macro such as `%{tx.942130_matched_var_name}` misses.
 - `Debug` emits `SecDebugLogLevel 4`, and those warnings come back.
@@ -50,7 +50,7 @@ Envoy Gateway's session-persistence cookie `Session-A` is base64 of a small prot
 Exclude the cookie from that rule with an Exclusion. A WAFPolicy names it from `customRules`, or a RuleSet does:
 
 ```yaml
-apiVersion: seclang.kubewaf.io/v1alpha1
+apiVersion: waf.kubewaf.io/v1alpha1
 kind: Exclusion
 metadata:
   name: session-a
@@ -100,7 +100,7 @@ The header key is `:path`, so the target is written with two colons. `!REQUEST_H
 CRS **921230** (paranoia 3) matches any `Range` header. Video playback sends `Range`, so a media app at paranoia 3 or 4 should drop that rule:
 
 ```yaml
-apiVersion: seclang.kubewaf.io/v1alpha1
+apiVersion: waf.kubewaf.io/v1alpha1
 kind: Exclusion
 metadata:
   name: range-requests
@@ -110,4 +110,4 @@ spec:
     ids: [921230]
 ```
 
-Name `range-requests` from the WAFPolicy `customRules` or from a RuleSet. A SecLangPolicy selects the same Exclusion.
+Name `range-requests` from the WAFPolicy `customRules` or from a RuleSet.

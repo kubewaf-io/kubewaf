@@ -73,7 +73,7 @@ type ProgramView struct {
 	Message  string
 }
 
-// Provider writes and deletes the dataplane objects for one SecLangPolicy.
+// Provider writes and deletes the dataplane objects for one WAFPolicy.
 // Apply and Delete must not create, patch, or delete an EnvoyProxy, and must
 // not patch a Gateway.
 type Provider interface {

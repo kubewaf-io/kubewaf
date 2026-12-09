@@ -45,12 +45,12 @@ func TestBuildWAFPolicyOrdersCRSAndExclusions(t *testing.T) {
 			Mode:       "Blocking",
 			Inspection: "RequestOnly",
 		},
-		CRS: &seclangv1alpha1.CRSSpec{
+		CRS: &wafv1alpha1.CRSSpec{
 			Paranoia:                2,
 			InboundAnomalyThreshold: &inbound,
 		},
 		Rules: []seclangv1alpha1.SecRule{rule},
-		Exclusions: []seclangv1alpha1.Exclusion{
+		Exclusions: []wafv1alpha1.Exclusion{
 			exclusion("default", "password", nil, []int32{942100}, nil, []string{"ARGS:password"}),
 			exclusion("default", "drop-942100", nil, []int32{942100}, nil, nil),
 			exclusion("default", "drop-xss", nil, nil, []string{"attack-xss"}, nil),
@@ -108,9 +108,9 @@ func TestRuleSetLinesFollowThePseudoHeader(t *testing.T) {
 	bundle, err := BuildWAFPolicy(WAFPolicyInput{
 		Namespace: "buttah-cloud-prod", Name: "immich",
 		Spec:           wafv1alpha1.WAFPolicySpec{Mode: "Blocking"},
-		CRS:            &seclangv1alpha1.CRSSpec{Paranoia: 4},
+		CRS:            &wafv1alpha1.CRSSpec{Paranoia: 4},
 		RuleSetActions: []seclangv1alpha1.SecAction{action},
-		Exclusions: []seclangv1alpha1.Exclusion{
+		Exclusions: []wafv1alpha1.Exclusion{
 			exclusion("buttah-cloud-prod", "strict-chars", nil, []int32{920273}, nil, nil),
 		},
 	})
@@ -131,8 +131,8 @@ func TestDetectionParanoiaAndRemovals(t *testing.T) {
 	bundle, err := BuildWAFPolicy(WAFPolicyInput{
 		Namespace: "buttah-cloud-prod", Name: "immich",
 		Spec: wafv1alpha1.WAFPolicySpec{Mode: "Blocking"},
-		CRS:  &seclangv1alpha1.CRSSpec{Paranoia: 2, DetectionParanoia: &detection},
-		Exclusions: []seclangv1alpha1.Exclusion{
+		CRS:  &wafv1alpha1.CRSSpec{Paranoia: 2, DetectionParanoia: &detection},
+		Exclusions: []wafv1alpha1.Exclusion{
 			exclusion("buttah-cloud-prod", "strict-chars", nil, []int32{920273}, nil, nil),
 		},
 	})
@@ -151,20 +151,38 @@ func TestDetectionParanoiaAndRemovals(t *testing.T) {
 	low := int32(1)
 	if _, err := BuildWAFPolicy(WAFPolicyInput{
 		Namespace: "ns", Name: "bad",
-		CRS: &seclangv1alpha1.CRSSpec{Paranoia: 3, DetectionParanoia: &low},
+		CRS: &wafv1alpha1.CRSSpec{Paranoia: 3, DetectionParanoia: &low},
 	}); err == nil {
 		t.Fatal("detection paranoia below blocking was accepted")
 	}
 }
 
-func exclusion(namespace, name string, match *seclangv1alpha1.ExclusionMatch, ids []int32, tags, targets []string) seclangv1alpha1.Exclusion {
-	obj := seclangv1alpha1.Exclusion{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name}}
+func exclusion(namespace, name string, match *wafv1alpha1.ExclusionMatch, ids []int32, tags, targets []string) wafv1alpha1.Exclusion {
+	obj := wafv1alpha1.Exclusion{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name}}
 	obj.Spec.Reason = "test"
 	obj.Spec.Rules.IDs = ids
 	obj.Spec.Rules.Tags = tags
 	obj.Spec.Targets = targets
 	obj.Spec.Match = match
 	return obj
+}
+
+func TestRuleSetIncludeBodyIsCheckedAndWritten(t *testing.T) {
+	inc := wafv1alpha1.Include{ObjectMeta: metav1.ObjectMeta{Name: "extra"}}
+	inc.Spec.ConfigMapRef = &wafv1alpha1.ConfigMapKeyRef{Name: "rules", Key: "extra.conf"}
+	bad := IncludeInput{Include: inc, Content: "SecRule ARGS \"@inspectFile /bin/true\" \"id:9,phase:1,pass,nolog\"\n"}
+	if _, err := BuildWAFPolicy(WAFPolicyInput{Namespace: "ns", Name: "edge", RuleSetIncludes: []IncludeInput{bad}}); err == nil {
+		t.Fatal("disallowed include body was accepted")
+	}
+	good := bad
+	good.Content = "SecRule ARGS \"@rx sqlmap\" \"id:9,phase:1,deny,nolog\"\n"
+	bundle, err := BuildWAFPolicy(WAFPolicyInput{Namespace: "ns", Name: "edge", RuleSetIncludes: []IncludeInput{good}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(bundle.After, "@rx sqlmap") {
+		t.Fatalf("include body was not written\n%s", bundle.After)
+	}
 }
 
 func TestCustomRuleWithCRSOrderStillFollowsTheInclude(t *testing.T) {
@@ -196,7 +214,7 @@ func TestCustomRuleWithCRSOrderStillFollowsTheInclude(t *testing.T) {
 func TestUpdateAfterRemoveIsRejected(t *testing.T) {
 	_, err := BuildWAFPolicy(WAFPolicyInput{
 		Namespace: "default", Name: "edge",
-		Exclusions: []seclangv1alpha1.Exclusion{
+		Exclusions: []wafv1alpha1.Exclusion{
 			exclusion("default", "drop", nil, []int32{942100}, nil, nil),
 			exclusion("default", "password", nil, []int32{942100}, nil, []string{"ARGS:password"}),
 		},
@@ -224,7 +242,7 @@ func TestRangeRemovalBlocksALaterUpdate(t *testing.T) {
 }
 
 func TestManyExclusionsCompile(t *testing.T) {
-	items := make([]seclangv1alpha1.Exclusion, 70)
+	items := make([]wafv1alpha1.Exclusion, 70)
 	for i := range items {
 		items[i] = exclusion("default", fmt.Sprintf("drop-%d", i), nil, []int32{int32(100000 + i)}, nil, nil)
 	}
@@ -237,10 +255,10 @@ func TestManyExclusionsCompile(t *testing.T) {
 }
 
 func TestDuplicateExclusionIsEmittedOnce(t *testing.T) {
-	one := exclusion("default", "drop", &seclangv1alpha1.ExclusionMatch{Paths: []seclangv1alpha1.ExclusionPath{{Exact: "/api"}}}, []int32{942100}, nil, nil)
+	one := exclusion("default", "drop", &wafv1alpha1.ExclusionMatch{Paths: []wafv1alpha1.ExclusionPath{{Exact: "/api"}}}, []int32{942100}, nil, nil)
 	bundle, err := BuildWAFPolicy(WAFPolicyInput{
 		Namespace: "default", Name: "edge",
-		Exclusions: []seclangv1alpha1.Exclusion{one, one},
+		Exclusions: []wafv1alpha1.Exclusion{one, one},
 	})
 	if err != nil {
 		t.Fatal(err)

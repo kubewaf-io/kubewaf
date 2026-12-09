@@ -1,4 +1,4 @@
-apiVersion: seclang.kubewaf.io/v1alpha1
+apiVersion: waf.kubewaf.io/v1alpha1
 kind: Include
 metadata:
   name: crs-setup
@@ -8,7 +8,7 @@ spec:
   placement: BeforeCRS
   virtualPath: "@crs-setup.conf"
 ---
-apiVersion: seclang.kubewaf.io/v1alpha1
+apiVersion: waf.kubewaf.io/v1alpha1
 kind: Include
 metadata:
   name: owasp
@@ -18,8 +18,8 @@ spec:
   placement: AfterCRS
   virtualPath: "@owasp_crs/*.conf"
 ---
-apiVersion: seclang.kubewaf.io/v1alpha1
-kind: SecLangPolicy
+apiVersion: waf.kubewaf.io/v1alpha1
+kind: WAFPolicy
 metadata:
   name: crs
   namespace: default
@@ -28,11 +28,6 @@ spec:
     - group: gateway.networking.k8s.io
       kind: Gateway
       name: eg
-  rules:
-    - kind: Include
-      name: crs-setup
-    - kind: Include
-      name: owasp
-  engine: "On"
+  mode: Blocking
   inspection: RequestOnly
   requestBodyAccess: true

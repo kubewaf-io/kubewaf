@@ -4,9 +4,9 @@ kind: CustomResourceDefinition
 metadata:
   annotations:
     controller-gen.kubebuilder.io/version: v0.23.0
-  name: rulesets.seclang.kubewaf.io
+  name: rulesets.waf.kubewaf.io
 spec:
-  group: seclang.kubewaf.io
+  group: waf.kubewaf.io
   names:
     categories:
     - waf
@@ -59,7 +59,7 @@ spec:
                   ordered by name.
                 items:
                   description: |-
-                    ObjectRef is one ordered entry in RuleSet.spec.ruleRefs or SecLangPolicy.spec.ruleSetRefs.
+                    ObjectRef is one ordered entry in RuleSet.spec.ruleRefs or WAFPolicy.spec.ruleSetRefs.
                     Group and kind are an allow-list. There is no apiVersion or version.
                     Exactly one of name or selector is set.
                     A selector is evaluated only in the containing object's own namespace, so it
@@ -69,6 +69,7 @@ spec:
                     group:
                       enum:
                       - seclang.kubewaf.io
+                      - waf.kubewaf.io
                       type: string
                     kind:
                       enum:
@@ -159,6 +160,10 @@ spec:
         - message: a selector stays in this namespace
           rule: self.spec.ruleRefs.all(r, !has(r.selector) || !has(r.namespace) ||
             size(r.namespace) == 0)
+        - message: group must match the kind
+          rule: self.spec.ruleRefs.all(r, (r.kind in ['SecRule','SecAction'] && r.group
+            == 'seclang.kubewaf.io') || (r.kind in ['RuleSet','Include','CRS','Exclusion']
+            && r.group == 'waf.kubewaf.io'))
     served: true
     storage: true
     subresources: {}

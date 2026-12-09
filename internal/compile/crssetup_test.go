@@ -20,7 +20,7 @@ import (
 	"strings"
 	"testing"
 
-	seclangv1alpha1 "github.com/kubewaf-io/kubewaf/api/seclang/v1alpha1"
+	wafv1alpha1 "github.com/kubewaf-io/kubewaf/api/waf/v1alpha1"
 )
 
 func TestCRSSetvars(t *testing.T) {
@@ -29,9 +29,9 @@ func TestCRSSetvars(t *testing.T) {
 	maxArgs, fileSize := int32(300), int32(2048)
 	bundle, err := BuildWAFPolicy(WAFPolicyInput{
 		Namespace: "app", Name: "edge",
-		CRS: &seclangv1alpha1.CRSSpec{
+		CRS: &wafv1alpha1.CRSSpec{
 			Paranoia:                          2,
-			AnomalyScores:                     &seclangv1alpha1.AnomalyScores{Critical: &critical},
+			AnomalyScores:                     &wafv1alpha1.AnomalyScores{Critical: &critical},
 			EarlyBlocking:                     &early,
 			SamplingPercentage:                &sampling,
 			AllowedMethods:                    []string{"GET", "POST", "PUT"},
@@ -39,10 +39,10 @@ func TestCRSSetvars(t *testing.T) {
 			AllowedRequestContentTypeCharsets: []string{"utf-8"},
 			AllowedHTTPVersions:               []string{"HTTP/1.1", "HTTP/2"},
 			RestrictedExtensions:              []string{"bak", "sql"},
-			RestrictedHeadersBasic:            []string{"proxy", "expect"},
+			RestrictedHeadersBasic:            []string{"lock-token", "expect"},
 			RestrictedHeadersExtended:         []string{"accept-charset"},
-			ArgLimits:                         &seclangv1alpha1.ArgLimits{MaxNumArgs: &maxArgs},
-			FileLimits:                        &seclangv1alpha1.FileLimits{MaxFileSize: &fileSize},
+			ArgLimits:                         &wafv1alpha1.ArgLimits{MaxNumArgs: &maxArgs},
+			FileLimits:                        &wafv1alpha1.FileLimits{MaxFileSize: &fileSize},
 			ValidateUTF8Encoding:              &utf8,
 			EnforceBodyprocURLEncoded:         &early,
 			AllowMethodOverrideParameter:      &early,
@@ -64,7 +64,7 @@ func TestCRSSetvars(t *testing.T) {
 		"tx.allowed_request_content_type_charset=|utf-8|",
 		"tx.allowed_http_versions=HTTP/1.1 HTTP/2",
 		"tx.restricted_extensions=.bak/ .sql/",
-		"tx.restricted_headers_basic=/proxy/ /expect/",
+		"tx.restricted_headers_basic=/lock-token/ /expect/",
 		"tx.restricted_headers_extended=/accept-charset/",
 		"tx.max_num_args=300",
 		"tx.max_file_size=2048",
@@ -85,7 +85,7 @@ func TestCRSSetvars(t *testing.T) {
 }
 
 func TestCRSInjectionRejected(t *testing.T) {
-	bad := []seclangv1alpha1.CRSSpec{
+	bad := []wafv1alpha1.CRSSpec{
 		{AllowedMethods: []string{"GET,POST"}},
 		{AllowedMethods: []string{"GET\nDELETE"}},
 		{AllowedMethods: []string{"get"}},

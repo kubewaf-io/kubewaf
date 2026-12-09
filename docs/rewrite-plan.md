@@ -1,6 +1,6 @@
 # kubeWAF rewrite plan
 
-Status: historical design, written before the v1alpha1 operator on this branch. It is not the operator manual. Current behavior is [the README](../README.md), [rulesets.md](rulesets.md), [crs.md](crs.md), [exclusions.md](exclusions.md), and [shared-rules.md](shared-rules.md). Where this plan says there is no `RuleSet` CRD, or that `WAFPolicy.spec.crs` has `removeIds`, `removeTags`, or `updateTargets`, the code does not. `RuleSet`, `CRS`, and `Exclusion` shipped. Removals are `Exclusion` objects. `ClusterWAFPolicy` and `ClusterRuleSet` were not shipped.
+Status: historical design, written before the v1alpha1 operator on this branch. It is not the operator manual. Current behavior is [the README](../README.md), [rulesets.md](rulesets.md), [crs.md](crs.md), [exclusions.md](exclusions.md), and [shared-rules.md](shared-rules.md). Where this plan says there is no `RuleSet` CRD, or that `WAFPolicy.spec.crs` has `removeIds`, `removeTags`, or `updateTargets`, the code does not. `RuleSet`, `CRS`, and `Exclusion` shipped in `waf.kubewaf.io/v1alpha1`. `SecRule` and `SecAction` stayed in `seclang.kubewaf.io/v1alpha1`. `SecLangPolicy` was removed. `WAFPolicy` is the only attachment. Removals are `Exclusion` objects. `ClusterWAFPolicy` and `ClusterRuleSet` were not shipped. There is no conversion webhook.
 
 Status when written: planning only. This document did not change operator code.
 

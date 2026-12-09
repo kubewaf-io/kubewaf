@@ -6,25 +6,22 @@ metadata:
     {{- include "kubewaf.labels" . | nindent 4 }}
 rules:
   - apiGroups: ["seclang.kubewaf.io"]
-    resources: ["secrules", "secactions", "includes", "rulesets", "crs", "exclusions"]
+    resources: ["secrules", "secactions"]
     verbs: ["get", "list", "watch"]
+  - apiGroups: ["waf.kubewaf.io"]
+    resources: ["includes", "rulesets", "crs", "exclusions"]
+    verbs: ["get", "list", "watch"]
+  # The finalizer is written with a full-object update. The apiserver authorizes
+  # that against wafpolicies, not the finalizers subresource.
   - apiGroups: ["waf.kubewaf.io"]
     resources: ["wafpolicies"]
     verbs: ["get", "list", "watch", "update", "patch"]
-  # The finalizer is written with a full-object update. The apiserver authorizes
-  # that against seclangpolicies, not the finalizers subresource.
   - apiGroups: ["seclang.kubewaf.io"]
-    resources: ["seclangpolicies"]
-    verbs: ["get", "list", "watch", "update", "patch"]
-  - apiGroups: ["seclang.kubewaf.io"]
-    resources: ["secrules/status", "secactions/status", "includes/status", "seclangpolicies/status", "exclusions/status"]
+    resources: ["secrules/status", "secactions/status"]
     verbs: ["get", "update", "patch"]
   - apiGroups: ["waf.kubewaf.io"]
-    resources: ["wafpolicies/status"]
+    resources: ["includes/status", "exclusions/status", "wafpolicies/status"]
     verbs: ["get", "update", "patch"]
-  - apiGroups: ["seclang.kubewaf.io"]
-    resources: ["seclangpolicies/finalizers"]
-    verbs: ["update"]
   - apiGroups: ["waf.kubewaf.io"]
     resources: ["wafpolicies/finalizers"]
     verbs: ["update"]

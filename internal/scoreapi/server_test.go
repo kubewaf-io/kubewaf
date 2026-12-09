@@ -60,8 +60,8 @@ func TestEmptyWAFPolicyScores47(t *testing.T) {
 
 func TestMissingRuleSetIs200(t *testing.T) {
 	srv := newServer(t)
-	refs := []seclangv1alpha1.ObjectRef{{
-		Group: seclangv1alpha1.GroupName, Kind: seclangv1alpha1.KindRuleSet, Name: "missing",
+	refs := []wafv1alpha1.ObjectRef{{
+		Group: wafv1alpha1.GroupName, Kind: wafv1alpha1.KindRuleSet, Name: "missing",
 	}}
 	got := post(t, srv, wafpolicyBody(t, refs))
 	if got.Code != http.StatusOK {
@@ -83,18 +83,18 @@ func TestBaselineRuleSetScores100(t *testing.T) {
 		Spec: wafv1alpha1.WAFPolicySpec{
 			Mode: "Blocking", Inspection: "Full",
 			RequestBodyAccess: &req, ResponseBodyAccess: &resp,
-			RuleSetRefs: []seclangv1alpha1.ObjectRef{{Group: seclangv1alpha1.GroupName, Kind: seclangv1alpha1.KindRuleSet, Name: "baseline"}},
+			RuleSetRefs: []wafv1alpha1.ObjectRef{{Group: wafv1alpha1.GroupName, Kind: wafv1alpha1.KindRuleSet, Name: "baseline"}},
 		},
 	}
-	set := &seclangv1alpha1.RuleSet{
+	set := &wafv1alpha1.RuleSet{
 		ObjectMeta: metav1.ObjectMeta{Name: "baseline", Namespace: "app"},
-		Spec: seclangv1alpha1.RuleSetSpec{RuleRefs: []seclangv1alpha1.ObjectRef{{
-			Group: seclangv1alpha1.GroupName, Kind: seclangv1alpha1.KindCRS, Name: "pl4",
+		Spec: wafv1alpha1.RuleSetSpec{RuleRefs: []wafv1alpha1.ObjectRef{{
+			Group: wafv1alpha1.GroupName, Kind: wafv1alpha1.KindCRS, Name: "pl4",
 		}}},
 	}
-	crs := &seclangv1alpha1.CRS{
+	crs := &wafv1alpha1.CRS{
 		ObjectMeta: metav1.ObjectMeta{Name: "pl4", Namespace: "app"},
-		Spec:       seclangv1alpha1.CRSSpec{Paranoia: 4},
+		Spec:       wafv1alpha1.CRSSpec{Paranoia: 4},
 	}
 	srv := &Server{Client: testClient(t, set, crs)}
 	raw, err := json.Marshal(obj)
@@ -156,7 +156,7 @@ func testClient(t *testing.T, objs ...client.Object) client.Client {
 	return fake.NewClientBuilder().WithScheme(scheme).WithObjects(objs...).Build()
 }
 
-func wafpolicyBody(t *testing.T, refs []seclangv1alpha1.ObjectRef) string {
+func wafpolicyBody(t *testing.T, refs []wafv1alpha1.ObjectRef) string {
 	t.Helper()
 	obj := &wafv1alpha1.WAFPolicy{
 		TypeMeta:   metav1.TypeMeta{APIVersion: "waf.kubewaf.io/v1alpha1", Kind: "WAFPolicy"},

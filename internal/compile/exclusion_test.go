@@ -22,18 +22,19 @@ import (
 	"testing"
 	"time"
 
+	wafv1alpha1 "github.com/kubewaf-io/kubewaf/api/waf/v1alpha1"
+
 	"github.com/corazawaf/coraza/v3"
-	seclangv1alpha1 "github.com/kubewaf-io/kubewaf/api/seclang/v1alpha1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 func TestPathScopedPhase1Exclusion(t *testing.T) {
-	obj := &seclangv1alpha1.Exclusion{
+	obj := &wafv1alpha1.Exclusion{
 		ObjectMeta: metav1.ObjectMeta{Namespace: "buttah-cloud-prod", Name: "headers-path"},
-		Spec: seclangv1alpha1.ExclusionSpec{
+		Spec: wafv1alpha1.ExclusionSpec{
 			Reason: "HTTP/2 :path is not a request header",
-			Rules:  seclangv1alpha1.ExclusionRules{IDs: []int32{920274}},
-			Match: &seclangv1alpha1.ExclusionMatch{Paths: []seclangv1alpha1.ExclusionPath{{
+			Rules:  wafv1alpha1.ExclusionRules{IDs: []int32{920274}},
+			Match: &wafv1alpha1.ExclusionMatch{Paths: []wafv1alpha1.ExclusionPath{{
 				Prefix: "/api/socket.io/",
 			}}},
 			Targets: []string{"REQUEST_HEADERS::path"},
@@ -66,12 +67,12 @@ func TestPathScopedPhase1Exclusion(t *testing.T) {
 }
 
 func TestPrefixStopsAtAPathSegment(t *testing.T) {
-	obj := &seclangv1alpha1.Exclusion{
+	obj := &wafv1alpha1.Exclusion{
 		ObjectMeta: metav1.ObjectMeta{Namespace: "ns", Name: "api"},
-		Spec: seclangv1alpha1.ExclusionSpec{
+		Spec: wafv1alpha1.ExclusionSpec{
 			Reason:  "only /api",
-			Rules:   seclangv1alpha1.ExclusionRules{IDs: []int32{920274}},
-			Match:   &seclangv1alpha1.ExclusionMatch{Paths: []seclangv1alpha1.ExclusionPath{{Prefix: "/api"}}},
+			Rules:   wafv1alpha1.ExclusionRules{IDs: []int32{920274}},
+			Match:   &wafv1alpha1.ExclusionMatch{Paths: []wafv1alpha1.ExclusionPath{{Prefix: "/api"}}},
 			Targets: []string{"REQUEST_HEADERS::path"},
 		},
 	}
@@ -114,8 +115,8 @@ func TestGeneratedExclusionIDCollision(t *testing.T) {
 	if other == "" {
 		t.Fatal("no generated id collision in the search")
 	}
-	match := &seclangv1alpha1.ExclusionMatch{Paths: []seclangv1alpha1.ExclusionPath{{Exact: "/a"}}}
-	_, err := DedupeExclusions([]seclangv1alpha1.Exclusion{
+	match := &wafv1alpha1.ExclusionMatch{Paths: []wafv1alpha1.ExclusionPath{{Exact: "/a"}}}
+	_, err := DedupeExclusions([]wafv1alpha1.Exclusion{
 		exclusion("ns", "a", match, []int32{942100}, nil, nil),
 		exclusion("ns", other, match, []int32{942110}, nil, nil),
 	})
@@ -133,7 +134,7 @@ func TestExclusionValidation(t *testing.T) {
 	if err := ValidateExclusion(&core); err == nil || !strings.Contains(err.Error(), "cannot be excluded") {
 		t.Fatal(err)
 	}
-	bad := exclusion("ns", "re", &seclangv1alpha1.ExclusionMatch{Paths: []seclangv1alpha1.ExclusionPath{{Regex: "("}}}, nil, []string{"attack-xss"}, nil)
+	bad := exclusion("ns", "re", &wafv1alpha1.ExclusionMatch{Paths: []wafv1alpha1.ExclusionPath{{Regex: "("}}}, nil, []string{"attack-xss"}, nil)
 	if err := ValidateExclusion(&bad); err == nil {
 		t.Fatal("broken regex accepted")
 	}

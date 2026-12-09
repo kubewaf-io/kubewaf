@@ -21,6 +21,8 @@ import (
 	"strings"
 	"testing"
 
+	wafv1alpha1 "github.com/kubewaf-io/kubewaf/api/waf/v1alpha1"
+
 	seclangv1alpha1 "github.com/kubewaf-io/kubewaf/api/seclang/v1alpha1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
@@ -104,35 +106,35 @@ func TestEmitPlanExamples(t *testing.T) {
 }
 
 func TestEmitIncludesAndTargets(t *testing.T) {
-	virt, err := EmitInclude(&seclangv1alpha1.Include{ObjectMeta: metav1.ObjectMeta{Name: "crs-setup"}, Spec: seclangv1alpha1.IncludeSpec{VirtualPath: "@crs-setup.conf"}})
+	virt, err := EmitInclude(&wafv1alpha1.Include{ObjectMeta: metav1.ObjectMeta{Name: "crs-setup"}, Spec: wafv1alpha1.IncludeSpec{VirtualPath: "@crs-setup.conf"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if virt != readGolden(t, "testdata/fixtures/include-virtual.seclang") {
 		t.Fatal(virt)
 	}
-	glob, err := EmitInclude(&seclangv1alpha1.Include{ObjectMeta: metav1.ObjectMeta{Name: "owasp"}, Spec: seclangv1alpha1.IncludeSpec{VirtualPath: "@owasp_crs/*.conf"}})
+	glob, err := EmitInclude(&wafv1alpha1.Include{ObjectMeta: metav1.ObjectMeta{Name: "owasp"}, Spec: wafv1alpha1.IncludeSpec{VirtualPath: "@owasp_crs/*.conf"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if glob != readGolden(t, "testdata/fixtures/include-owasp.seclang") {
 		t.Fatal(glob)
 	}
-	cm, err := EmitInclude(&seclangv1alpha1.Include{ObjectMeta: metav1.ObjectMeta{Name: "custom"}, Spec: seclangv1alpha1.IncludeSpec{ConfigMapRef: &seclangv1alpha1.ConfigMapKeyRef{Name: "rules", Key: "custom.conf"}}})
+	cm, err := EmitInclude(&wafv1alpha1.Include{ObjectMeta: metav1.ObjectMeta{Name: "custom"}, Spec: wafv1alpha1.IncludeSpec{ConfigMapRef: &wafv1alpha1.ConfigMapKeyRef{Name: "rules", Key: "custom.conf"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if cm != readGolden(t, "testdata/fixtures/include-configmap.seclang") {
 		t.Fatal(cm)
 	}
-	if _, err := EmitInclude(&seclangv1alpha1.Include{Spec: seclangv1alpha1.IncludeSpec{VirtualPath: "@a/*.conf/*/b"}}); err == nil {
+	if _, err := EmitInclude(&wafv1alpha1.Include{Spec: wafv1alpha1.IncludeSpec{VirtualPath: "@a/*.conf/*/b"}}); err == nil {
 		t.Fatal("two globs")
 	}
-	if _, err := EmitInclude(&seclangv1alpha1.Include{Spec: seclangv1alpha1.IncludeSpec{VirtualPath: "crs-setup.conf"}}); err == nil {
+	if _, err := EmitInclude(&wafv1alpha1.Include{Spec: wafv1alpha1.IncludeSpec{VirtualPath: "crs-setup.conf"}}); err == nil {
 		t.Fatal("missing @")
 	}
-	if _, err := EmitInclude(&seclangv1alpha1.Include{
-		Spec: seclangv1alpha1.IncludeSpec{VirtualPath: "@crs-setup.conf", ConfigMapRef: &seclangv1alpha1.ConfigMapKeyRef{Name: "a", Key: "b"}},
+	if _, err := EmitInclude(&wafv1alpha1.Include{
+		Spec: wafv1alpha1.IncludeSpec{VirtualPath: "@crs-setup.conf", ConfigMapRef: &wafv1alpha1.ConfigMapKeyRef{Name: "a", Key: "b"}},
 	}); err == nil {
 		t.Fatal("both sources")
 	}

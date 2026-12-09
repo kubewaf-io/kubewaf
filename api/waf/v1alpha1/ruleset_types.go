@@ -19,25 +19,23 @@ package v1alpha1
 import metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 const (
-	// GroupName is the only group a rule reference may name.
-	GroupName = "seclang.kubewaf.io"
+	// GroupName is the API group for WAFPolicy and the objects it attaches.
+	GroupName = "waf.kubewaf.io"
 
 	KindRuleSet   = "RuleSet"
-	KindSecRule   = "SecRule"
-	KindSecAction = "SecAction"
 	KindInclude   = "Include"
 	KindCRS       = "CRS"
 	KindExclusion = "Exclusion"
 )
 
-// ObjectRef is one ordered entry in RuleSet.spec.ruleRefs or SecLangPolicy.spec.ruleSetRefs.
+// ObjectRef is one ordered entry in RuleSet.spec.ruleRefs or WAFPolicy.spec.ruleSetRefs.
 // Group and kind are an allow-list. There is no apiVersion or version.
 // Exactly one of name or selector is set.
 // A selector is evaluated only in the containing object's own namespace, so it
 // cannot set namespace.
 // Namespace on a named ref defaults to the referrer's namespace.
 type ObjectRef struct {
-	// +kubebuilder:validation:Enum=seclang.kubewaf.io
+	// +kubebuilder:validation:Enum=seclang.kubewaf.io;waf.kubewaf.io
 	Group string `json:"group"`
 
 	// +kubebuilder:validation:Enum=RuleSet;SecRule;SecAction;Include;CRS;Exclusion
@@ -73,6 +71,7 @@ type ObjectRef struct {
 // +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`
 // +kubebuilder:validation:XValidation:rule="self.spec.ruleRefs.all(r, (has(r.name) && size(r.name) > 0 && !has(r.selector)) || ((!has(r.name) || size(r.name) == 0) && has(r.selector)))",message="each ruleRef sets name or selector, not both"
 // +kubebuilder:validation:XValidation:rule="self.spec.ruleRefs.all(r, !has(r.selector) || !has(r.namespace) || size(r.namespace) == 0)",message="a selector stays in this namespace"
+// +kubebuilder:validation:XValidation:rule="self.spec.ruleRefs.all(r, (r.kind in ['SecRule','SecAction'] && r.group == 'seclang.kubewaf.io') || (r.kind in ['RuleSet','Include','CRS','Exclusion'] && r.group == 'waf.kubewaf.io'))",message="group must match the kind"
 type RuleSet struct {
 	metav1.TypeMeta   `json:",inline"`
 	metav1.ObjectMeta `json:"metadata,omitempty"`

@@ -42,10 +42,9 @@ webhooks:
   {{- range $hook := list
       (dict "name" "v1a1secrule.kubewaf.io" "path" "/validate-seclang-kubewaf-io-v1alpha1-secrule" "resource" "secrules" "group" "seclang.kubewaf.io")
       (dict "name" "v1a1secaction.kubewaf.io" "path" "/validate-seclang-kubewaf-io-v1alpha1-secaction" "resource" "secactions" "group" "seclang.kubewaf.io")
-      (dict "name" "v1a1include.kubewaf.io" "path" "/validate-seclang-kubewaf-io-v1alpha1-include" "resource" "includes" "group" "seclang.kubewaf.io")
-      (dict "name" "v1a1exclusion.kubewaf.io" "path" "/validate-seclang-kubewaf-io-v1alpha1-exclusion" "resource" "exclusions" "group" "seclang.kubewaf.io")
-      (dict "name" "v1a1crs.kubewaf.io" "path" "/validate-seclang-kubewaf-io-v1alpha1-crs" "resource" "crs" "group" "seclang.kubewaf.io")
-      (dict "name" "v1a1seclangpolicy.kubewaf.io" "path" "/validate-seclang-kubewaf-io-v1alpha1-seclangpolicy" "resource" "seclangpolicies" "group" "seclang.kubewaf.io")
+      (dict "name" "v1a1include.kubewaf.io" "path" "/validate-waf-kubewaf-io-v1alpha1-include" "resource" "includes" "group" "waf.kubewaf.io")
+      (dict "name" "v1a1exclusion.kubewaf.io" "path" "/validate-waf-kubewaf-io-v1alpha1-exclusion" "resource" "exclusions" "group" "waf.kubewaf.io")
+      (dict "name" "v1a1crs.kubewaf.io" "path" "/validate-waf-kubewaf-io-v1alpha1-crs" "resource" "crs" "group" "waf.kubewaf.io")
       (dict "name" "v1a1wafpolicy.kubewaf.io" "path" "/validate-waf-kubewaf-io-v1alpha1-wafpolicy" "resource" "wafpolicies" "group" "waf.kubewaf.io") }}
   - name: {{ $hook.name }}
     admissionReviewVersions: ["v1"]

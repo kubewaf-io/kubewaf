@@ -20,6 +20,8 @@ import (
 	"strings"
 	"testing"
 
+	wafv1alpha1 "github.com/kubewaf-io/kubewaf/api/waf/v1alpha1"
+
 	seclangv1alpha1 "github.com/kubewaf-io/kubewaf/api/seclang/v1alpha1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
@@ -82,10 +84,10 @@ func TestIncludePathStaysInTheMount(t *testing.T) {
 func TestJoinedIncludeBodyIsChecked(t *testing.T) {
 	body := "SecRule ARGS \"@inspect\\\nFile /bin/echo\" \"id:100098,phase:2,deny,status:403,nolog\"\n"
 	_, err := Build(Input{
-		Policy: seclangv1alpha1.SecLangPolicy{ObjectMeta: metav1.ObjectMeta{Name: "edge", Namespace: "default"}},
+		Policy: Attachment{Namespace: "default", Name: "edge"},
 		Includes: []IncludeInput{{
-			Include: seclangv1alpha1.Include{ObjectMeta: metav1.ObjectMeta{Name: "extra"}, Spec: seclangv1alpha1.IncludeSpec{
-				ConfigMapRef: &seclangv1alpha1.ConfigMapKeyRef{Name: "rules", Key: "extra.conf"},
+			Include: wafv1alpha1.Include{ObjectMeta: metav1.ObjectMeta{Name: "extra"}, Spec: wafv1alpha1.IncludeSpec{
+				ConfigMapRef: &wafv1alpha1.ConfigMapKeyRef{Name: "rules", Key: "extra.conf"},
 			}},
 			Content: body,
 		}},
@@ -94,10 +96,10 @@ func TestJoinedIncludeBodyIsChecked(t *testing.T) {
 		t.Fatal("split operator was accepted")
 	}
 	_, err = Build(Input{
-		Policy: seclangv1alpha1.SecLangPolicy{ObjectMeta: metav1.ObjectMeta{Name: "edge", Namespace: "default"}},
+		Policy: Attachment{Namespace: "default", Name: "edge"},
 		Includes: []IncludeInput{{
-			Include: seclangv1alpha1.Include{ObjectMeta: metav1.ObjectMeta{Name: "extra"}, Spec: seclangv1alpha1.IncludeSpec{
-				ConfigMapRef: &seclangv1alpha1.ConfigMapKeyRef{Name: "rules", Key: "extra.conf"},
+			Include: wafv1alpha1.Include{ObjectMeta: metav1.ObjectMeta{Name: "extra"}, Spec: wafv1alpha1.IncludeSpec{
+				ConfigMapRef: &wafv1alpha1.ConfigMapKeyRef{Name: "rules", Key: "extra.conf"},
 			}},
 			Content: "SecRuleEngine Off\n",
 		}},

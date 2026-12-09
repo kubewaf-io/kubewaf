@@ -20,7 +20,7 @@ import (
 	"context"
 	"time"
 
-	seclangv1alpha1 "github.com/kubewaf-io/kubewaf/api/seclang/v1alpha1"
+	wafv1alpha1 "github.com/kubewaf-io/kubewaf/api/waf/v1alpha1"
 	"github.com/kubewaf-io/kubewaf/internal/compile"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -34,12 +34,12 @@ type ExclusionReconciler struct {
 	client.Client
 }
 
-// +kubebuilder:rbac:groups=seclang.kubewaf.io,resources=exclusions,verbs=get;list;watch
-// +kubebuilder:rbac:groups=seclang.kubewaf.io,resources=exclusions/status,verbs=get;update;patch
+// +kubebuilder:rbac:groups=waf.kubewaf.io,resources=exclusions,verbs=get;list;watch
+// +kubebuilder:rbac:groups=waf.kubewaf.io,resources=exclusions/status,verbs=get;update;patch
 
 // Reconcile validates the exclusion and requeues at expiresAt.
 func (r *ExclusionReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
-	obj := &seclangv1alpha1.Exclusion{}
+	obj := &wafv1alpha1.Exclusion{}
 	if err := r.Get(ctx, req.NamespacedName, obj); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
@@ -67,14 +67,14 @@ func (r *ExclusionReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 	if err := r.Status().Update(ctx, obj); err != nil {
 		return ctrl.Result{}, err
 	}
-	return ctrl.Result{RequeueAfter: compile.SoonestExpiry([]seclangv1alpha1.Exclusion{*obj}, now)}, nil
+	return ctrl.Result{RequeueAfter: compile.SoonestExpiry([]wafv1alpha1.Exclusion{*obj}, now)}, nil
 }
 
-func matched(obj *seclangv1alpha1.Exclusion) bool {
+func matched(obj *wafv1alpha1.Exclusion) bool {
 	return obj.Spec.Match != nil && (len(obj.Spec.Match.Paths) > 0 || len(obj.Spec.Match.Methods) > 0)
 }
 
 // SetupWithManager registers the reconciler.
 func (r *ExclusionReconciler) SetupWithManager(mgr ctrl.Manager) error {
-	return ctrl.NewControllerManagedBy(mgr).For(&seclangv1alpha1.Exclusion{}).Complete(r)
+	return ctrl.NewControllerManagedBy(mgr).For(&wafv1alpha1.Exclusion{}).Complete(r)
 }

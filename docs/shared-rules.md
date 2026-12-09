@@ -18,12 +18,12 @@ spec:
       kind: WAFPolicy
       namespace: buttah-cloud-prod
   to:
-    - group: seclang.kubewaf.io
+    - group: waf.kubewaf.io
       kind: RuleSet
       name: baseline
 ```
 
-The grant's `from.kind` is `WAFPolicy`. A `SecLangPolicy` still needs its own grant with `from.kind: SecLangPolicy`. One grant does not cover both.
+The grant's `from.kind` is `WAFPolicy` and `from.group` is `waf.kubewaf.io`. `to.group` for a `RuleSet` is `waf.kubewaf.io`.
 
 The app namespace holds its own `CRS`, `Exclusion` objects, and a `RuleSet` that names them. That hop is same-namespace, so it needs no grant. The WAFPolicy in `buttah-cloud-prod` names `baseline` in `waf-system` and `immich` in its own namespace. The grant's `to` list is only `baseline`.
 
@@ -60,7 +60,7 @@ spec:
                 kind: WAFPolicy
                 namespace: "{{ request.object.metadata.name }}"
             to:
-              - group: seclang.kubewaf.io
+              - group: waf.kubewaf.io
                 kind: RuleSet
                 name: baseline
 ```
@@ -69,7 +69,7 @@ Appending `from` entries onto one shared grant is the other shape. A per-namespa
 
 ## Shared CRS settings
 
-`seclang.kubewaf.io/v1alpha1` `CRS` holds CRS 4.25 setup variables: paranoia, anomaly thresholds and scores, allowed methods and content types, restricted extensions and headers, and the other plain `setvar` tunables. The field list, defaults, and tx names are in [crs.md](crs.md). Removals and target updates are `Exclusion` objects. A `RuleSet` names a `CRS` like any other ref.
+`waf.kubewaf.io/v1alpha1` `CRS` holds CRS 4.25 setup variables: paranoia, anomaly thresholds and scores, allowed methods and content types, restricted extensions and headers, and the other plain `setvar` tunables. The field list, defaults, and tx names are in [crs.md](crs.md). Removals and target updates are `Exclusion` objects. A `RuleSet` names a `CRS` like any other ref.
 
 Precedence, highest first:
 
@@ -218,7 +218,7 @@ Optional: append the baseline `RuleSet` when it is not already listed. Delete th
           - op: add
             path: /spec/ruleSetRefs/-
             value:
-              group: seclang.kubewaf.io
+              group: waf.kubewaf.io
               kind: RuleSet
               name: baseline
               namespace: waf-system
@@ -240,7 +240,7 @@ spec:
         any:
           - resources:
               kinds:
-                - seclang.kubewaf.io/v1alpha1/CRS
+                - waf.kubewaf.io/v1alpha1/CRS
               namespaceSelector:
                 matchExpressions:
                   - key: projectcapsule.dev/tenant

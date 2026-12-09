@@ -65,10 +65,10 @@ type WAFPolicyReconciler struct {
 // +kubebuilder:rbac:groups=waf.kubewaf.io,resources=wafpolicies/finalizers,verbs=update
 // +kubebuilder:rbac:groups=seclang.kubewaf.io,resources=secrules,verbs=get;list;watch
 // +kubebuilder:rbac:groups=seclang.kubewaf.io,resources=secactions,verbs=get;list;watch
-// +kubebuilder:rbac:groups=seclang.kubewaf.io,resources=includes,verbs=get;list;watch
-// +kubebuilder:rbac:groups=seclang.kubewaf.io,resources=rulesets,verbs=get;list;watch
-// +kubebuilder:rbac:groups=seclang.kubewaf.io,resources=crs,verbs=get;list;watch
-// +kubebuilder:rbac:groups=seclang.kubewaf.io,resources=exclusions,verbs=get;list;watch
+// +kubebuilder:rbac:groups=waf.kubewaf.io,resources=includes,verbs=get;list;watch
+// +kubebuilder:rbac:groups=waf.kubewaf.io,resources=rulesets,verbs=get;list;watch
+// +kubebuilder:rbac:groups=waf.kubewaf.io,resources=crs,verbs=get;list;watch
+// +kubebuilder:rbac:groups=waf.kubewaf.io,resources=exclusions,verbs=get;list;watch
 // +kubebuilder:rbac:groups=gateway.networking.k8s.io,resources=referencegrants,verbs=get;list;watch
 // +kubebuilder:rbac:groups=gateway.envoyproxy.io,resources=backendtrafficpolicies,verbs=get;list;watch;create;update;patch;delete
 
@@ -391,19 +391,6 @@ func (r *WAFPolicyReconciler) dualAttachment(ctx context.Context, obj *wafv1alph
 			return true, fmt.Sprintf("WAFPolicy %s already targets the same resource", other.Name), nil
 		}
 	}
-	var policies seclangv1alpha1.SecLangPolicyList
-	if err := r.List(ctx, &policies, client.InNamespace(obj.Namespace)); err != nil {
-		return false, "", err
-	}
-	for i := range policies.Items {
-		policy := &policies.Items[i]
-		if !policy.DeletionTimestamp.IsZero() {
-			continue
-		}
-		if overlap(obj.Spec.TargetRefs, policy.Spec.TargetRefs) {
-			return true, fmt.Sprintf("SecLangPolicy %s already targets the same resource", policy.Name), nil
-		}
-	}
 	return false, "", nil
 }
 
@@ -528,11 +515,10 @@ func (r *WAFPolicyReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		For(&wafv1alpha1.WAFPolicy{}).
 		Watches(&seclangv1alpha1.SecRule{}, handler.EnqueueRequestsFromMapFunc(r.requestsAll)).
 		Watches(&seclangv1alpha1.SecAction{}, handler.EnqueueRequestsFromMapFunc(r.requestsAll)).
-		Watches(&seclangv1alpha1.Include{}, handler.EnqueueRequestsFromMapFunc(r.requestsAll)).
-		Watches(&seclangv1alpha1.RuleSet{}, handler.EnqueueRequestsFromMapFunc(r.requestsAll)).
-		Watches(&seclangv1alpha1.CRS{}, handler.EnqueueRequestsFromMapFunc(r.requestsAll)).
-		Watches(&seclangv1alpha1.Exclusion{}, handler.EnqueueRequestsFromMapFunc(r.requestsAll)).
-		Watches(&seclangv1alpha1.SecLangPolicy{}, handler.EnqueueRequestsFromMapFunc(r.requestsAll)).
+		Watches(&wafv1alpha1.Include{}, handler.EnqueueRequestsFromMapFunc(r.requestsAll)).
+		Watches(&wafv1alpha1.RuleSet{}, handler.EnqueueRequestsFromMapFunc(r.requestsAll)).
+		Watches(&wafv1alpha1.CRS{}, handler.EnqueueRequestsFromMapFunc(r.requestsAll)).
+		Watches(&wafv1alpha1.Exclusion{}, handler.EnqueueRequestsFromMapFunc(r.requestsAll)).
 		Watches(&corev1.ConfigMap{}, handler.EnqueueRequestsFromMapFunc(r.requestsForSecLang)).
 		Watches(&gatewayv1.Gateway{}, handler.EnqueueRequestsFromMapFunc(r.requestsAll)).
 		Watches(&gatewayv1.GatewayClass{}, handler.EnqueueRequestsFromMapFunc(r.requestsAll)).

@@ -67,7 +67,7 @@ func (e *Envoy) WatchObjects() []client.Object {
 	return []client.Object{&egv1a1.EnvoyProxy{}, &egv1a1.EnvoyExtensionPolicy{}}
 }
 
-// ExtensionName is the EnvoyExtensionPolicy name for a SecLangPolicy.
+// ExtensionName is the EnvoyExtensionPolicy name for a compiled bundle.
 func ExtensionName(policyName string) string { return "kubewaf-" + policyName }
 
 // CheckEngine reads parametersRef and the EnvoyProxy. It does not write.
@@ -232,6 +232,12 @@ func podMounted(pod *egv1a1.KubernetesPodSpec, container *egv1a1.KubernetesConta
 func (e *Envoy) Apply(ctx context.Context, c client.Client, b compile.Bundle, refs []gatewayv1.LocalPolicyTargetReference, proxyNamespace string) error {
 	if proxyNamespace == "" {
 		proxyNamespace = e.proxyNamespace
+	}
+	if err := compile.CheckBundle(b); err != nil {
+		return err
+	}
+	if err := compile.CheckBundle(compile.Bundle{After: strings.Join(directiveLines(b), "\n")}); err != nil {
+		return err
 	}
 	if err := e.writeConfigMap(ctx, c, b, proxyNamespace); err != nil {
 		return err

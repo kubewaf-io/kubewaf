@@ -4,9 +4,9 @@ kind: CustomResourceDefinition
 metadata:
   annotations:
     controller-gen.kubebuilder.io/version: v0.23.0
-  name: crs.seclang.kubewaf.io
+  name: crs.waf.kubewaf.io
 spec:
-  group: seclang.kubewaf.io
+  group: waf.kubewaf.io
   names:
     categories:
     - waf

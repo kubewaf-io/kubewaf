@@ -4,9 +4,9 @@ kind: CustomResourceDefinition
 metadata:
   annotations:
     controller-gen.kubebuilder.io/version: v0.23.0
-  name: includes.seclang.kubewaf.io
+  name: includes.waf.kubewaf.io
 spec:
-  group: seclang.kubewaf.io
+  group: waf.kubewaf.io
   names:
     categories:
     - waf
@@ -32,10 +32,7 @@ spec:
     name: v1alpha1
     schema:
       openAPIV3Schema:
-        description: |-
-          Include is one SecLang Include directive.
-          The kind is Include, not SecInclude, because the directive is Include.
-          SecRule and SecAction are named after their directives the same way.
+        description: Include is one SecLang Include directive.
         properties:
           apiVersion:
             description: |-
@@ -58,7 +55,7 @@ spec:
             description: |-
               IncludeSpec is one Include.
               A virtual path is a module-embedded file such as @crs-setup.conf or @owasp_crs/*.conf.
-              A ConfigMap key is copied onto the kubewaf-seclang mount and included by absolute path.
+              A ConfigMap key is copied into the compiled directives.
               A glob is legal only on a virtual path.
             properties:
               configMapRef:
@@ -89,7 +86,7 @@ spec:
               placement:
                 default: AfterCRS
                 description: |-
-                  Placement selects which file a SecLangPolicy writes the object into.
+                  Placement selects which file a WAFPolicy writes the object into.
                   BeforeCRS is included first. AfterCRS is included second.
                   CRS itself is an Include object, not a boolean on the policy.
                 enum:

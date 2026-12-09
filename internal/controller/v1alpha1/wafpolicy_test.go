@@ -25,6 +25,7 @@ import (
 	egv1a1 "github.com/envoyproxy/gateway/api/v1alpha1"
 	seclangv1alpha1 "github.com/kubewaf-io/kubewaf/api/seclang/v1alpha1"
 	wafv1alpha1 "github.com/kubewaf-io/kubewaf/api/waf/v1alpha1"
+	"github.com/kubewaf-io/kubewaf/internal/provider/registry"
 	"github.com/kubewaf-io/kubewaf/internal/resolve"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -41,7 +42,7 @@ func TestWAFPolicyCompilesCRSAndRateLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := newWAFPolicyReconciler(c)
-	if _, err := r.Reconcile(ctx, req("default", "edge")); err != nil {
+	if _, err := r.Reconcile(ctx, req("edge")); err != nil {
 		t.Fatal(err)
 	}
 	ext := &egv1a1.EnvoyExtensionPolicy{}
@@ -59,7 +60,7 @@ func TestWAFPolicyCompilesCRSAndRateLimit(t *testing.T) {
 	if err := c.Status().Update(ctx, ext); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.Reconcile(ctx, req("default", "edge")); err != nil {
+	if _, err := r.Reconcile(ctx, req("edge")); err != nil {
 		t.Fatal(err)
 	}
 	limit := &egv1a1.BackendTrafficPolicy{}
@@ -79,14 +80,14 @@ func TestWAFPolicyCompilesCRSAndRateLimit(t *testing.T) {
 	}
 }
 
-func TestWAFPolicyConflictsWithSecLangPolicy(t *testing.T) {
-	c := testClient(t, readyRule(), platformProxy(), platformGateway(), policy("edge", "block-sqlmap"))
+func TestWAFPolicyConflictsWithAnotherWAFPolicy(t *testing.T) {
+	c := testClient(t, readyRule(), platformProxy(), platformGateway(), wafpolicy("edge"))
 	ctx := context.Background()
 	if err := c.Create(ctx, wafpolicy("app")); err != nil {
 		t.Fatal(err)
 	}
 	r := newWAFPolicyReconciler(c)
-	if _, err := r.Reconcile(ctx, req("default", "app")); err != nil {
+	if _, err := r.Reconcile(ctx, req("app")); err != nil {
 		t.Fatal(err)
 	}
 	got := &wafv1alpha1.WAFPolicy{}
@@ -108,24 +109,24 @@ func TestWAFPolicyRuleSetRefs(t *testing.T) {
 	preset = preset.DeepCopy()
 	preset.Name = "session-cookie"
 	preset.Spec.Metadata.ID = 910101
-	set := &seclangv1alpha1.RuleSet{
+	set := &wafv1alpha1.RuleSet{
 		ObjectMeta: metav1.ObjectMeta{Name: "baseline", Namespace: "default", Labels: map[string]string{"kubewaf.io/tier": "baseline"}},
-		Spec: seclangv1alpha1.RuleSetSpec{RuleRefs: []seclangv1alpha1.ObjectRef{{
+		Spec: wafv1alpha1.RuleSetSpec{RuleRefs: []wafv1alpha1.ObjectRef{{
 			Group: seclangv1alpha1.GroupName, Kind: seclangv1alpha1.KindSecRule, Name: "session-cookie",
 		}}},
 	}
 	obj := wafpolicy("immich")
 	obj.Spec.CustomRules = nil
 	obj.Spec.RateLimit = nil
-	obj.Spec.CustomRules = []seclangv1alpha1.RuleSelector{{Kind: "Exclusion", Name: "strict-chars"}}
-	obj.Spec.RuleSetRefs = []seclangv1alpha1.ObjectRef{{
-		Group: seclangv1alpha1.GroupName, Kind: seclangv1alpha1.KindRuleSet, Name: "baseline",
+	obj.Spec.CustomRules = []wafv1alpha1.RuleSelector{{Kind: "Exclusion", Name: "strict-chars"}}
+	obj.Spec.RuleSetRefs = []wafv1alpha1.ObjectRef{{
+		Group: wafv1alpha1.GroupName, Kind: wafv1alpha1.KindRuleSet, Name: "baseline",
 	}}
-	drop := &seclangv1alpha1.Exclusion{
+	drop := &wafv1alpha1.Exclusion{
 		ObjectMeta: metav1.ObjectMeta{Name: "strict-chars", Namespace: "default"},
-		Spec: seclangv1alpha1.ExclusionSpec{
+		Spec: wafv1alpha1.ExclusionSpec{
 			Reason: "invalid characters outside the strict set",
-			Rules:  seclangv1alpha1.ExclusionRules{IDs: []int32{920273}},
+			Rules:  wafv1alpha1.ExclusionRules{IDs: []int32{920273}},
 		},
 	}
 	c := testClient(t, preset, set, drop, platformProxy(), platformGateway())
@@ -134,7 +135,7 @@ func TestWAFPolicyRuleSetRefs(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := newWAFPolicyReconciler(c)
-	if _, err := r.Reconcile(ctx, req("default", "immich")); err != nil {
+	if _, err := r.Reconcile(ctx, req("immich")); err != nil {
 		t.Fatal(err)
 	}
 	ext := &egv1a1.EnvoyExtensionPolicy{}
@@ -168,7 +169,7 @@ func TestWAFPolicyRuleSetRefs(t *testing.T) {
 	if err := c.Create(ctx, missing); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.Reconcile(ctx, req("default", "missing")); err != nil {
+	if _, err := r.Reconcile(ctx, req("missing")); err != nil {
 		t.Fatal(err)
 	}
 	if err := c.Get(ctx, types.NamespacedName{Namespace: "default", Name: "missing"}, got); err != nil {
@@ -181,21 +182,21 @@ func TestWAFPolicyRuleSetRefs(t *testing.T) {
 }
 
 func TestWAFPolicyCRSPrecedence(t *testing.T) {
-	crs := &seclangv1alpha1.CRS{
+	crs := &wafv1alpha1.CRS{
 		ObjectMeta: metav1.ObjectMeta{Name: "crs-pl4-media", Namespace: "default"},
-		Spec:       seclangv1alpha1.CRSSpec{Paranoia: 4},
+		Spec:       wafv1alpha1.CRSSpec{Paranoia: 4},
 	}
-	set := &seclangv1alpha1.RuleSet{
+	set := &wafv1alpha1.RuleSet{
 		ObjectMeta: metav1.ObjectMeta{Name: "media", Namespace: "default"},
-		Spec: seclangv1alpha1.RuleSetSpec{RuleRefs: []seclangv1alpha1.ObjectRef{{
-			Group: seclangv1alpha1.GroupName, Kind: seclangv1alpha1.KindCRS, Name: "crs-pl4-media",
+		Spec: wafv1alpha1.RuleSetSpec{RuleRefs: []wafv1alpha1.ObjectRef{{
+			Group: wafv1alpha1.GroupName, Kind: wafv1alpha1.KindCRS, Name: "crs-pl4-media",
 		}}},
 	}
 	obj := wafpolicy("immich")
 	obj.Spec.CustomRules = nil
 	obj.Spec.RateLimit = nil
-	obj.Spec.RuleSetRefs = []seclangv1alpha1.ObjectRef{{
-		Group: seclangv1alpha1.GroupName, Kind: seclangv1alpha1.KindRuleSet, Name: "media",
+	obj.Spec.RuleSetRefs = []wafv1alpha1.ObjectRef{{
+		Group: wafv1alpha1.GroupName, Kind: wafv1alpha1.KindRuleSet, Name: "media",
 	}}
 	c := testClient(t, crs, set, platformProxy(), platformGateway())
 	ctx := context.Background()
@@ -203,7 +204,7 @@ func TestWAFPolicyCRSPrecedence(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := newWAFPolicyReconciler(c)
-	if _, err := r.Reconcile(ctx, req("default", "immich")); err != nil {
+	if _, err := r.Reconcile(ctx, req("immich")); err != nil {
 		t.Fatal(err)
 	}
 	ext := &egv1a1.EnvoyExtensionPolicy{}
@@ -234,8 +235,8 @@ func TestWAFPolicyCRSPrecedence(t *testing.T) {
 	tie.Name = "tie"
 	tie.ResourceVersion = ""
 	tie.UID = ""
-	tie.Spec.RuleRefs = append(tie.Spec.RuleRefs, seclangv1alpha1.ObjectRef{
-		Group: seclangv1alpha1.GroupName, Kind: seclangv1alpha1.KindCRS, Name: "other",
+	tie.Spec.RuleRefs = append(tie.Spec.RuleRefs, wafv1alpha1.ObjectRef{
+		Group: wafv1alpha1.GroupName, Kind: wafv1alpha1.KindCRS, Name: "other",
 	})
 	if err := c.Create(ctx, other); err != nil {
 		t.Fatal(err)
@@ -251,7 +252,7 @@ func TestWAFPolicyCRSPrecedence(t *testing.T) {
 	if err := c.Create(ctx, conflict); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.Reconcile(ctx, req("default", "both")); err != nil {
+	if _, err := r.Reconcile(ctx, req("both")); err != nil {
 		t.Fatal(err)
 	}
 	if err := c.Get(ctx, types.NamespacedName{Namespace: "default", Name: "both"}, got); err != nil {
@@ -264,7 +265,7 @@ func TestWAFPolicyCRSPrecedence(t *testing.T) {
 }
 
 func newWAFPolicyReconciler(c client.Client) *WAFPolicyReconciler {
-	return &WAFPolicyReconciler{Client: c, Registry: newPolicyReconciler(c).Registry, ProxyNamespace: "envoy-gateway-system"}
+	return &WAFPolicyReconciler{Client: c, Registry: registry.New("envoy-gateway-system"), ProxyNamespace: "envoy-gateway-system"}
 }
 
 func wafpolicy(name string) *wafv1alpha1.WAFPolicy {
@@ -275,7 +276,7 @@ func wafpolicy(name string) *wafv1alpha1.WAFPolicy {
 				Group: "gateway.networking.k8s.io", Kind: "Gateway", Name: "eg",
 			}},
 			Mode: "Blocking",
-			CustomRules: []seclangv1alpha1.RuleSelector{{
+			CustomRules: []wafv1alpha1.RuleSelector{{
 				Kind: "SecRule", Name: "block-sqlmap",
 			}},
 			RateLimit: []wafv1alpha1.RateLimit{{

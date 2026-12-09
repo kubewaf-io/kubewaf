@@ -1,4 +1,4 @@
-# WAFPolicy compiles to the same SecLang bundle as a SecLangPolicy.
+# WAFPolicy compiles to a SecLang bundle and writes EnvoyExtensionPolicy kubewaf-p-edge.
 # Paranoia is a SecAction id 900991 after Include @crs-setup.conf.
 # Id 900990 is already inside that file, so repeating it is rejected.
 # It always includes the embedded CRS. Custom rules are optional.

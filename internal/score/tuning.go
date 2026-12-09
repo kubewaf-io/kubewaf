@@ -21,13 +21,12 @@ import (
 	"strconv"
 	"strings"
 
-	seclangv1alpha1 "github.com/kubewaf-io/kubewaf/api/seclang/v1alpha1"
 	wafv1alpha1 "github.com/kubewaf-io/kubewaf/api/waf/v1alpha1"
 )
 
 // tuningFindings charges settings that are looser than the CRS 4.25 defaults.
 // A stricter value costs nothing. Unset fields are the CRS default.
-func tuningFindings(crs *seclangv1alpha1.CRSSpec) []wafv1alpha1.Finding {
+func tuningFindings(crs *wafv1alpha1.CRSSpec) []wafv1alpha1.Finding {
 	if crs == nil {
 		return nil
 	}
@@ -121,7 +120,7 @@ func omittedFinding(name string, set, defaults []string, norm func(string) strin
 	return []wafv1alpha1.Finding{penalty(missing*Weights.OmittedEntry, name+" omits "+strconv.Itoa(missing)+" CRS defaults")}
 }
 
-func argFindings(limits *seclangv1alpha1.ArgLimits) []wafv1alpha1.Finding {
+func argFindings(limits *wafv1alpha1.ArgLimits) []wafv1alpha1.Finding {
 	if limits == nil {
 		return nil
 	}
@@ -133,7 +132,7 @@ func argFindings(limits *seclangv1alpha1.ArgLimits) []wafv1alpha1.Finding {
 	return out
 }
 
-func fileFindings(limits *seclangv1alpha1.FileLimits) []wafv1alpha1.Finding {
+func fileFindings(limits *wafv1alpha1.FileLimits) []wafv1alpha1.Finding {
 	if limits == nil {
 		return nil
 	}
@@ -150,7 +149,7 @@ func raised(value *int32, example int, name string) []wafv1alpha1.Finding {
 	return []wafv1alpha1.Finding{penalty(Weights.RaisedLimit, name+" above "+strconv.Itoa(example))}
 }
 
-func anomalyFindings(scores *seclangv1alpha1.AnomalyScores) []wafv1alpha1.Finding {
+func anomalyFindings(scores *wafv1alpha1.AnomalyScores) []wafv1alpha1.Finding {
 	if scores == nil {
 		return nil
 	}

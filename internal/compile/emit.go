@@ -21,6 +21,8 @@ import (
 	"regexp"
 	"strings"
 
+	wafv1alpha1 "github.com/kubewaf-io/kubewaf/api/waf/v1alpha1"
+
 	seclangv1alpha1 "github.com/kubewaf-io/kubewaf/api/seclang/v1alpha1"
 )
 
@@ -60,7 +62,7 @@ func emitAction(action *seclangv1alpha1.SecAction, trusted bool) (string, error)
 // EmitInclude renders one Include.
 // ConfigMap-backed includes use /etc/kubewaf/seclang/<key> so the object stays
 // free of a policy name. Build rewrites that path into the policy's file key.
-func EmitInclude(inc *seclangv1alpha1.Include) (string, error) {
+func EmitInclude(inc *wafv1alpha1.Include) (string, error) {
 	if inc == nil {
 		return "", fmt.Errorf("nil Include")
 	}
@@ -461,7 +463,7 @@ func withMarker(text, marker string) string {
 	return text + "\nSecMarker " + marker
 }
 
-func includePath(inc *seclangv1alpha1.Include, policyFile string) (string, error) {
+func includePath(inc *wafv1alpha1.Include, policyFile string) (string, error) {
 	hasVirtual := inc.Spec.VirtualPath != ""
 	hasCM := inc.Spec.ConfigMapRef != nil
 	if hasVirtual == hasCM {

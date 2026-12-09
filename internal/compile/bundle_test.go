@@ -20,6 +20,8 @@ import (
 	"strings"
 	"testing"
 
+	wafv1alpha1 "github.com/kubewaf-io/kubewaf/api/waf/v1alpha1"
+
 	seclangv1alpha1 "github.com/kubewaf-io/kubewaf/api/seclang/v1alpha1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
@@ -55,21 +57,19 @@ func TestBuildOrdersIncludesAndRewritesFiles(t *testing.T) {
 	}
 
 	b, err := Build(Input{
-		Policy: seclangv1alpha1.SecLangPolicy{
-			ObjectMeta: metav1.ObjectMeta{Name: "edge", Namespace: "default"},
-			Spec: seclangv1alpha1.SecLangPolicySpec{
-				Engine: "On", Inspection: "RequestOnly", ModuleName: "composer",
-				DefaultActions: []seclangv1alpha1.DefaultAction{{Phase: 1, Actions: "log,auditlog,deny,status:403"}},
-				DataFiles:      []seclangv1alpha1.DataFile{{Name: "scanners.data", Content: "sqlmap\n"}},
-			},
+		Policy: Attachment{
+			Namespace: "default", Name: "edge",
+			Engine: "On", Inspection: "RequestOnly", ModuleName: "composer",
+			DefaultActions: []wafv1alpha1.DefaultAction{{Phase: 1, Actions: "log,auditlog,deny,status:403"}},
+			DataFiles:      []wafv1alpha1.DataFile{{Name: "scanners.data", Content: "sqlmap\n"}},
 		},
 		Rules:   []seclangv1alpha1.SecRule{rule},
 		Actions: []seclangv1alpha1.SecAction{*setup},
 		Late:    []string{"SecRuleRemoveById 942100"},
 		Includes: []IncludeInput{
-			{Include: seclangv1alpha1.Include{ObjectMeta: metav1.ObjectMeta{Name: "crs-setup"}, Spec: seclangv1alpha1.IncludeSpec{Order: 20, Placement: seclangv1alpha1.PlacementBeforeCRS, VirtualPath: "@crs-setup.conf"}}},
-			{Include: seclangv1alpha1.Include{ObjectMeta: metav1.ObjectMeta{Name: "owasp"}, Spec: seclangv1alpha1.IncludeSpec{Order: 10, Placement: seclangv1alpha1.PlacementAfterCRS, VirtualPath: "@owasp_crs/*.conf"}}},
-			{Include: seclangv1alpha1.Include{ObjectMeta: metav1.ObjectMeta{Name: "extra"}, Spec: seclangv1alpha1.IncludeSpec{Order: 50, Placement: seclangv1alpha1.PlacementAfterCRS, ConfigMapRef: &seclangv1alpha1.ConfigMapKeyRef{Name: "rules", Key: "extra.conf"}}}, Content: "SecAction \"id:1,phase:1,pass,nolog\"\n"},
+			{Include: wafv1alpha1.Include{ObjectMeta: metav1.ObjectMeta{Name: "crs-setup"}, Spec: wafv1alpha1.IncludeSpec{Order: 20, Placement: seclangv1alpha1.PlacementBeforeCRS, VirtualPath: "@crs-setup.conf"}}},
+			{Include: wafv1alpha1.Include{ObjectMeta: metav1.ObjectMeta{Name: "owasp"}, Spec: wafv1alpha1.IncludeSpec{Order: 10, Placement: seclangv1alpha1.PlacementAfterCRS, VirtualPath: "@owasp_crs/*.conf"}}},
+			{Include: wafv1alpha1.Include{ObjectMeta: metav1.ObjectMeta{Name: "extra"}, Spec: wafv1alpha1.IncludeSpec{Order: 50, Placement: seclangv1alpha1.PlacementAfterCRS, ConfigMapRef: &wafv1alpha1.ConfigMapKeyRef{Name: "rules", Key: "extra.conf"}}}, Content: "SecAction \"id:1,phase:1,pass,nolog\"\n"},
 		},
 	})
 	if err != nil {
@@ -109,7 +109,7 @@ func TestBuildOrdersIncludesAndRewritesFiles(t *testing.T) {
 	}
 
 	b2, err := Build(Input{
-		Policy: seclangv1alpha1.SecLangPolicy{ObjectMeta: metav1.ObjectMeta{Name: "edge", Namespace: "default"}},
+		Policy: Attachment{Namespace: "default", Name: "edge"},
 		Rules:  []seclangv1alpha1.SecRule{rule},
 	})
 	if err != nil {
@@ -122,11 +122,9 @@ func TestBuildOrdersIncludesAndRewritesFiles(t *testing.T) {
 
 func TestBuildRejectsUnresolvedData(t *testing.T) {
 	_, err := Build(Input{
-		Policy: seclangv1alpha1.SecLangPolicy{
-			ObjectMeta: metav1.ObjectMeta{Name: "edge", Namespace: "default"},
-			Spec: seclangv1alpha1.SecLangPolicySpec{
-				DataFiles: []seclangv1alpha1.DataFile{{Name: "a.data", ConfigMapRef: &seclangv1alpha1.ConfigMapKeyRef{Name: "c", Key: "a.data"}}},
-			},
+		Policy: Attachment{
+			Namespace: "default", Name: "edge",
+			DataFiles: []wafv1alpha1.DataFile{{Name: "a.data", ConfigMapRef: &wafv1alpha1.ConfigMapKeyRef{Name: "c", Key: "a.data"}}},
 		},
 	})
 	if err == nil {

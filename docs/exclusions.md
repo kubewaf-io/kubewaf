@@ -31,7 +31,7 @@ spec:
       match:
         any:
           - resources:
-              kinds: [seclang.kubewaf.io/v1alpha1/Exclusion]
+              kinds: [waf.kubewaf.io/v1alpha1/Exclusion]
       validate:
         message: A whole-rule removal must set match.paths.
         deny:
@@ -47,7 +47,7 @@ spec:
       match:
         any:
           - resources:
-              kinds: [seclang.kubewaf.io/v1alpha1/Exclusion]
+              kinds: [waf.kubewaf.io/v1alpha1/Exclusion]
       validate:
         message: These rule ids cannot be excluded.
         deny:
@@ -60,7 +60,7 @@ spec:
       match:
         any:
           - resources:
-              kinds: [seclang.kubewaf.io/v1alpha1/Exclusion]
+              kinds: [waf.kubewaf.io/v1alpha1/Exclusion]
               selector:
                 matchExpressions:
                   - key: security.kubewaf.io/approved
@@ -77,7 +77,7 @@ spec:
       match:
         any:
           - resources:
-              kinds: [seclang.kubewaf.io/v1alpha1/Exclusion]
+              kinds: [waf.kubewaf.io/v1alpha1/Exclusion]
       validate:
         message: match.paths must not be / or .* .
         foreach:
@@ -95,7 +95,7 @@ spec:
       match:
         any:
           - resources:
-              kinds: [seclang.kubewaf.io/v1alpha1/Exclusion]
+              kinds: [waf.kubewaf.io/v1alpha1/Exclusion]
       validate:
         message: expiresAt is required and must be within 90 days.
         deny:
@@ -111,7 +111,7 @@ spec:
       match:
         any:
           - resources:
-              kinds: [seclang.kubewaf.io/v1alpha1/Exclusion]
+              kinds: [waf.kubewaf.io/v1alpha1/Exclusion]
       validate:
         message: A namespace may have at most 32 exclusions.
         deny:
@@ -123,7 +123,7 @@ spec:
       context:
         - name: existing
           apiCall:
-            urlPath: "/apis/seclang.kubewaf.io/v1alpha1/namespaces/{{ request.namespace }}/exclusions"
+            urlPath: "/apis/waf.kubewaf.io/v1alpha1/namespaces/{{ request.namespace }}/exclusions"
             jmesPath: "items[?metadata.name != '{{ request.object.metadata.name }}'] | length(@)"
 ```
 

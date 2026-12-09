@@ -20,7 +20,8 @@ import (
 	"fmt"
 	"strings"
 
-	seclangv1alpha1 "github.com/kubewaf-io/kubewaf/api/seclang/v1alpha1"
+	wafv1alpha1 "github.com/kubewaf-io/kubewaf/api/waf/v1alpha1"
+	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
 )
 
 // SummaryRuleID is the phase-5 rule that logs one JSON line when the CRS
@@ -62,7 +63,7 @@ const matchIDRanges = "911100-911999 913100-913999 920100-920999 921100-921999 9
 	"950100-950999 951100-951999 952100-952999 953100-953999 954100-954999 955100-955999 956100-956999"
 
 func appendLogging(before, after []string, in Input, engine string) ([]string, []string, error) {
-	debugLine, err := debugLogDirective(in.Policy.Spec.Logging)
+	debugLine, err := debugLogDirective(in.Policy.Logging)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -78,7 +79,7 @@ func appendLogging(before, after []string, in Input, engine string) ([]string, [
 	return before, append(after, lines...), nil
 }
 
-func debugLogDirective(spec *seclangv1alpha1.LoggingSpec) (string, error) {
+func debugLogDirective(spec *wafv1alpha1.LoggingSpec) (string, error) {
 	level := "Normal"
 	if spec != nil && spec.Level != "" {
 		level = spec.Level
@@ -110,10 +111,10 @@ func blockSummaryRules(in Input, engine string) ([]string, error) {
 	}
 	kind := in.SummaryKind
 	if kind == "" {
-		kind = "SecLangPolicy"
+		kind = "WAFPolicy"
 	}
-	values := in.Policy.Spec.Logging != nil && in.Policy.Spec.Logging.MatchedValues
-	msg := summaryMessage(event, action, in.Policy.Namespace+"/"+in.Policy.Name, kind, routeLabel(in.Policy.Namespace, in.Policy.Spec))
+	values := in.Policy.Logging != nil && in.Policy.Logging.MatchedValues
+	msg := summaryMessage(event, action, in.Policy.Namespace+"/"+in.Policy.Name, kind, routeLabel(in.Policy.Namespace, in.Policy.TargetRefs))
 	// The action list is not unescaped. The JSON stays inside single quotes, so
 	// its double quotes are fine. An apostrophe would close that quoting.
 	if strings.ContainsAny(msg, "'\n\r") {
@@ -161,12 +162,12 @@ func encodeClientField(rawID, encID int, macro, name string) string {
 		rawID, name, macro, name, encID, name)
 }
 
-func routeLabel(namespace string, spec seclangv1alpha1.SecLangPolicySpec) string {
-	if len(spec.TargetRefs) == 0 {
+func routeLabel(namespace string, refs []gatewayv1.LocalPolicyTargetReference) string {
+	if len(refs) == 0 {
 		return namespace
 	}
-	parts := make([]string, 0, len(spec.TargetRefs))
-	for _, ref := range spec.TargetRefs {
+	parts := make([]string, 0, len(refs))
+	for _, ref := range refs {
 		kind := string(ref.Kind)
 		if kind == "" {
 			kind = "Gateway"

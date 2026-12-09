@@ -18,7 +18,7 @@ package v1alpha1
 
 import metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-// Placement selects which file a SecLangPolicy writes the object into.
+// Placement selects which file a WAFPolicy writes the object into.
 // BeforeCRS is included first. AfterCRS is included second.
 // CRS itself is an Include object, not a boolean on the policy.
 type Placement string
@@ -49,7 +49,7 @@ type SecRule struct {
 // +kubebuilder:validation:XValidation:rule="self.chain.all(l, l.targets.all(t, !(has(t.exclude) && t.exclude && has(t.count) && t.count)))",message="exclude and count cannot both be set on one target"
 // +kubebuilder:validation:XValidation:rule="self.chain.all(l, !has(l.actions) || !has(l.actions.flow) || l.actions.flow.all(f, f.type != 'chain'))",message="chain is emitted from the chain list, not from a flow action"
 type SecRuleSpec struct {
-	// Order is the sort key inside a SecLangPolicy. Lower runs first.
+	// Order is the sort key inside a WAFPolicy. Lower runs first.
 	// Ties break by object name. Zero is a real value.
 	// +optional
 	// +kubebuilder:default=1000
@@ -243,64 +243,6 @@ type SecActionSpec struct {
 	Actions *Actions `json:"actions,omitempty"`
 }
 
-// Include is one SecLang Include directive.
-// The kind is Include, not SecInclude, because the directive is Include.
-// SecRule and SecAction are named after their directives the same way.
-// +kubebuilder:object:root=true
-// +kubebuilder:subresource:status
-// +kubebuilder:resource:path=includes,scope=Namespaced,shortName=inc,categories=waf;security
-// +kubebuilder:printcolumn:name="Ready",type=string,JSONPath=`.status.conditions[?(@.type=="Ready")].status`
-// +kubebuilder:printcolumn:name="Placement",type=string,JSONPath=`.spec.placement`
-// +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`
-// +kubebuilder:validation:XValidation:rule="(has(self.spec.virtualPath) && size(self.spec.virtualPath) > 0 && !has(self.spec.configMapRef)) || ((!has(self.spec.virtualPath) || size(self.spec.virtualPath) == 0) && has(self.spec.configMapRef))",message="set exactly one of virtualPath or configMapRef"
-type Include struct {
-	metav1.TypeMeta   `json:",inline"`
-	metav1.ObjectMeta `json:"metadata,omitempty"`
-
-	Spec   IncludeSpec   `json:"spec"`
-	Status SecLangStatus `json:"status,omitempty"`
-}
-
-// IncludeSpec is one Include.
-// A virtual path is a module-embedded file such as @crs-setup.conf or @owasp_crs/*.conf.
-// A ConfigMap key is copied onto the kubewaf-seclang mount and included by absolute path.
-// A glob is legal only on a virtual path.
-type IncludeSpec struct {
-	// +optional
-	// +kubebuilder:default=1000
-	Order int32 `json:"order,omitempty"`
-	// +optional
-	// +kubebuilder:default=AfterCRS
-	// +kubebuilder:validation:Enum=BeforeCRS;AfterCRS
-	Placement Placement `json:"placement,omitempty"`
-	// +optional
-	// +kubebuilder:validation:Pattern=`^[A-Za-z_][A-Za-z0-9_-]*$`
-	// +kubebuilder:validation:MaxLength=64
-	MarkerAfter string `json:"markerAfter,omitempty"`
-
-	// VirtualPath is a module-embedded path. It must start with @.
-	// One * glob is allowed, as in @owasp_crs/*.conf.
-	// +optional
-	// +kubebuilder:validation:Pattern=`^@[A-Za-z0-9][A-Za-z0-9._/-]*(\*[A-Za-z0-9._/-]*)?$`
-	// +kubebuilder:validation:MaxLength=256
-	VirtualPath string `json:"virtualPath,omitempty"`
-
-	// ConfigMapRef selects SecLang file content. The key cannot contain a glob.
-	// +optional
-	ConfigMapRef *ConfigMapKeyRef `json:"configMapRef,omitempty"`
-}
-
-// ConfigMapKeyRef names a key in a ConfigMap in the same namespace.
-type ConfigMapKeyRef struct {
-	// +kubebuilder:validation:MinLength=1
-	// +kubebuilder:validation:MaxLength=253
-	Name string `json:"name"`
-	// +kubebuilder:validation:MinLength=1
-	// +kubebuilder:validation:MaxLength=253
-	// +kubebuilder:validation:Pattern=`^[A-Za-z0-9][A-Za-z0-9._-]*$`
-	Key string `json:"key"`
-}
-
 // SecLangStatus is the compiled text of one object.
 type SecLangStatus struct {
 	// +listType=map
@@ -324,11 +266,4 @@ type SecActionList struct {
 	metav1.TypeMeta `json:",inline"`
 	metav1.ListMeta `json:"metadata,omitempty"`
 	Items           []SecAction `json:"items"`
-}
-
-// +kubebuilder:object:root=true
-type IncludeList struct {
-	metav1.TypeMeta `json:",inline"`
-	metav1.ListMeta `json:"metadata,omitempty"`
-	Items           []Include `json:"items"`
 }

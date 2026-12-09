@@ -30,8 +30,8 @@ spec:
           - type: log
           - type: auditlog
 ---
-apiVersion: seclang.kubewaf.io/v1alpha1
-kind: SecLangPolicy
+apiVersion: waf.kubewaf.io/v1alpha1
+kind: WAFPolicy
 metadata:
   name: edge
   namespace: default
@@ -40,10 +40,10 @@ spec:
     - group: gateway.networking.k8s.io
       kind: Gateway
       name: eg
-  rules:
+  customRules:
     - kind: SecRule
       name: block-sqlmap
-  engine: "On"
+  mode: Blocking
   inspection: RequestOnly
   requestBodyAccess: true
   responseBodyAccess: false

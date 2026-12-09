@@ -24,7 +24,7 @@ import (
 	"strings"
 	"time"
 
-	seclangv1alpha1 "github.com/kubewaf-io/kubewaf/api/seclang/v1alpha1"
+	wafv1alpha1 "github.com/kubewaf-io/kubewaf/api/waf/v1alpha1"
 )
 
 const (
@@ -65,10 +65,10 @@ func ExclusionRuleID(namespace, name string) int {
 // Two different matched exclusions that hash to one phase-1 id are rejected.
 // The returned list is name-unique even when the id check fails, so a caller
 // can still score it.
-func DedupeExclusions(items []seclangv1alpha1.Exclusion) ([]seclangv1alpha1.Exclusion, error) {
+func DedupeExclusions(items []wafv1alpha1.Exclusion) ([]wafv1alpha1.Exclusion, error) {
 	seen := map[string]struct{}{}
 	ids := map[int]string{}
-	out := make([]seclangv1alpha1.Exclusion, 0, len(items))
+	out := make([]wafv1alpha1.Exclusion, 0, len(items))
 	var collision error
 	for i := range items {
 		key := items[i].Namespace + "/" + items[i].Name
@@ -88,13 +88,13 @@ func DedupeExclusions(items []seclangv1alpha1.Exclusion) ([]seclangv1alpha1.Excl
 	return out, collision
 }
 
-func exclusionMatched(spec seclangv1alpha1.ExclusionSpec) bool {
+func exclusionMatched(spec wafv1alpha1.ExclusionSpec) bool {
 	return spec.Match != nil && (len(spec.Match.Paths) > 0 || len(spec.Match.Methods) > 0)
 }
 
 // ValidateExclusion checks shape that CEL cannot see: target syntax, path
 // regex, and never-excludable rule ids.
-func ValidateExclusion(obj *seclangv1alpha1.Exclusion) error {
+func ValidateExclusion(obj *wafv1alpha1.Exclusion) error {
 	if obj == nil {
 		return fmt.Errorf("nil Exclusion")
 	}
@@ -148,7 +148,7 @@ func ValidateExclusion(obj *seclangv1alpha1.Exclusion) error {
 }
 
 // CompileExclusion renders one Exclusion. Expired objects produce no lines.
-func CompileExclusion(obj *seclangv1alpha1.Exclusion, now time.Time) (CompiledExclusion, bool, error) {
+func CompileExclusion(obj *wafv1alpha1.Exclusion, now time.Time) (CompiledExclusion, bool, error) {
 	if err := ValidateExclusion(obj); err != nil {
 		return CompiledExclusion{}, false, err
 	}
@@ -167,7 +167,7 @@ func CompileExclusion(obj *seclangv1alpha1.Exclusion, now time.Time) (CompiledEx
 	return CompiledExclusion{Early: []string{text}, RuleID: id}, false, nil
 }
 
-func loadTimeLines(spec seclangv1alpha1.ExclusionSpec) []string {
+func loadTimeLines(spec wafv1alpha1.ExclusionSpec) []string {
 	var lines []string
 	if len(spec.Targets) == 0 {
 		for _, id := range spec.Rules.IDs {
@@ -191,7 +191,7 @@ func loadTimeLines(spec seclangv1alpha1.ExclusionSpec) []string {
 	return lines
 }
 
-func matchedRule(id int, spec seclangv1alpha1.ExclusionSpec) (string, error) {
+func matchedRule(id int, spec wafv1alpha1.ExclusionSpec) (string, error) {
 	ctls, err := ctlActions(spec)
 	if err != nil {
 		return "", err
@@ -215,7 +215,7 @@ func matchedRule(id int, spec seclangv1alpha1.ExclusionSpec) (string, error) {
 	}
 }
 
-func ctlActions(spec seclangv1alpha1.ExclusionSpec) (string, error) {
+func ctlActions(spec wafv1alpha1.ExclusionSpec) (string, error) {
 	var parts []string
 	add := func(raw string) error {
 		quoted, err := quoteActionValue(raw)
@@ -255,7 +255,7 @@ func ctlActions(spec seclangv1alpha1.ExclusionSpec) (string, error) {
 	return strings.Join(parts, ","), nil
 }
 
-func pathRegex(paths []seclangv1alpha1.ExclusionPath) (string, error) {
+func pathRegex(paths []wafv1alpha1.ExclusionPath) (string, error) {
 	var parts []string
 	for _, path := range paths {
 		switch {
@@ -313,7 +313,7 @@ func validTarget(target string) error {
 
 // SoonestExpiry is how long until the next referenced exclusion expires.
 // Zero means nothing is waiting to expire.
-func SoonestExpiry(items []seclangv1alpha1.Exclusion, now time.Time) time.Duration {
+func SoonestExpiry(items []wafv1alpha1.Exclusion, now time.Time) time.Duration {
 	var soonest time.Duration
 	for i := range items {
 		if items[i].Spec.ExpiresAt == nil {
@@ -331,6 +331,6 @@ func SoonestExpiry(items []seclangv1alpha1.Exclusion, now time.Time) time.Durati
 }
 
 // Expired reports whether the exclusion is past expiresAt.
-func Expired(obj *seclangv1alpha1.Exclusion, now time.Time) bool {
+func Expired(obj *wafv1alpha1.Exclusion, now time.Time) bool {
 	return obj != nil && obj.Spec.ExpiresAt != nil && !obj.Spec.ExpiresAt.After(now)
 }

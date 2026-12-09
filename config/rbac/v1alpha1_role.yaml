@@ -1,35 +1,40 @@
-# v1alpha1 operator RBAC. The chart templates in charts/kubewaf-v1alpha1
-# carry the same rules. This file is not installed by kustomization.yaml.
+# v1alpha1 operator RBAC. charts/kubewaf/templates/rbac.yaml carries the same rules.
 # envoyproxies and gateways are get, list, and watch only.
-# seclangpolicies includes update and patch because the finalizer is a full-object update.
+# wafpolicies includes update and patch because the finalizer is a full-object update.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
   name: kubewaf-v1alpha1
 rules:
   - apiGroups: ["seclang.kubewaf.io"]
-    resources: ["secrules", "secactions", "includes"]
+    resources: ["secrules", "secactions"]
     verbs: ["get", "list", "watch"]
-  - apiGroups: ["seclang.kubewaf.io"]
-    resources: ["seclangpolicies"]
+  - apiGroups: ["waf.kubewaf.io"]
+    resources: ["includes", "rulesets", "crs", "exclusions"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["waf.kubewaf.io"]
+    resources: ["wafpolicies"]
     verbs: ["get", "list", "watch", "update", "patch"]
   - apiGroups: ["seclang.kubewaf.io"]
-    resources: ["secrules/status", "secactions/status", "includes/status", "seclangpolicies/status"]
+    resources: ["secrules/status", "secactions/status"]
     verbs: ["get", "update", "patch"]
-  - apiGroups: ["seclang.kubewaf.io"]
-    resources: ["seclangpolicies/finalizers"]
+  - apiGroups: ["waf.kubewaf.io"]
+    resources: ["includes/status", "exclusions/status", "wafpolicies/status"]
+    verbs: ["get", "update", "patch"]
+  - apiGroups: ["waf.kubewaf.io"]
+    resources: ["wafpolicies/finalizers"]
     verbs: ["update"]
   - apiGroups: [""]
     resources: ["configmaps"]
     verbs: ["get", "list", "watch"]
   - apiGroups: ["gateway.envoyproxy.io"]
-    resources: ["envoyextensionpolicies"]
+    resources: ["envoyextensionpolicies", "backendtrafficpolicies"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
   - apiGroups: ["gateway.envoyproxy.io"]
     resources: ["envoyproxies"]
     verbs: ["get", "list", "watch"]
   - apiGroups: ["gateway.networking.k8s.io"]
-    resources: ["gateways", "gatewayclasses", "httproutes"]
+    resources: ["gateways", "gatewayclasses", "httproutes", "referencegrants"]
     verbs: ["get", "list", "watch"]
   - apiGroups: [""]
     resources: ["events"]

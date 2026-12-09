@@ -26,11 +26,11 @@ import (
 )
 
 func TestSharedConfigMapWatchIsTheProxyNamespace(t *testing.T) {
-	r := &SecLangPolicyReconciler{ProxyNamespace: "envoy-gateway-system"}
+	r := &WAFPolicyReconciler{ProxyNamespace: "envoy-gateway-system"}
 	cm := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{
 		Name: compile.ConfigMapName, Namespace: "other",
 	}}
-	if got := r.requestsForConfigMap(context.Background(), cm); len(got) != 0 {
+	if got := r.requestsForSecLang(context.Background(), cm); len(got) != 0 {
 		t.Fatalf("other namespace: %+v", got)
 	}
 }

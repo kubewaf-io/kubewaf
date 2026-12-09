@@ -40,11 +40,11 @@ type WAFPolicyInput struct {
 	RuleSetActions  []seclangv1alpha1.SecAction
 	RuleSetIncludes []IncludeInput
 	// Exclusions come from ruleSetRefs and same-namespace customRules.
-	Exclusions []seclangv1alpha1.Exclusion
+	Exclusions []wafv1alpha1.Exclusion
 	// CRS is the winning CRS object. Nil uses paranoia 1 and the CRS defaults.
 	// CRSWinner is "namespace/name". CRSOverridden lost precedence. Their
 	// setvars are not emitted.
-	CRS           *seclangv1alpha1.CRSSpec
+	CRS           *wafv1alpha1.CRSSpec
 	CRSWinner     string
 	CRSOverridden []CRSNote
 }
@@ -56,9 +56,8 @@ type CRSNote struct {
 	Paranoia  int32
 }
 
-// BuildWAFPolicy compiles a WAFPolicy to the same bundle shape SecLangPolicy uses.
-// CRS includes are always present. The bundle name is waf.ObjectName so the
-// extension policy does not collide with a SecLangPolicy of the same metadata name.
+// BuildWAFPolicy compiles a WAFPolicy. CRS includes are always present.
+// The bundle name is waf.ObjectName, so the extension policy is kubewaf-p-<name>.
 func BuildWAFPolicy(in WAFPolicyInput) (Bundle, error) {
 	if in.Namespace == "" || in.Name == "" {
 		return Bundle{}, fmt.Errorf("wafpolicy namespace and name are required")
@@ -93,7 +92,7 @@ func BuildWAFPolicy(in WAFPolicyInput) (Bundle, error) {
 	includes = append(includes, in.Includes...)
 	actions := append([]seclangv1alpha1.SecAction{action}, in.Actions...)
 	return Build(Input{
-		Policy: seclangv1alpha1.SecLangPolicy{Spec: seclangv1alpha1.SecLangPolicySpec{
+		Policy: Attachment{
 			TargetRefs:         in.Spec.TargetRefs,
 			Engine:             engine,
 			Inspection:         orString(in.Spec.Inspection, "RequestOnly"),
@@ -101,7 +100,6 @@ func BuildWAFPolicy(in WAFPolicyInput) (Bundle, error) {
 			ResponseBodyAccess: in.Spec.ResponseBodyAccess,
 			ModuleName:         in.Spec.ModuleName,
 			Logging:            in.Spec.Logging,
-		},
 		},
 		Rules:       in.Rules,
 		Actions:     actions,
@@ -140,7 +138,12 @@ func ruleSetLines(in WAFPolicyInput) ([]string, error) {
 		lines = append(lines, text)
 	}
 	for i := range in.RuleSetIncludes {
-		text, err := EmitInclude(&in.RuleSetIncludes[i].Include)
+		inc := &in.RuleSetIncludes[i]
+		path, err := includePath(&inc.Include, "")
+		if err != nil {
+			return nil, err
+		}
+		text, err := includePiece(inc, path)
 		if err != nil {
 			return nil, err
 		}
@@ -226,8 +229,8 @@ func (in Input) withIdentity(namespace, name string) Input {
 	return in
 }
 
-func virtualInclude(name string, order int32, placement seclangv1alpha1.Placement, path string) seclangv1alpha1.Include {
-	inc := seclangv1alpha1.Include{Spec: seclangv1alpha1.IncludeSpec{
+func virtualInclude(name string, order int32, placement seclangv1alpha1.Placement, path string) wafv1alpha1.Include {
+	inc := wafv1alpha1.Include{Spec: wafv1alpha1.IncludeSpec{
 		Order:       order,
 		Placement:   placement,
 		VirtualPath: path,
@@ -236,7 +239,7 @@ func virtualInclude(name string, order int32, placement seclangv1alpha1.Placemen
 	return inc
 }
 
-func paranoiaAction(crs *seclangv1alpha1.CRSSpec) (seclangv1alpha1.SecAction, error) {
+func paranoiaAction(crs *wafv1alpha1.CRSSpec) (seclangv1alpha1.SecAction, error) {
 	level := int32(1)
 	var inbound, outbound *int32
 	detection := int32(0)
@@ -325,7 +328,7 @@ func ParseWAFPolicy(bundle Bundle) error {
 	return checkExclusionOrder(exclusions)
 }
 
-func splitExclusions(items []seclangv1alpha1.Exclusion, now time.Time) (early, late []string, err error) {
+func splitExclusions(items []wafv1alpha1.Exclusion, now time.Time) (early, late []string, err error) {
 	items, err = DedupeExclusions(items)
 	if err != nil {
 		return nil, nil, err

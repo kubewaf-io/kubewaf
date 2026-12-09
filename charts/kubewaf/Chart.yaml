@@ -1,6 +1,6 @@
 apiVersion: v2
 name: kubewaf
-description: kubeWAF operator for seclang.kubewaf.io/v1alpha1. Hard upgrade from 0.1.x.
+description: kubeWAF operator. SecRule and SecAction are seclang.kubewaf.io/v1alpha1. WAFPolicy and the other kinds are waf.kubewaf.io/v1alpha1. Hard upgrade from 0.1.x.
 type: application
 version: 0.2.0-alpha.1
 appVersion: "0.2.0-alpha.1"

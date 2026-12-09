@@ -7,9 +7,9 @@
 #   Gateway API ReferenceGrant v1 already installed by the platform (this file does not install the CRD)
 #
 # The three SecRules and the RuleSet live in security-team. The ReferenceGrant
-# in security-team allows a SecLangPolicy in feature-team to name RuleSet scanners.
+# in security-team allows a WAFPolicy in feature-team to name RuleSet scanners.
 # A nested RuleSet in another namespace would need its own grant for kind RuleSet,
-# not this SecLangPolicy grant.
+# not this WAFPolicy grant.
 apiVersion: seclang.kubewaf.io/v1alpha1
 kind: SecRule
 metadata:
@@ -85,7 +85,7 @@ spec:
           - type: status
             value: "403"
 ---
-apiVersion: seclang.kubewaf.io/v1alpha1
+apiVersion: waf.kubewaf.io/v1alpha1
 kind: RuleSet
 metadata:
   name: scanners
@@ -109,16 +109,16 @@ metadata:
   namespace: security-team
 spec:
   from:
-    - group: seclang.kubewaf.io
-      kind: SecLangPolicy
+    - group: waf.kubewaf.io
+      kind: WAFPolicy
       namespace: feature-team
   to:
-    - group: seclang.kubewaf.io
+    - group: waf.kubewaf.io
       kind: RuleSet
       name: scanners
 ---
-apiVersion: seclang.kubewaf.io/v1alpha1
-kind: SecLangPolicy
+apiVersion: waf.kubewaf.io/v1alpha1
+kind: WAFPolicy
 metadata:
   name: edge
   namespace: feature-team
@@ -127,12 +127,12 @@ spec:
     - group: gateway.networking.k8s.io
       kind: HTTPRoute
       name: app
-  engine: "On"
+  mode: Blocking
   inspection: RequestOnly
   requestBodyAccess: true
   responseBodyAccess: false
   ruleSetRefs:
-    - group: seclang.kubewaf.io
+    - group: waf.kubewaf.io
       kind: RuleSet
       name: scanners
       namespace: security-team

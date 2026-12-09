@@ -37,7 +37,18 @@ var (
 )
 
 func addKnownTypes(scheme *runtime.Scheme) error {
-	scheme.AddKnownTypes(GroupVersion, &WAFPolicy{}, &WAFPolicyList{})
+	scheme.AddKnownTypes(GroupVersion,
+		&WAFPolicy{},
+		&WAFPolicyList{},
+		&Include{},
+		&IncludeList{},
+		&RuleSet{},
+		&RuleSetList{},
+		&CRS{},
+		&CRSList{},
+		&Exclusion{},
+		&ExclusionList{},
+	)
 	metav1.AddToGroupVersion(scheme, GroupVersion)
 	return nil
 }

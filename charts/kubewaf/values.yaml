@@ -13,7 +13,9 @@ fullnameOverride: ""
 
 # -- Namespace where the platform runs Envoy. Data-file bodies, when a policy
 # uses them, are written to ConfigMap kubewaf-seclang here. This chart does not
-# create the namespace and does not choose a Composer image.
+# create the namespace and does not choose a Composer image. That image must be
+# built with coraza.disabled_operators.inspectFile. Coraza v3.8.1 has no build
+# tag for setenv; the API reject is the control for it.
 proxyNamespace: envoy-gateway-system
 
 # proxyRBAC grants configmap writes in proxyNamespace. Inline SecLang does not

@@ -25,6 +25,8 @@ import (
 	"strings"
 
 	seclangv1alpha1 "github.com/kubewaf-io/kubewaf/api/seclang/v1alpha1"
+	wafv1alpha1 "github.com/kubewaf-io/kubewaf/api/waf/v1alpha1"
+	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
 )
 
 // MountDir is the directory the platform mounts kubewaf-seclang on.
@@ -36,24 +38,39 @@ const ConfigMapName = "kubewaf-seclang"
 // IncludeInput is one Include plus ConfigMap content the caller already fetched.
 // Content is ignored for virtual paths.
 type IncludeInput struct {
-	Include seclangv1alpha1.Include
+	Include wafv1alpha1.Include
 	Content string
 }
 
 // DataInput is one data file body. Content is set when the caller resolved a ConfigMap.
 type DataInput struct {
-	File    seclangv1alpha1.DataFile
+	File    wafv1alpha1.DataFile
 	Content string
+}
+
+// Attachment is the slice of a WAFPolicy the compiler reads.
+type Attachment struct {
+	Namespace          string
+	Name               string
+	Engine             string
+	Inspection         string
+	RequestBodyAccess  *bool
+	ResponseBodyAccess *bool
+	ModuleName         string
+	Logging            *wafv1alpha1.LoggingSpec
+	DefaultActions     []wafv1alpha1.DefaultAction
+	DataFiles          []wafv1alpha1.DataFile
+	TargetRefs         []gatewayv1.LocalPolicyTargetReference
 }
 
 // Input is everything the compiler needs. It does not read the API server.
 type Input struct {
-	Policy   seclangv1alpha1.SecLangPolicy
+	Policy   Attachment
 	Rules    []seclangv1alpha1.SecRule
 	Actions  []seclangv1alpha1.SecAction
 	Includes []IncludeInput
 	Data     []DataInput
-	// SummaryKind is WAFPolicy or SecLangPolicy. Empty means SecLangPolicy.
+	// SummaryKind is the policy kind written into the block summary. Empty means WAFPolicy.
 	SummaryKind string
 	// Early is SecLang inserted immediately before Include @owasp_crs.
 	// Matched Exclusions land here so a phase-1 ctl runs before CRS rules.
@@ -109,11 +126,11 @@ func Build(in Input) (Bundle, error) {
 	b := Bundle{
 		Namespace:          in.Policy.Namespace,
 		Name:               in.Policy.Name,
-		Engine:             orString(in.Policy.Spec.Engine, "On"),
-		RequestBodyAccess:  boolOr(in.Policy.Spec.RequestBodyAccess, true),
-		ResponseBodyAccess: boolOr(in.Policy.Spec.ResponseBodyAccess, false),
-		Inspection:         inspectionToken(orString(in.Policy.Spec.Inspection, "RequestOnly")),
-		ModuleName:         orString(in.Policy.Spec.ModuleName, "composer"),
+		Engine:             orString(in.Policy.Engine, "On"),
+		RequestBodyAccess:  boolOr(in.Policy.RequestBodyAccess, true),
+		ResponseBodyAccess: boolOr(in.Policy.ResponseBodyAccess, false),
+		Inspection:         inspectionToken(orString(in.Policy.Inspection, "RequestOnly")),
+		ModuleName:         orString(in.Policy.ModuleName, "composer"),
 		Files:              map[string]string{},
 	}
 	if b.Inspection == "" {
@@ -152,7 +169,7 @@ func Build(in Input) (Bundle, error) {
 
 	var before, after []string
 	seenPhase := map[int]struct{}{}
-	for _, d := range in.Policy.Spec.DefaultActions {
+	for _, d := range in.Policy.DefaultActions {
 		if _, ok := seenPhase[d.Phase]; ok {
 			return Bundle{}, fmt.Errorf("default action phase %d is repeated", d.Phase)
 		}
@@ -196,10 +213,29 @@ func Build(in Input) (Bundle, error) {
 
 	b.Before = strings.Join(before, "\n")
 	b.After = strings.Join(after, "\n")
+	if err := CheckBundle(b); err != nil {
+		return Bundle{}, err
+	}
 	sum := hashBundle(b)
 	b.Hash = sum
 	b.Marker = "KUBEWAF" + sum[:16]
 	return b, nil
+}
+
+// CheckBundle runs the directive denylist over the compiled text and file bodies.
+func CheckBundle(b Bundle) error {
+	if err := rejectDisallowed(b.Before); err != nil {
+		return err
+	}
+	if err := rejectDisallowed(b.After); err != nil {
+		return err
+	}
+	for name, body := range b.Files {
+		if err := rejectDisallowed(body); err != nil {
+			return fmt.Errorf("%s: %w", name, err)
+		}
+	}
+	return nil
 }
 
 func collectPieces(in Input, dataPaths map[string]string) ([]piece, error) {
@@ -283,7 +319,7 @@ func dataFiles(b *Bundle, in Input) (map[string]string, error) {
 	seen := map[string]struct{}{}
 	files := in.Data
 	if len(files) == 0 {
-		for _, f := range in.Policy.Spec.DataFiles {
+		for _, f := range in.Policy.DataFiles {
 			files = append(files, DataInput{File: f, Content: f.Content})
 		}
 	}

@@ -21,6 +21,8 @@ import (
 	"regexp"
 	"strings"
 
+	wafv1alpha1 "github.com/kubewaf-io/kubewaf/api/waf/v1alpha1"
+
 	seclangv1alpha1 "github.com/kubewaf-io/kubewaf/api/seclang/v1alpha1"
 )
 
@@ -35,7 +37,7 @@ var (
 
 // ValidateCRSSpec rejects values that would change the shape of a setvar.
 // OpenAPI patterns on the CRD are the same rules. Unset fields are the CRS default.
-func ValidateCRSSpec(crs *seclangv1alpha1.CRSSpec) error {
+func ValidateCRSSpec(crs *wafv1alpha1.CRSSpec) error {
 	if crs == nil {
 		return nil
 	}
@@ -72,7 +74,7 @@ func validateTokens(field string, items []string, max int, re *regexp.Regexp) er
 	return nil
 }
 
-func crsSetvars(crs *seclangv1alpha1.CRSSpec) ([]seclangv1alpha1.NonDisruptiveAction, error) {
+func crsSetvars(crs *wafv1alpha1.CRSSpec) ([]seclangv1alpha1.NonDisruptiveAction, error) {
 	if err := ValidateCRSSpec(crs); err != nil {
 		return nil, err
 	}
@@ -136,7 +138,7 @@ func crsSetvars(crs *seclangv1alpha1.CRSSpec) ([]seclangv1alpha1.NonDisruptiveAc
 	return sets, nil
 }
 
-func addScores(sets *[]seclangv1alpha1.NonDisruptiveAction, scores *seclangv1alpha1.AnomalyScores) {
+func addScores(sets *[]seclangv1alpha1.NonDisruptiveAction, scores *wafv1alpha1.AnomalyScores) {
 	if scores == nil {
 		return
 	}
@@ -146,7 +148,7 @@ func addScores(sets *[]seclangv1alpha1.NonDisruptiveAction, scores *seclangv1alp
 	addInt(sets, "notice_anomaly_score", scores.Notice)
 }
 
-func addArgLimits(sets *[]seclangv1alpha1.NonDisruptiveAction, limits *seclangv1alpha1.ArgLimits) {
+func addArgLimits(sets *[]seclangv1alpha1.NonDisruptiveAction, limits *wafv1alpha1.ArgLimits) {
 	if limits == nil {
 		return
 	}
@@ -156,7 +158,7 @@ func addArgLimits(sets *[]seclangv1alpha1.NonDisruptiveAction, limits *seclangv1
 	addInt(sets, "total_arg_length", limits.TotalArgLength)
 }
 
-func addFileLimits(sets *[]seclangv1alpha1.NonDisruptiveAction, limits *seclangv1alpha1.FileLimits) {
+func addFileLimits(sets *[]seclangv1alpha1.NonDisruptiveAction, limits *wafv1alpha1.FileLimits) {
 	if limits == nil {
 		return
 	}

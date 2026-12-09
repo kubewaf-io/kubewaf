@@ -17,14 +17,13 @@ limitations under the License.
 package v1alpha1
 
 import (
-	seclangv1alpha1 "github.com/kubewaf-io/kubewaf/api/seclang/v1alpha1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
 )
 
 // WAFPolicy attaches the embedded CRS, optional custom rules, and a local
 // rate limit to a Gateway or HTTPRoute. It does not create SecRule objects.
-// The controller compiles a SecLang bundle and calls the same provider as SecLangPolicy.
+// The controller compiles a SecLang bundle and writes one EnvoyExtensionPolicy.
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
 // +kubebuilder:resource:path=wafpolicies,scope=Namespaced,shortName=wafp,categories=waf;security
@@ -34,7 +33,7 @@ import (
 // +kubebuilder:printcolumn:name="Grade",type=string,JSONPath=`.status.score.grade`
 // +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`
 // +kubebuilder:validation:XValidation:rule="!has(self.spec.ruleSetRefs) || size(self.spec.ruleSetRefs) <= 16",message="at most 16 ruleSetRefs"
-// +kubebuilder:validation:XValidation:rule="!has(self.spec.ruleSetRefs) || self.spec.ruleSetRefs.all(r, r.group == 'seclang.kubewaf.io' && r.kind == 'RuleSet' && ((has(r.name) && size(r.name) > 0 && !has(r.selector)) || ((!has(r.name) || size(r.name) == 0) && has(r.selector))) && (!has(r.selector) || !has(r.namespace) || size(r.namespace) == 0))",message="ruleSetRefs are RuleSets, name or selector, selector only in this namespace"
+// +kubebuilder:validation:XValidation:rule="!has(self.spec.ruleSetRefs) || self.spec.ruleSetRefs.all(r, r.group == 'waf.kubewaf.io' && r.kind == 'RuleSet' && ((has(r.name) && size(r.name) > 0 && !has(r.selector)) || ((!has(r.name) || size(r.name) == 0) && has(r.selector))) && (!has(r.selector) || !has(r.namespace) || size(r.namespace) == 0))",message="ruleSetRefs are RuleSets, name or selector, selector only in this namespace"
 // +kubebuilder:validation:XValidation:rule="self.spec.targetRefs.all(t, t.group == 'gateway.networking.k8s.io' && t.kind in ['Gateway', 'HTTPRoute'])",message="targetRefs must be a Gateway or HTTPRoute in gateway.networking.k8s.io"
 // +kubebuilder:validation:XValidation:rule="!has(self.spec.customRules) || self.spec.customRules.all(r, (has(r.name) && size(r.name) > 0 && !has(r.selector)) || ((!has(r.name) || size(r.name) == 0) && has(r.selector)))",message="each custom rule selector sets name or selector, not both"
 // +kubebuilder:validation:XValidation:rule="!has(self.spec.rateLimit) || self.spec.rateLimit.all(r, r.targetRef.group == 'gateway.networking.k8s.io' && r.targetRef.kind == 'HTTPRoute')",message="rateLimit targetRef must be an HTTPRoute"
@@ -80,7 +79,7 @@ type WAFPolicySpec struct {
 	// They are appended after the CRS include.
 	// +optional
 	// +kubebuilder:validation:MaxItems=64
-	CustomRules []seclangv1alpha1.RuleSelector `json:"customRules,omitempty"`
+	CustomRules []RuleSelector `json:"customRules,omitempty"`
 
 	// RuleSetRefs selects RuleSet objects. They are expanded in order after the
 	// CRS include and the built-in pseudo-header exclusion, so a shared preset
@@ -89,7 +88,7 @@ type WAFPolicySpec struct {
 	// namespace whose from is this WAFPolicy.
 	// +optional
 	// +kubebuilder:validation:MaxItems=16
-	RuleSetRefs []seclangv1alpha1.ObjectRef `json:"ruleSetRefs,omitempty"`
+	RuleSetRefs []ObjectRef `json:"ruleSetRefs,omitempty"`
 
 	// RateLimit creates one local Envoy Gateway BackendTrafficPolicy per entry.
 	// It is not a SecLang collection. Deleting the WAFPolicy deletes those policies.
@@ -107,7 +106,7 @@ type WAFPolicySpec struct {
 
 	// Logging controls Coraza debug noise and the one-line block summary.
 	// +optional
-	Logging *seclangv1alpha1.LoggingSpec `json:"logging,omitempty"`
+	Logging *LoggingSpec `json:"logging,omitempty"`
 }
 
 // RateLimit is one local BackendTrafficPolicy.
@@ -126,7 +125,7 @@ type RateLimit struct {
 	Unit string `json:"unit,omitempty"`
 }
 
-// WAFPolicyStatus matches SecLangPolicy's attachment conditions.
+// WAFPolicyStatus is the attachment result.
 type WAFPolicyStatus struct {
 	// +listType=map
 	// +listMapKey=type
@@ -203,7 +202,7 @@ type WAFPolicyList struct {
 }
 
 // ObjectName is the bundle and EnvoyExtensionPolicy identity for a WAFPolicy.
-// The p- prefix keeps it distinct from a SecLangPolicy of the same metadata name.
+// The p- prefix is part of the extension policy name kubewaf-p-<name>.
 func ObjectName(name string) string { return "p-" + name }
 
 // RateLimitPolicyName is the BackendTrafficPolicy name for one rate limit entry.

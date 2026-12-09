@@ -93,6 +93,7 @@ vet: ## Run go vet against code.
 .PHONY: test
 test: manifests generate fmt vet setup-envtest ## Run tests.
 	KUBEBUILDER_ASSETS="$(shell "$(ENVTEST)" use $(ENVTEST_K8S_VERSION) --bin-dir "$(LOCALBIN)" -p path)" go test $$(go list ./... | grep -v /e2e) -coverprofile cover.out
+	go test -tags coraza.disabled_operators.inspectFile ./internal/compile/ -count=1 -run '^TestInspectFileOperatorDisabled$$'
 
 # Fast unit gate. Kind e2e is test/e2e/v1alpha1/run.sh.
 # Local interactive Kind run (cluster reuse, rule-edit timing): hack/local-e2e.sh.
@@ -124,7 +125,7 @@ define wait-crd-established
 	done
 endef
 
-KUBEWAF_CRDS ?= secrules.seclang.kubewaf.io secactions.seclang.kubewaf.io includes.seclang.kubewaf.io seclangpolicies.seclang.kubewaf.io wafpolicies.waf.kubewaf.io
+KUBEWAF_CRDS ?= secrules.seclang.kubewaf.io secactions.seclang.kubewaf.io includes.waf.kubewaf.io rulesets.waf.kubewaf.io crs.waf.kubewaf.io exclusions.waf.kubewaf.io wafpolicies.waf.kubewaf.io
 
 .PHONY: lint
 lint: golangci-lint ## Run golangci-lint linter

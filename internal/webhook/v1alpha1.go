@@ -25,8 +25,10 @@ import (
 	wafv1alpha1 "github.com/kubewaf-io/kubewaf/api/waf/v1alpha1"
 	"github.com/kubewaf-io/kubewaf/internal/compile"
 	"github.com/kubewaf-io/kubewaf/internal/resolve"
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -43,19 +45,15 @@ func SetupV1Alpha1(mgr ctrl.Manager) error {
 		WithValidator(&SecActionV1Alpha1{}).Complete(); err != nil {
 		return err
 	}
-	if err := ctrl.NewWebhookManagedBy(mgr, &seclangv1alpha1.Include{}).
-		WithValidator(&IncludeV1Alpha1{}).Complete(); err != nil {
+	if err := ctrl.NewWebhookManagedBy(mgr, &wafv1alpha1.Include{}).
+		WithValidator(&IncludeV1Alpha1{Client: mgr.GetClient()}).Complete(); err != nil {
 		return err
 	}
-	if err := ctrl.NewWebhookManagedBy(mgr, &seclangv1alpha1.SecLangPolicy{}).
-		WithValidator(&SecLangPolicyV1Alpha1{}).Complete(); err != nil {
-		return err
-	}
-	if err := ctrl.NewWebhookManagedBy(mgr, &seclangv1alpha1.Exclusion{}).
+	if err := ctrl.NewWebhookManagedBy(mgr, &wafv1alpha1.Exclusion{}).
 		WithValidator(&ExclusionV1Alpha1{}).Complete(); err != nil {
 		return err
 	}
-	if err := ctrl.NewWebhookManagedBy(mgr, &seclangv1alpha1.CRS{}).
+	if err := ctrl.NewWebhookManagedBy(mgr, &wafv1alpha1.CRS{}).
 		WithValidator(&CRSV1Alpha1{}).Complete(); err != nil {
 		return err
 	}
@@ -117,23 +115,25 @@ func admitAction(action *seclangv1alpha1.SecAction) error {
 	return nil
 }
 
-// +kubebuilder:webhook:path=/validate-seclang-kubewaf-io-v1alpha1-include,mutating=false,failurePolicy=fail,sideEffects=None,groups=seclang.kubewaf.io,resources=includes,verbs=create;update,versions=v1alpha1,name=v1a1include.kubewaf.io,admissionReviewVersions=v1
+// +kubebuilder:webhook:path=/validate-waf-kubewaf-io-v1alpha1-include,mutating=false,failurePolicy=fail,sideEffects=None,groups=waf.kubewaf.io,resources=includes,verbs=create;update,versions=v1alpha1,name=v1a1include.kubewaf.io,admissionReviewVersions=v1
 
-type IncludeV1Alpha1 struct{}
-
-var _ admission.Validator[*seclangv1alpha1.Include] = &IncludeV1Alpha1{}
-
-func (v *IncludeV1Alpha1) ValidateCreate(_ context.Context, obj *seclangv1alpha1.Include) (admission.Warnings, error) {
-	return nil, admitInclude(obj)
+type IncludeV1Alpha1 struct {
+	Client client.Client
 }
-func (v *IncludeV1Alpha1) ValidateUpdate(_ context.Context, _, obj *seclangv1alpha1.Include) (admission.Warnings, error) {
-	return nil, admitInclude(obj)
+
+var _ admission.Validator[*wafv1alpha1.Include] = &IncludeV1Alpha1{}
+
+func (v *IncludeV1Alpha1) ValidateCreate(ctx context.Context, obj *wafv1alpha1.Include) (admission.Warnings, error) {
+	return nil, admitInclude(ctx, v.Client, obj)
 }
-func (v *IncludeV1Alpha1) ValidateDelete(_ context.Context, _ *seclangv1alpha1.Include) (admission.Warnings, error) {
+func (v *IncludeV1Alpha1) ValidateUpdate(ctx context.Context, _, obj *wafv1alpha1.Include) (admission.Warnings, error) {
+	return nil, admitInclude(ctx, v.Client, obj)
+}
+func (v *IncludeV1Alpha1) ValidateDelete(_ context.Context, _ *wafv1alpha1.Include) (admission.Warnings, error) {
 	return nil, nil
 }
 
-func admitInclude(inc *seclangv1alpha1.Include) error {
+func admitInclude(ctx context.Context, c client.Client, inc *wafv1alpha1.Include) error {
 	text, err := compile.EmitInclude(inc)
 	if err != nil {
 		return invalid("Include", inc.Name, field.NewPath("spec"), err)
@@ -141,76 +141,67 @@ func admitInclude(inc *seclangv1alpha1.Include) error {
 	if err := compile.Parse(text); err != nil {
 		return invalid("Include", inc.Name, field.NewPath("spec"), err)
 	}
-	return nil
-}
-
-// +kubebuilder:webhook:path=/validate-seclang-kubewaf-io-v1alpha1-seclangpolicy,mutating=false,failurePolicy=fail,sideEffects=None,groups=seclang.kubewaf.io,resources=seclangpolicies,verbs=create;update,versions=v1alpha1,name=v1a1seclangpolicy.kubewaf.io,admissionReviewVersions=v1
-
-type SecLangPolicyV1Alpha1 struct{}
-
-var _ admission.Validator[*seclangv1alpha1.SecLangPolicy] = &SecLangPolicyV1Alpha1{}
-
-func (v *SecLangPolicyV1Alpha1) ValidateCreate(_ context.Context, obj *seclangv1alpha1.SecLangPolicy) (admission.Warnings, error) {
-	return nil, admitPolicy(obj)
-}
-func (v *SecLangPolicyV1Alpha1) ValidateUpdate(_ context.Context, _, obj *seclangv1alpha1.SecLangPolicy) (admission.Warnings, error) {
-	return nil, admitPolicy(obj)
-}
-func (v *SecLangPolicyV1Alpha1) ValidateDelete(_ context.Context, _ *seclangv1alpha1.SecLangPolicy) (admission.Warnings, error) {
-	return nil, nil
-}
-
-func admitPolicy(policy *seclangv1alpha1.SecLangPolicy) error {
-	for i, d := range policy.Spec.DefaultActions {
-		// SecDefaultAction does not reject unknown actions. A synthetic SecAction does.
-		line := fmt.Sprintf("SecAction \"id:1,phase:%d,%s\"", d.Phase, d.Actions)
-		if err := compile.Parse(line); err != nil {
-			return invalid("SecLangPolicy", policy.Name, field.NewPath("spec").Child("defaultActions").Index(i), err)
-		}
+	if inc.Spec.ConfigMapRef == nil || c == nil {
+		return nil
+	}
+	cm := &corev1.ConfigMap{}
+	err = c.Get(ctx, types.NamespacedName{Namespace: inc.Namespace, Name: inc.Spec.ConfigMapRef.Name}, cm)
+	if apierrors.IsNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return invalid("Include", inc.Name, field.NewPath("spec").Child("configMapRef"), err)
+	}
+	body, ok := cm.Data[inc.Spec.ConfigMapRef.Key]
+	if !ok {
+		return nil
+	}
+	if err := compile.CheckBundle(compile.Bundle{After: body}); err != nil {
+		return invalid("Include", inc.Name, field.NewPath("spec").Child("configMapRef"), err)
 	}
 	return nil
 }
 
-// +kubebuilder:webhook:path=/validate-seclang-kubewaf-io-v1alpha1-exclusion,mutating=false,failurePolicy=fail,sideEffects=None,groups=seclang.kubewaf.io,resources=exclusions,verbs=create;update,versions=v1alpha1,name=v1a1exclusion.kubewaf.io,admissionReviewVersions=v1
+// +kubebuilder:webhook:path=/validate-waf-kubewaf-io-v1alpha1-exclusion,mutating=false,failurePolicy=fail,sideEffects=None,groups=waf.kubewaf.io,resources=exclusions,verbs=create;update,versions=v1alpha1,name=v1a1exclusion.kubewaf.io,admissionReviewVersions=v1
 
 type ExclusionV1Alpha1 struct{}
 
-var _ admission.Validator[*seclangv1alpha1.Exclusion] = &ExclusionV1Alpha1{}
+var _ admission.Validator[*wafv1alpha1.Exclusion] = &ExclusionV1Alpha1{}
 
-func (v *ExclusionV1Alpha1) ValidateCreate(_ context.Context, obj *seclangv1alpha1.Exclusion) (admission.Warnings, error) {
+func (v *ExclusionV1Alpha1) ValidateCreate(_ context.Context, obj *wafv1alpha1.Exclusion) (admission.Warnings, error) {
 	return nil, admitExclusion(obj)
 }
-func (v *ExclusionV1Alpha1) ValidateUpdate(_ context.Context, _, obj *seclangv1alpha1.Exclusion) (admission.Warnings, error) {
+func (v *ExclusionV1Alpha1) ValidateUpdate(_ context.Context, _, obj *wafv1alpha1.Exclusion) (admission.Warnings, error) {
 	return nil, admitExclusion(obj)
 }
-func (v *ExclusionV1Alpha1) ValidateDelete(_ context.Context, _ *seclangv1alpha1.Exclusion) (admission.Warnings, error) {
+func (v *ExclusionV1Alpha1) ValidateDelete(_ context.Context, _ *wafv1alpha1.Exclusion) (admission.Warnings, error) {
 	return nil, nil
 }
 
-// +kubebuilder:webhook:path=/validate-seclang-kubewaf-io-v1alpha1-crs,mutating=false,failurePolicy=fail,sideEffects=None,groups=seclang.kubewaf.io,resources=crs,verbs=create;update,versions=v1alpha1,name=v1a1crs.kubewaf.io,admissionReviewVersions=v1
+// +kubebuilder:webhook:path=/validate-waf-kubewaf-io-v1alpha1-crs,mutating=false,failurePolicy=fail,sideEffects=None,groups=waf.kubewaf.io,resources=crs,verbs=create;update,versions=v1alpha1,name=v1a1crs.kubewaf.io,admissionReviewVersions=v1
 
 type CRSV1Alpha1 struct{}
 
-var _ admission.Validator[*seclangv1alpha1.CRS] = &CRSV1Alpha1{}
+var _ admission.Validator[*wafv1alpha1.CRS] = &CRSV1Alpha1{}
 
-func (v *CRSV1Alpha1) ValidateCreate(_ context.Context, obj *seclangv1alpha1.CRS) (admission.Warnings, error) {
+func (v *CRSV1Alpha1) ValidateCreate(_ context.Context, obj *wafv1alpha1.CRS) (admission.Warnings, error) {
 	return nil, admitCRS(obj)
 }
-func (v *CRSV1Alpha1) ValidateUpdate(_ context.Context, _, obj *seclangv1alpha1.CRS) (admission.Warnings, error) {
+func (v *CRSV1Alpha1) ValidateUpdate(_ context.Context, _, obj *wafv1alpha1.CRS) (admission.Warnings, error) {
 	return nil, admitCRS(obj)
 }
-func (v *CRSV1Alpha1) ValidateDelete(_ context.Context, _ *seclangv1alpha1.CRS) (admission.Warnings, error) {
+func (v *CRSV1Alpha1) ValidateDelete(_ context.Context, _ *wafv1alpha1.CRS) (admission.Warnings, error) {
 	return nil, nil
 }
 
-func admitCRS(obj *seclangv1alpha1.CRS) error {
+func admitCRS(obj *wafv1alpha1.CRS) error {
 	if err := compile.ValidateCRSSpec(&obj.Spec); err != nil {
 		return invalid("CRS", obj.Name, field.NewPath("spec"), err)
 	}
 	return nil
 }
 
-func admitExclusion(obj *seclangv1alpha1.Exclusion) error {
+func admitExclusion(obj *wafv1alpha1.Exclusion) error {
 	if err := compile.ValidateExclusion(obj); err != nil {
 		return invalid("Exclusion", obj.Name, field.NewPath("spec"), fmt.Errorf("%w; removals belong on an Exclusion, not on CRS removeIds", err))
 	}

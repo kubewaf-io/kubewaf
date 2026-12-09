@@ -185,12 +185,12 @@ type Input struct {
 	Sets       []Included
 	Rules      []seclangv1alpha1.SecRule
 	Actions    []seclangv1alpha1.SecAction
-	Exclusions []seclangv1alpha1.Exclusion
+	Exclusions []wafv1alpha1.Exclusion
 	// CRS is the winning setup. Nil is paranoia 1 and the CRS defaults.
 	// CRSWinner is "namespace/name". Overridden are CRS objects that winner
 	// replaced. A decrease in paranoia costs Weights.ParanoiaDecrease per
 	// overridden object. An override that does not lower paranoia costs nothing.
-	CRS        *seclangv1alpha1.CRSSpec
+	CRS        *wafv1alpha1.CRSSpec
 	CRSWinner  string
 	Overridden []OverriddenCRS
 }
@@ -368,7 +368,7 @@ func factorText(v float64) string {
 	return strconv.FormatFloat(v, 'f', -1, 64)
 }
 
-func exclusionFindings(obj *seclangv1alpha1.Exclusion, seen map[int]struct{}) []wafv1alpha1.Finding {
+func exclusionFindings(obj *wafv1alpha1.Exclusion, seen map[int]struct{}) []wafv1alpha1.Finding {
 	if obj.Spec.ExpiresAt != nil && !obj.Spec.ExpiresAt.After(time.Now()) {
 		return nil
 	}
@@ -384,7 +384,7 @@ func exclusionFindings(obj *seclangv1alpha1.Exclusion, seen map[int]struct{}) []
 	return out
 }
 
-func exclusionScope(spec seclangv1alpha1.ExclusionSpec) scope {
+func exclusionScope(spec wafv1alpha1.ExclusionSpec) scope {
 	s := scope{targets: len(spec.Targets) > 0}
 	if spec.Match == nil {
 		return s
@@ -394,7 +394,7 @@ func exclusionScope(spec seclangv1alpha1.ExclusionSpec) scope {
 	return s
 }
 
-func loosestPath(paths []seclangv1alpha1.ExclusionPath) string {
+func loosestPath(paths []wafv1alpha1.ExclusionPath) string {
 	best, kind := 0, ""
 	for _, p := range paths {
 		rank, name := pathRank(p)
@@ -405,7 +405,7 @@ func loosestPath(paths []seclangv1alpha1.ExclusionPath) string {
 	return kind
 }
 
-func pathRank(p seclangv1alpha1.ExclusionPath) (int, string) {
+func pathRank(p wafv1alpha1.ExclusionPath) (int, string) {
 	switch {
 	case p.Regex != "":
 		return 3, "regex"
@@ -435,7 +435,7 @@ func grade(v int32) string {
 
 func baseline(sets []Included) bool {
 	for _, s := range sets {
-		if s.Kind != seclangv1alpha1.KindRuleSet {
+		if s.Kind != wafv1alpha1.KindRuleSet {
 			continue
 		}
 		if s.Name == "baseline" || s.Labels["kubewaf.io/tier"] == "baseline" {

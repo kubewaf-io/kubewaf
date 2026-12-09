@@ -506,7 +506,7 @@ spec:
               order:
                 default: 1000
                 description: |-
-                  Order is the sort key inside a SecLangPolicy. Lower runs first.
+                  Order is the sort key inside a WAFPolicy. Lower runs first.
                   Ties break by object name. Zero is a real value.
                 format: int32
                 type: integer

@@ -25,9 +25,16 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 )
 
+const (
+	// GroupName is the API group for SecRule and SecAction.
+	GroupName     = "seclang.kubewaf.io"
+	KindSecRule   = "SecRule"
+	KindSecAction = "SecAction"
+)
+
 var (
 	// GroupVersion is the group version for these objects.
-	GroupVersion = schema.GroupVersion{Group: "seclang.kubewaf.io", Version: "v1alpha1"}
+	GroupVersion = schema.GroupVersion{Group: GroupName, Version: "v1alpha1"}
 
 	// SchemeBuilder adds Go types to GroupVersion.
 	SchemeBuilder = runtime.NewSchemeBuilder(addKnownTypes)
@@ -42,16 +49,6 @@ func addKnownTypes(scheme *runtime.Scheme) error {
 		&SecRuleList{},
 		&SecAction{},
 		&SecActionList{},
-		&Include{},
-		&IncludeList{},
-		&SecLangPolicy{},
-		&SecLangPolicyList{},
-		&RuleSet{},
-		&RuleSetList{},
-		&CRS{},
-		&CRSList{},
-		&Exclusion{},
-		&ExclusionList{},
 	)
 	metav1.AddToGroupVersion(scheme, GroupVersion)
 	return nil

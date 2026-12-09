@@ -14,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-// Package resolve expands SecLangPolicy rules and RuleSet references.
+// Package resolve expands WAFPolicy rules and RuleSet references.
 // Cross-namespace names are allowed only after a gateway.networking.k8s.io/v1
 // ReferenceGrant in the target namespace matches that direct edge. The target
 // is read only after that check, so a denied ref does not reveal whether the
@@ -27,6 +27,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	wafv1alpha1 "github.com/kubewaf-io/kubewaf/api/waf/v1alpha1"
 
 	seclangv1alpha1 "github.com/kubewaf-io/kubewaf/api/seclang/v1alpha1"
 	"github.com/kubewaf-io/kubewaf/internal/compile"
@@ -88,20 +90,16 @@ type Resolver struct {
 // New returns a resolver.
 func New(c client.Client) *Resolver { return &Resolver{Client: c} }
 
-// Policy expands policy.Spec.Rules and then policy.Spec.RuleSetRefs.
-// spec.rules stay in the policy namespace. ruleSetRefs may name another namespace.
-func (r *Resolver) Policy(ctx context.Context, policy *seclangv1alpha1.SecLangPolicy) (compile.Input, error) {
-	in := compile.Input{Policy: *policy}
-	st := &state{seen: map[string]struct{}{}, seenID: map[int]string{}, in: in}
-	self := Referrer{
-		Group: seclangv1alpha1.GroupName, Kind: "SecLangPolicy",
-		Namespace: policy.Namespace, Name: policy.Name,
-	}
-	if err := st.selectRules(ctx, r, self, policy.Spec.Rules); err != nil {
+// Policy expands rules and then ruleSetRefs for one WAFPolicy.
+// rules stay in the policy namespace. ruleSetRefs may name another namespace.
+func (r *Resolver) Policy(ctx context.Context, namespace, name string, rules []wafv1alpha1.RuleSelector, refs []wafv1alpha1.ObjectRef) (compile.Input, error) {
+	st := &state{seen: map[string]struct{}{}, seenID: map[int]string{}}
+	self := Referrer{Group: wafv1alpha1.GroupName, Kind: "WAFPolicy", Namespace: namespace, Name: name}
+	if err := st.selectRules(ctx, r, self, rules); err != nil {
 		return st.in, err
 	}
-	for _, ref := range policy.Spec.RuleSetRefs {
-		if ref.Kind != seclangv1alpha1.KindRuleSet {
+	for _, ref := range refs {
+		if ref.Kind != wafv1alpha1.KindRuleSet {
 			return st.in, invalid("ruleSetRefs kind %s is not a RuleSet", ref.Kind)
 		}
 		if err := st.expand(ctx, r, self, ref, 0, true); err != nil {
@@ -127,21 +125,25 @@ type Expansion struct {
 	Input      compile.Input
 	Sets       []SetInfo
 	CRS        []CRSHit
-	Exclusions []seclangv1alpha1.Exclusion
+	Exclusions []wafv1alpha1.Exclusion
 }
 
-// Select expands same-namespace customRules or SecLangPolicy.spec.rules.
+// Select expands same-namespace custom rules.
 // It is the same walk Expand uses, so id checks and Ready checks are not copied.
-func (r *Resolver) Select(ctx context.Context, from Referrer, sels []seclangv1alpha1.RuleSelector) (Expansion, error) {
+func (r *Resolver) Select(ctx context.Context, from Referrer, sels []wafv1alpha1.RuleSelector) (Expansion, error) {
 	st := &state{seen: map[string]struct{}{}, seenID: map[int]string{}}
 	err := st.selectRules(ctx, r, from, sels)
 	return Expansion{Input: st.in, Sets: st.sets, CRS: st.crs, Exclusions: st.exclusions}, err
 }
 
-func (s *state) selectRules(ctx context.Context, r *Resolver, from Referrer, sels []seclangv1alpha1.RuleSelector) error {
+func (s *state) selectRules(ctx context.Context, r *Resolver, from Referrer, sels []wafv1alpha1.RuleSelector) error {
 	for _, sel := range sels {
-		ref := seclangv1alpha1.ObjectRef{
-			Group: seclangv1alpha1.GroupName, Kind: sel.Kind, Name: sel.Name, Selector: sel.Selector,
+		group, ok := groupForKind(sel.Kind)
+		if !ok {
+			return invalid("unknown kind %s", sel.Kind)
+		}
+		ref := wafv1alpha1.ObjectRef{
+			Group: group, Kind: sel.Kind, Name: sel.Name, Selector: sel.Selector,
 		}
 		if err := s.expand(ctx, r, from, ref, 0, false); err != nil {
 			return err
@@ -150,12 +152,12 @@ func (s *state) selectRules(ctx context.Context, r *Resolver, from Referrer, sel
 	return nil
 }
 
-// Expand resolves an ordered ref list for a SecLangPolicy or a WAFPolicy.
+// Expand resolves an ordered ref list for a WAFPolicy.
 // Top-level refs must be RuleSet. Nested refs may name rules.
-func (r *Resolver) Expand(ctx context.Context, from Referrer, refs []seclangv1alpha1.ObjectRef) (Expansion, error) {
+func (r *Resolver) Expand(ctx context.Context, from Referrer, refs []wafv1alpha1.ObjectRef) (Expansion, error) {
 	st := &state{seen: map[string]struct{}{}, seenID: map[int]string{}}
 	for _, ref := range refs {
-		if ref.Kind != seclangv1alpha1.KindRuleSet {
+		if ref.Kind != wafv1alpha1.KindRuleSet {
 			return Expansion{}, invalid("ruleSetRefs kind %s is not a RuleSet", ref.Kind)
 		}
 		if err := st.expand(ctx, r, from, ref, 0, true); err != nil {
@@ -173,10 +175,10 @@ type state struct {
 	in         compile.Input
 	sets       []SetInfo
 	crs        []CRSHit
-	exclusions []seclangv1alpha1.Exclusion
+	exclusions []wafv1alpha1.Exclusion
 }
 
-func (s *state) expand(ctx context.Context, r *Resolver, from Referrer, ref seclangv1alpha1.ObjectRef, depth int, setOnly bool) error {
+func (s *state) expand(ctx context.Context, r *Resolver, from Referrer, ref wafv1alpha1.ObjectRef, depth int, setOnly bool) error {
 	if err := validateRef(from, ref, setOnly); err != nil {
 		return err
 	}
@@ -193,7 +195,7 @@ func (s *state) expand(ctx context.Context, r *Resolver, from Referrer, ref secl
 	return s.expandOne(ctx, r, from, ref.Kind, targetNS, ref.Name, depth)
 }
 
-func (s *state) expandSelector(ctx context.Context, r *Resolver, from Referrer, ref seclangv1alpha1.ObjectRef, depth int) error {
+func (s *state) expandSelector(ctx context.Context, r *Resolver, from Referrer, ref wafv1alpha1.ObjectRef, depth int) error {
 	selector, err := metav1.LabelSelectorAsSelector(ref.Selector)
 	if err != nil {
 		return invalid("selector: %v", err)
@@ -256,9 +258,9 @@ func (s *state) expandOne(ctx context.Context, r *Resolver, from Referrer, kind,
 		s.seenID[obj.Spec.Metadata.ID] = namespace + "/" + name
 		s.in.Actions = append(s.in.Actions, *obj)
 		return nil
-	case seclangv1alpha1.KindInclude:
-		obj := &seclangv1alpha1.Include{}
-		if err := get(ctx, r.Client, seclangv1alpha1.KindInclude, namespace, name, obj); err != nil {
+	case wafv1alpha1.KindInclude:
+		obj := &wafv1alpha1.Include{}
+		if err := get(ctx, r.Client, wafv1alpha1.KindInclude, namespace, name, obj); err != nil {
 			return err
 		}
 		if !ready(obj.Status.Conditions) {
@@ -270,33 +272,33 @@ func (s *state) expandOne(ctx context.Context, r *Resolver, from Referrer, kind,
 		}
 		s.in.Includes = append(s.in.Includes, compile.IncludeInput{Include: *obj, Content: content})
 		return nil
-	case seclangv1alpha1.KindCRS:
-		obj := &seclangv1alpha1.CRS{}
-		if err := get(ctx, r.Client, seclangv1alpha1.KindCRS, namespace, name, obj); err != nil {
+	case wafv1alpha1.KindCRS:
+		obj := &wafv1alpha1.CRS{}
+		if err := get(ctx, r.Client, wafv1alpha1.KindCRS, namespace, name, obj); err != nil {
 			return err
 		}
 		s.crs = append(s.crs, CRSHit{
 			Object: *obj, RuleSetNamespace: from.Namespace, RuleSetName: from.Name,
 		})
 		return nil
-	case seclangv1alpha1.KindExclusion:
-		obj := &seclangv1alpha1.Exclusion{}
-		if err := get(ctx, r.Client, seclangv1alpha1.KindExclusion, namespace, name, obj); err != nil {
+	case wafv1alpha1.KindExclusion:
+		obj := &wafv1alpha1.Exclusion{}
+		if err := get(ctx, r.Client, wafv1alpha1.KindExclusion, namespace, name, obj); err != nil {
 			return err
 		}
 		s.exclusions = append(s.exclusions, *obj)
 		return nil
-	case seclangv1alpha1.KindRuleSet:
+	case wafv1alpha1.KindRuleSet:
 		if depth >= maxDepth {
 			return &Error{Reason: ReasonDepthExceeded, Message: fmt.Sprintf("RuleSet nesting is deeper than %d", maxDepth)}
 		}
-		obj := &seclangv1alpha1.RuleSet{}
-		if err := get(ctx, r.Client, seclangv1alpha1.KindRuleSet, namespace, name, obj); err != nil {
+		obj := &wafv1alpha1.RuleSet{}
+		if err := get(ctx, r.Client, wafv1alpha1.KindRuleSet, namespace, name, obj); err != nil {
 			return err
 		}
-		s.sets = append(s.sets, SetInfo{Kind: seclangv1alpha1.KindRuleSet, Namespace: namespace, Name: name, Labels: obj.Labels})
+		s.sets = append(s.sets, SetInfo{Kind: wafv1alpha1.KindRuleSet, Namespace: namespace, Name: name, Labels: obj.Labels})
 		s.stack = append(s.stack, id)
-		next := Referrer{Group: seclangv1alpha1.GroupName, Kind: seclangv1alpha1.KindRuleSet, Namespace: namespace, Name: name}
+		next := Referrer{Group: wafv1alpha1.GroupName, Kind: wafv1alpha1.KindRuleSet, Namespace: namespace, Name: name}
 		for _, child := range obj.Spec.RuleRefs {
 			if err := s.expand(ctx, r, next, child, depth+1, false); err != nil {
 				return err
@@ -309,13 +311,25 @@ func (s *state) expandOne(ctx context.Context, r *Resolver, from Referrer, kind,
 	}
 }
 
-func validateRef(from Referrer, ref seclangv1alpha1.ObjectRef, setOnly bool) error {
-	if ref.Group != seclangv1alpha1.GroupName {
-		return invalid("group %q is not %s", ref.Group, seclangv1alpha1.GroupName)
+func groupForKind(kind string) (string, bool) {
+	switch kind {
+	case seclangv1alpha1.KindSecRule, seclangv1alpha1.KindSecAction:
+		return seclangv1alpha1.GroupName, true
+	case wafv1alpha1.KindRuleSet, wafv1alpha1.KindInclude, wafv1alpha1.KindCRS, wafv1alpha1.KindExclusion:
+		return wafv1alpha1.GroupName, true
+	default:
+		return "", false
+	}
+}
+
+func validateRef(from Referrer, ref wafv1alpha1.ObjectRef, setOnly bool) error {
+	want, ok := groupForKind(ref.Kind)
+	if !ok || ref.Group != want {
+		return invalid("group %q does not match kind %s", ref.Group, ref.Kind)
 	}
 	switch ref.Kind {
-	case seclangv1alpha1.KindRuleSet:
-	case seclangv1alpha1.KindSecRule, seclangv1alpha1.KindSecAction, seclangv1alpha1.KindInclude, seclangv1alpha1.KindCRS, seclangv1alpha1.KindExclusion:
+	case wafv1alpha1.KindRuleSet:
+	case seclangv1alpha1.KindSecRule, seclangv1alpha1.KindSecAction, wafv1alpha1.KindInclude, wafv1alpha1.KindCRS, wafv1alpha1.KindExclusion:
 		if setOnly {
 			return invalid("ruleSetRefs kind %s is not a RuleSet", ref.Kind)
 		}
@@ -338,7 +352,7 @@ func validateRef(from Referrer, ref seclangv1alpha1.ObjectRef, setOnly bool) err
 	return nil
 }
 
-func targetNamespace(from Referrer, ref seclangv1alpha1.ObjectRef) (string, error) {
+func targetNamespace(from Referrer, ref wafv1alpha1.ObjectRef) (string, error) {
 	if ref.Namespace != "" {
 		return ref.Namespace, nil
 	}
@@ -424,7 +438,8 @@ func grantMatches(grant *gatewayv1.ReferenceGrant, from Referrer, kind, name str
 		return false
 	}
 	for _, dst := range grant.Spec.To {
-		if string(dst.Group) != seclangv1alpha1.GroupName || string(dst.Kind) != kind {
+		want, _ := groupForKind(kind)
+		if string(dst.Group) != want || string(dst.Kind) != kind {
 			continue
 		}
 		if dst.Name != nil && string(*dst.Name) != name {
@@ -458,8 +473,8 @@ func (r *Resolver) listNames(ctx context.Context, kind, namespace string, select
 				names = append(names, item.Name)
 			}
 		}
-	case seclangv1alpha1.KindInclude:
-		var list seclangv1alpha1.IncludeList
+	case wafv1alpha1.KindInclude:
+		var list wafv1alpha1.IncludeList
 		if err := r.Client.List(ctx, &list, client.InNamespace(namespace)); err != nil {
 			return nil, err
 		}
@@ -468,8 +483,8 @@ func (r *Resolver) listNames(ctx context.Context, kind, namespace string, select
 				names = append(names, item.Name)
 			}
 		}
-	case seclangv1alpha1.KindCRS:
-		var list seclangv1alpha1.CRSList
+	case wafv1alpha1.KindCRS:
+		var list wafv1alpha1.CRSList
 		if err := r.Client.List(ctx, &list, client.InNamespace(namespace)); err != nil {
 			return nil, err
 		}
@@ -478,8 +493,8 @@ func (r *Resolver) listNames(ctx context.Context, kind, namespace string, select
 				names = append(names, item.Name)
 			}
 		}
-	case seclangv1alpha1.KindRuleSet:
-		var list seclangv1alpha1.RuleSetList
+	case wafv1alpha1.KindRuleSet:
+		var list wafv1alpha1.RuleSetList
 		if err := r.Client.List(ctx, &list, client.InNamespace(namespace)); err != nil {
 			return nil, err
 		}
@@ -488,8 +503,8 @@ func (r *Resolver) listNames(ctx context.Context, kind, namespace string, select
 				names = append(names, item.Name)
 			}
 		}
-	case seclangv1alpha1.KindExclusion:
-		var list seclangv1alpha1.ExclusionList
+	case wafv1alpha1.KindExclusion:
+		var list wafv1alpha1.ExclusionList
 		if err := r.Client.List(ctx, &list, client.InNamespace(namespace)); err != nil {
 			return nil, err
 		}
@@ -524,7 +539,7 @@ func ready(conds []metav1.Condition) bool {
 	return apimeta.IsStatusConditionTrue(conds, "Ready")
 }
 
-func includeContent(ctx context.Context, c client.Client, namespace string, inc seclangv1alpha1.Include) (string, error) {
+func includeContent(ctx context.Context, c client.Client, namespace string, inc wafv1alpha1.Include) (string, error) {
 	if inc.Spec.ConfigMapRef == nil {
 		return "", nil
 	}

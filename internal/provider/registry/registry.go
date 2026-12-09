@@ -25,7 +25,7 @@ import (
 )
 
 // Registry maps a provider name to an implementation.
-// There is no SecLangPolicy field for the name. The controller asks for envoygateway.
+// There is no WAFPolicy field for the name. The controller asks for envoygateway.
 type Registry struct {
 	providers map[string]provider.Provider
 }
