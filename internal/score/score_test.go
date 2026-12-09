@@ -45,8 +45,8 @@ func TestPerfectPosture(t *testing.T) {
 		Spec: wafv1alpha1.ProtectionSpec{
 			Mode: "Blocking", Inspection: "Full",
 			RequestBodyAccess: &req, ResponseBodyAccess: &resp,
-			CRS: &seclangv1alpha1.CRSSpec{Paranoia: 4},
 		},
+		CRS:  &seclangv1alpha1.CRSSpec{Paranoia: 4},
 		Sets: []Included{{Kind: seclangv1alpha1.KindRuleSet, Name: "baseline"}},
 	})
 	// 45+15+10+8+7+15 = 100
@@ -61,8 +61,8 @@ func TestImmichPosture(t *testing.T) {
 		Spec: wafv1alpha1.ProtectionSpec{
 			Mode: "Blocking", Inspection: "Full",
 			RequestBodyAccess: &req, ResponseBodyAccess: &resp,
-			CRS: &seclangv1alpha1.CRSSpec{Paranoia: 4},
 		},
+		CRS:  &seclangv1alpha1.CRSSpec{Paranoia: 4},
 		Sets: []Included{{Kind: seclangv1alpha1.KindRuleSet, Namespace: "waf-system", Name: "baseline", Labels: map[string]string{"kubewaf.io/tier": "baseline"}}},
 		Exclusions: []seclangv1alpha1.Exclusion{
 			tagExclusion("waf-system", "session-a-cookie", []string{"attack-sqli"}, []string{"REQUEST_COOKIES:Session-A"}, nil),
@@ -102,12 +102,14 @@ func TestImmichPosture(t *testing.T) {
 }
 
 func TestRangeRemovalAndTargetDigits(t *testing.T) {
-	got := Compute(Input{Spec: wafv1alpha1.ProtectionSpec{
-		PostDirectives: []string{
-			"SecRuleRemoveById 920000-920002",
-			`SecRuleUpdateTargetById 941100 "!ARGS:param2"`,
-		},
-	}})
+	action := seclangv1alpha1.SecAction{Spec: seclangv1alpha1.SecActionSpec{
+		Metadata: seclangv1alpha1.Metadata{ID: 1, Phase: 1},
+		Actions: &seclangv1alpha1.Actions{NonDisruptive: []seclangv1alpha1.NonDisruptiveAction{
+			{Type: seclangv1alpha1.Ctl, Value: "ruleRemoveById=920000-920002"},
+			{Type: seclangv1alpha1.Ctl, Value: "ruleRemoveTargetById=941100;!ARGS:param2"},
+		}},
+	}}
+	got := Compute(Input{Actions: []seclangv1alpha1.SecAction{action}})
 	ids := map[int32]bool{}
 	for _, f := range got.Findings {
 		if f.RuleID != nil {
@@ -177,7 +179,7 @@ func TestCRSTuningFindings(t *testing.T) {
 	inbound, outbound, sampling := int32(12), int32(4), int32(80)
 	critical, maxArgs := int32(3), int32(256)
 	skip, override := true, true
-	got := Compute(Input{Spec: wafv1alpha1.ProtectionSpec{CRS: &seclangv1alpha1.CRSSpec{
+	got := Compute(Input{CRS: &seclangv1alpha1.CRSSpec{
 		InboundAnomalyThreshold:      &inbound,
 		OutboundAnomalyThreshold:     &outbound,
 		SamplingPercentage:           &sampling,
@@ -189,7 +191,7 @@ func TestCRSTuningFindings(t *testing.T) {
 		AllowMethodOverrideParameter: &override,
 		EarlyBlocking:                &skip,
 		ValidateUTF8Encoding:         boolPtr(false),
-	}}})
+	}})
 	// inbound 12 is 7 over the default 5, so the middle band. outbound 4 is the default.
 	if pointsFor(got, "inbound anomaly threshold 12") != int32(-Weights.ThresholdMid) {
 		t.Fatalf("inbound %+v", got.Findings)
@@ -246,7 +248,7 @@ func contains(s, part string) bool {
 
 func TestCRSOverrideFindings(t *testing.T) {
 	higher := Compute(Input{
-		Spec:      wafv1alpha1.ProtectionSpec{CRS: &seclangv1alpha1.CRSSpec{Paranoia: 4}},
+		CRS:       &seclangv1alpha1.CRSSpec{Paranoia: 4},
 		CRSWinner: "buttah-cloud-prod/immich-crs",
 		Overridden: []OverriddenCRS{{
 			Namespace: "waf-system", Name: "baseline-crs", Paranoia: 2,
@@ -259,8 +261,8 @@ func TestCRSOverrideFindings(t *testing.T) {
 		t.Fatalf("raising paranoia was penalized: %+v", higher.Findings)
 	}
 	lower := Compute(Input{
-		Spec:      wafv1alpha1.ProtectionSpec{CRS: &seclangv1alpha1.CRSSpec{Paranoia: 2}},
-		CRSWinner: "spec.crs",
+		CRS:       &seclangv1alpha1.CRSSpec{Paranoia: 2},
+		CRSWinner: "app/low-crs",
 		Overridden: []OverriddenCRS{{
 			Namespace: "waf-system", Name: "baseline-crs", Paranoia: 4,
 		}},
@@ -268,7 +270,7 @@ func TestCRSOverrideFindings(t *testing.T) {
 	if pointsFor(lower, "CRS paranoia decreased versus waf-system/baseline-crs") != int32(-Weights.ParanoiaDecrease) {
 		t.Fatalf("%+v", lower.Findings)
 	}
-	if pointsFor(lower, "CRSOverridden waf-system/baseline-crs by spec.crs") != 0 || !hasReason(lower, "CRSOverridden waf-system/baseline-crs by spec.crs") {
+	if pointsFor(lower, "CRSOverridden waf-system/baseline-crs by app/low-crs") != 0 || !hasReason(lower, "CRSOverridden waf-system/baseline-crs by app/low-crs") {
 		t.Fatalf("%+v", lower.Findings)
 	}
 }

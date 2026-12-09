@@ -35,15 +35,16 @@ type ProtectionInput struct {
 	Actions   []seclangv1alpha1.SecAction
 	Includes  []IncludeInput
 	// RuleSetRules, RuleSetActions, and RuleSetIncludes come from ruleSetRefs.
-	// They are emitted after the pseudo-header exclusion and before postDirectives.
+	// They are emitted after the pseudo-header exclusion and before exclusions.
 	RuleSetRules    []seclangv1alpha1.SecRule
 	RuleSetActions  []seclangv1alpha1.SecAction
 	RuleSetIncludes []IncludeInput
 	// Exclusions come from ruleSetRefs and same-namespace customRules.
 	Exclusions []seclangv1alpha1.Exclusion
-	// CRSWinner is "spec.crs" or "namespace/name" after precedence.
-	// CRSOverridden are the CRS objects that winner replaced. Their setvars
-	// are not emitted; Spec.CRS is already the winner.
+	// CRS is the winning CRS object. Nil uses paranoia 1 and the CRS defaults.
+	// CRSWinner is "namespace/name". CRSOverridden lost precedence. Their
+	// setvars are not emitted.
+	CRS           *seclangv1alpha1.CRSSpec
 	CRSWinner     string
 	CRSOverridden []CRSNote
 }
@@ -66,27 +67,21 @@ func BuildProtection(in ProtectionInput) (Bundle, error) {
 	if err != nil {
 		return Bundle{}, err
 	}
-	post, err := postLines(in.Spec.PostDirectives)
-	if err != nil {
-		return Bundle{}, err
-	}
 	ruleLate, err := ruleSetLines(in)
 	if err != nil {
 		return Bundle{}, err
 	}
-	// Generated exclusion lines are not postDirectives. The 64-line cap is the
-	// CRD max on that field. Order still covers ruleset removals, exclusions, and postDirectives.
-	if err := checkExclusionOrder(append(append(append([]string{}, ruleLate...), late...), post...)); err != nil {
+	if err := checkExclusionOrder(append(append([]string{}, ruleLate...), late...)); err != nil {
 		return Bundle{}, err
 	}
-	lines := append(late, post...)
+	lines := late
 	engine := "On"
 	if orString(in.Spec.Mode, "Blocking") == "DetectionOnly" {
 		engine = "DetectionOnly"
 	} else if orString(in.Spec.Mode, "Blocking") != "Blocking" {
 		return Bundle{}, fmt.Errorf("mode must be Blocking or DetectionOnly")
 	}
-	action, err := paranoiaAction(in.Spec.CRS)
+	action, err := paranoiaAction(in.CRS)
 	if err != nil {
 		return Bundle{}, err
 	}
@@ -307,44 +302,6 @@ func ParseProtection(bundle Bundle) error {
 		}
 	}
 	return checkExclusionOrder(exclusions)
-}
-
-// ProtectionLines returns the SecLang lines a Protection emits besides selected objects.
-// The webhook parses the setup action and postDirectives. Removal lines are
-// checked for shape here; Coraza cannot resolve them without the CRS loaded.
-func ProtectionLines(spec wafv1alpha1.ProtectionSpec) ([]string, error) {
-	action, err := paranoiaAction(spec.CRS)
-	if err != nil {
-		return nil, err
-	}
-	text, err := EmitAction(&action)
-	if err != nil {
-		return nil, err
-	}
-	lines, err := postLines(spec.PostDirectives)
-	if err != nil {
-		return nil, err
-	}
-	if err := checkExclusionOrder(lines); err != nil {
-		return nil, err
-	}
-	return append([]string{text}, lines...), nil
-}
-
-// postLines checks postDirectives shape. The cap matches the CRD MaxItems.
-// Generated Exclusion lines are not counted here.
-func postLines(extra []string) ([]string, error) {
-	var lines []string
-	for _, line := range extra {
-		if strings.TrimSpace(line) == "" || strings.ContainsAny(line, "\n\r") {
-			return nil, fmt.Errorf("postDirectives entries must be single lines")
-		}
-		lines = append(lines, line)
-	}
-	if len(lines) > 64 {
-		return nil, fmt.Errorf("postDirectives has more than 64 lines")
-	}
-	return lines, nil
 }
 
 func splitExclusions(items []seclangv1alpha1.Exclusion, now time.Time) (early, late []string, err error) {

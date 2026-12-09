@@ -2,10 +2,10 @@
 # Protection always emits Include @crs-setup.conf and Include @owasp_crs/*.conf.
 # The same bundle as a RuleSet is config/samples/seclang/crs.yaml, which
 # hack/local-e2e.sh --crs applies. Do not apply both to HTTPRoute backend.
-# Paranoia 1 is the default. One critical finding scores 5, and the CRS inbound
-# threshold stays at that default, so these probes block: SQLi, XSS, path
-# traversal, and a scanner User-Agent. Inspection stays RequestOnly because
-# those checks are request phases.
+# With no CRS object, paranoia is 1 and the inbound threshold stays at the CRS
+# default of 5, so these probes block: SQLi, XSS, path traversal, and a scanner
+# User-Agent. A CRS object named by a RuleSet changes that setup. Inspection
+# stays RequestOnly because those checks are request phases.
 # Apply with: kubectl apply -f config/samples/waf/crs.yaml
 apiVersion: waf.kubewaf.io/v1alpha1
 kind: Protection
@@ -21,9 +21,3 @@ spec:
   inspection: RequestOnly
   requestBodyAccess: true
   responseBodyAccess: false
-  crs:
-    paranoia: 1
-    # paranoia: 2
-    # inboundAnomalyThreshold: 5
-    # outboundAnomalyThreshold: 4
-    # Removals and retargets are an Exclusion. See docs/exclusions.md.

@@ -16,9 +16,7 @@ spec:
       name: eg
   mode: Blocking
   inspection: RequestOnly
-  crs:
-    paranoia: 2
-    inboundAnomalyThreshold: 5
+  # Paranoia and the other CRS setup fields live on a CRS object named by a RuleSet.
   # Removals and target updates are Exclusion objects. See docs/exclusions.md.
   customRules:
     - kind: SecRule

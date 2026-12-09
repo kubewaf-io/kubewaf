@@ -10,8 +10,6 @@ spec:
       name: eg
   mode: Blocking
   inspection: RequestOnly
-  crs:
-    paranoia: 1
   customRules:
     - kind: SecRule
       name: block-sqlmap

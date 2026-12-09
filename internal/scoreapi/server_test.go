@@ -83,12 +83,20 @@ func TestBaselineRuleSetScores100(t *testing.T) {
 		Spec: wafv1alpha1.ProtectionSpec{
 			Mode: "Blocking", Inspection: "Full",
 			RequestBodyAccess: &req, ResponseBodyAccess: &resp,
-			CRS:         &seclangv1alpha1.CRSSpec{Paranoia: 4},
 			RuleSetRefs: []seclangv1alpha1.ObjectRef{{Group: seclangv1alpha1.GroupName, Kind: seclangv1alpha1.KindRuleSet, Name: "baseline"}},
 		},
 	}
-	set := &seclangv1alpha1.RuleSet{ObjectMeta: metav1.ObjectMeta{Name: "baseline", Namespace: "app"}}
-	srv := &Server{Client: testClient(t, set)}
+	set := &seclangv1alpha1.RuleSet{
+		ObjectMeta: metav1.ObjectMeta{Name: "baseline", Namespace: "app"},
+		Spec: seclangv1alpha1.RuleSetSpec{RuleRefs: []seclangv1alpha1.ObjectRef{{
+			Group: seclangv1alpha1.GroupName, Kind: seclangv1alpha1.KindCRS, Name: "pl4",
+		}}},
+	}
+	crs := &seclangv1alpha1.CRS{
+		ObjectMeta: metav1.ObjectMeta{Name: "pl4", Namespace: "app"},
+		Spec:       seclangv1alpha1.CRSSpec{Paranoia: 4},
+	}
+	srv := &Server{Client: testClient(t, set, crs)}
 	raw, err := json.Marshal(obj)
 	if err != nil {
 		t.Fatal(err)

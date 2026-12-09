@@ -25,6 +25,7 @@ import (
 	egv1a1 "github.com/envoyproxy/gateway/api/v1alpha1"
 	seclangv1alpha1 "github.com/kubewaf-io/kubewaf/api/seclang/v1alpha1"
 	wafv1alpha1 "github.com/kubewaf-io/kubewaf/api/waf/v1alpha1"
+	"github.com/kubewaf-io/kubewaf/internal/resolve"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -116,7 +117,6 @@ func TestProtectionRuleSetRefs(t *testing.T) {
 	obj := protection("immich")
 	obj.Spec.CustomRules = nil
 	obj.Spec.RateLimit = nil
-	obj.Spec.CRS = &seclangv1alpha1.CRSSpec{Paranoia: 4}
 	obj.Spec.CustomRules = []seclangv1alpha1.RuleSelector{{Kind: "Exclusion", Name: "strict-chars"}}
 	obj.Spec.RuleSetRefs = []seclangv1alpha1.ObjectRef{{
 		Group: seclangv1alpha1.GroupName, Kind: seclangv1alpha1.KindRuleSet, Name: "baseline",
@@ -194,7 +194,6 @@ func TestProtectionCRSPrecedence(t *testing.T) {
 	obj := protection("immich")
 	obj.Spec.CustomRules = nil
 	obj.Spec.RateLimit = nil
-	obj.Spec.CRS = nil
 	obj.Spec.RuleSetRefs = []seclangv1alpha1.ObjectRef{{
 		Group: seclangv1alpha1.GroupName, Kind: seclangv1alpha1.KindRuleSet, Name: "media",
 	}}
@@ -227,11 +226,28 @@ func TestProtectionCRSPrecedence(t *testing.T) {
 		t.Fatalf("score should use paranoia 4, got %+v findings %+v", got.Status.Score, got.Status.Findings)
 	}
 
+	other := crs.DeepCopy()
+	other.Name = "other"
+	other.ResourceVersion = ""
+	other.UID = ""
+	tie := set.DeepCopy()
+	tie.Name = "tie"
+	tie.ResourceVersion = ""
+	tie.UID = ""
+	tie.Spec.RuleRefs = append(tie.Spec.RuleRefs, seclangv1alpha1.ObjectRef{
+		Group: seclangv1alpha1.GroupName, Kind: seclangv1alpha1.KindCRS, Name: "other",
+	})
+	if err := c.Create(ctx, other); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Create(ctx, tie); err != nil {
+		t.Fatal(err)
+	}
 	conflict := obj.DeepCopy()
 	conflict.Name = "both"
 	conflict.ResourceVersion = ""
 	conflict.UID = ""
-	conflict.Spec.CRS = &seclangv1alpha1.CRSSpec{Paranoia: 1}
+	conflict.Spec.RuleSetRefs[0].Name = "tie"
 	if err := c.Create(ctx, conflict); err != nil {
 		t.Fatal(err)
 	}
@@ -242,21 +258,9 @@ func TestProtectionCRSPrecedence(t *testing.T) {
 		t.Fatal(err)
 	}
 	cond := meta.FindStatusCondition(got.Status.Conditions, conditionRulesResolved)
-	if cond == nil || cond.Status != metav1.ConditionTrue || !strings.Contains(cond.Message, "spec.crs overrode default/crs-pl4-media") {
-		t.Fatalf("override message %+v", cond)
+	if cond == nil || cond.Reason != resolve.ReasonCRSConflict {
+		t.Fatalf("two CRS objects %+v", cond)
 	}
-	if !findingReason(got, "CRSOverridden default/crs-pl4-media by spec.crs") {
-		t.Fatalf("findings %+v", got.Status.Findings)
-	}
-}
-
-func findingReason(obj *wafv1alpha1.Protection, reason string) bool {
-	for _, f := range obj.Status.Findings {
-		if f.Reason == reason {
-			return true
-		}
-	}
-	return false
 }
 
 func newProtectionReconciler(c client.Client) *ProtectionReconciler {
@@ -271,7 +275,6 @@ func protection(name string) *wafv1alpha1.Protection {
 				Group: "gateway.networking.k8s.io", Kind: "Gateway", Name: "eg",
 			}},
 			Mode: "Blocking",
-			CRS:  &seclangv1alpha1.CRSSpec{Paranoia: 1},
 			CustomRules: []seclangv1alpha1.RuleSelector{{
 				Kind: "SecRule", Name: "block-sqlmap",
 			}},

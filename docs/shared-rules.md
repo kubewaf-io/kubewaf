@@ -73,15 +73,14 @@ Appending `from` entries onto one shared grant is the other shape. A per-namespa
 
 Precedence, highest first:
 
-1. Inline `Protection.spec.crs`.
-2. A `CRS` reached through a `RuleSet` in the Protection's own namespace.
-3. A `CRS` reached through a `RuleSet` in another namespace (that hop needs a ReferenceGrant).
+1. A `CRS` reached through a `RuleSet` in the Protection's own namespace.
+2. A `CRS` reached through a `RuleSet` in another namespace (that hop needs a ReferenceGrant).
 
-The RuleSet that names the `CRS` decides the level. The namespace of the `CRS` object does not. The winner replaces every lower source entirely: fields are not merged, and only the winner's setvars are emitted before `Include @owasp_crs`. `CRSConflict` is reserved for two `CRS` objects that tie at the highest present level. Inline `spec.crs` does not tie with a `CRS` object; it wins.
+The RuleSet that names the `CRS` decides the level. The namespace of the `CRS` object does not. The winner replaces every lower source entirely: fields are not merged, and only the winner's setvars are emitted before `Include @owasp_crs`. `CRSConflict` is reserved for two `CRS` objects that tie at the highest present level. No `CRS` object means paranoia 1 and the CRS defaults.
 
-The sample puts `baseline-crs` (paranoia 2) on `waf-system/baseline` and `immich-crs` (paranoia 4) on `buttah-cloud-prod/immich`. The Protection names both RuleSets and does not set `spec.crs`, so `immich-crs` wins and `baseline-crs` is overridden. `status.conditions` `RulesResolved` says which source won. `status.findings` has one `CRSOverridden namespace/name by winner` line per replaced object, with 0 points. If the winner's paranoia is lower than an overridden object's paranoia, that object also adds a finding worth -2 (`Weights.ParanoiaDecrease`). Raising paranoia does not cost points.
+The sample puts `baseline-crs` (paranoia 2) on `waf-system/baseline` and `immich-crs` (paranoia 4) on `buttah-cloud-prod/immich`. The Protection names both RuleSets, so `immich-crs` wins and `baseline-crs` is overridden. `status.conditions` `RulesResolved` says which source won. `status.findings` has one `CRSOverridden namespace/name by winner` line per replaced object, with 0 points. If the winner's paranoia is lower than an overridden object's paranoia, that object also adds a finding worth -2 (`Weights.ParanoiaDecrease`). Raising paranoia does not cost points.
 
-The score uses the winning setup, so a Protection with only a referenced CRS is scored as if those fields were inline. `paranoia` is the blocking level in the score. A higher `detectionParanoia` does not add points.
+The score uses the winning setup. `paranoia` is the blocking level in the score. A higher `detectionParanoia` does not add points.
 
 ## Order
 
@@ -91,11 +90,10 @@ For a Protection the bundle is:
 2. `Include @owasp_crs/*.conf`.
 3. The built-in pseudo-header exclusion (`SecRuleUpdateTargetByTag OWASP_CRS` for `:path`, `:authority`, `:method`, and `:scheme`).
 4. `ruleSetRefs`, in list order. Selector matches inside a set are sorted by name.
-5. Unscoped `Exclusion` directives (remove or retarget), then `postDirectives`.
-6. `postDirectives`.
-7. The phase-5 summary rule.
+5. Unscoped `Exclusion` directives (remove or retarget).
+6. The phase-5 summary rule.
 
-Presets belong in step 4, so they can exclude a CRS target after the pseudo-header line and before an app's own `postDirectives`. `customRules` stay with the other AfterCRS objects, ahead of the pseudo-header line. At most 16 `ruleSetRefs`.
+Presets belong in step 4, so they can exclude a CRS target after the pseudo-header line. `customRules` stay with the other AfterCRS objects, ahead of the pseudo-header line. At most 16 `ruleSetRefs`. Raw SecLang after the bundle is `SecPolicy.spec.postDirectives`.
 
 An unconditional `SecAction` whose only `ctl` actions are `ruleRemoveById`, `ruleRemoveByTag`, `ruleRemoveTargetById`, or `ruleRemoveTargetByTag` is emitted as the matching `SecRuleRemove*` or `SecRuleUpdateTarget*` directive. That runs when the config is compiled, so it still skips a phase-1 CRS rule such as 921230. A `SecRule` that matches `REQUEST_FILENAME` and then runs `ctl` stays a rule: the exclusion applies only on that path, and only to rules in a later phase.
 
@@ -162,7 +160,7 @@ topk(20, kubewaf_protection_score)
 
 kubeWAF does not ship a cluster policy CRD. A tenant floor is a Kyverno `ClusterPolicy` on `Protection`. This is not a chart template. Install Kyverno yourself and apply the policy.
 
-Admission can require `spec.mode: Blocking` and inline `spec.crs.paranoia >= 2`. The namespace selector is `projectcapsule.dev/tenant: buttah-cloud`. An omitted mode is treated as `Blocking`. An omitted `spec.crs` is not treated as paranoia 1: that Protection takes its settings from a `CRS` object, which the second policy checks. An inline paranoia below 2 is still denied. Exclusions are a separate object; the company rules for them are in [exclusions.md](exclusions.md).
+Admission can require `spec.mode: Blocking`. The namespace selector is `projectcapsule.dev/tenant: buttah-cloud`. An omitted mode is treated as `Blocking`. Paranoia is not a field on Protection. The second policy is the floor on the `CRS` object a RuleSet names. Exclusions are a separate object; the company rules for them are in [exclusions.md](exclusions.md).
 
 ```yaml
 apiVersion: kyverno.io/v1
@@ -186,16 +184,13 @@ spec:
                     values:
                       - buttah-cloud
       validate:
-        message: Protections in this tenant must set mode Blocking and crs.paranoia >= 2.
+        message: Protections in this tenant must set mode Blocking.
         deny:
           conditions:
             any:
               - key: "{{ request.object.spec.mode || 'Blocking' }}"
                 operator: NotEquals
                 value: Blocking
-              - key: "{{ request.object.spec.crs.paranoia || `2` }}"
-                operator: LessThan
-                value: 2
 ```
 
 Optional: append the baseline `RuleSet` when it is not already listed. Delete this rule if app teams should opt in themselves. `ruleSetRefs` must already be an array; when it is absent, use `op: add` on `/spec/ruleSetRefs` with a one-element array instead of `/-`.
@@ -229,7 +224,7 @@ Optional: append the baseline `RuleSet` when it is not already listed. Delete th
               namespace: waf-system
 ```
 
-Validate a `CRS` object in an app namespace. `|| `2`` above lets a Protection with no `spec.crs` through the inline check, because that Protection takes the winning `CRS` object. This policy is the floor on that object. It matches namespaces labeled `projectcapsule.dev/tenant`, so an app override cannot drop below paranoia 2. `waf-system` is not labeled, and the platform baseline stays whatever that namespace sets.
+Validate a `CRS` object in an app namespace. This policy is the paranoia floor. It matches namespaces labeled `projectcapsule.dev/tenant`, so an app override cannot drop below paranoia 2. `waf-system` is not labeled, and the platform baseline stays whatever that namespace sets.
 
 ```yaml
 apiVersion: kyverno.io/v1

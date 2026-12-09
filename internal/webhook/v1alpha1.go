@@ -237,9 +237,6 @@ func (v *ProtectionV1Alpha1) ValidateDelete(_ context.Context, _ *wafv1alpha1.Pr
 }
 
 func (v *ProtectionV1Alpha1) admit(ctx context.Context, obj *wafv1alpha1.Protection) error {
-	if err := admitProtection(obj); err != nil {
-		return err
-	}
 	return v.admitRuleSetRefs(ctx, obj)
 }
 
@@ -251,7 +248,7 @@ func (v *ProtectionV1Alpha1) admitRuleSetRefs(ctx context.Context, obj *wafv1alp
 		Group: "waf.kubewaf.io", Kind: "Protection", Namespace: obj.Namespace, Name: obj.Name,
 	}, obj.Spec.RuleSetRefs)
 	if err == nil {
-		if _, crsErr := resolve.SelectCRS(obj.Namespace, obj.Spec.CRS, exp.CRS); crsErr != nil {
+		if _, crsErr := resolve.SelectCRS(obj.Namespace, exp.CRS); crsErr != nil {
 			return invalidValue("waf.kubewaf.io", "Protection", obj.Name, field.NewPath("spec").Child("crs"), resolve.ReasonCRSConflict, crsErr)
 		}
 		return nil
@@ -266,26 +263,6 @@ func (v *ProtectionV1Alpha1) admitRuleSetRefs(ctx context.Context, obj *wafv1alp
 		return nil
 	}
 	return invalidValue("waf.kubewaf.io", "Protection", obj.Name, field.NewPath("spec").Child("ruleSetRefs"), re.Reason, err)
-}
-
-func admitProtection(obj *wafv1alpha1.Protection) error {
-	if err := compile.ValidateCRSSpec(obj.Spec.CRS); err != nil {
-		return invalidGroup("waf.kubewaf.io", "Protection", obj.Name, field.NewPath("spec").Child("crs"), err)
-	}
-	if err := admitPostDirectives("waf.kubewaf.io", "Protection", obj.Name, obj.Spec.PostDirectives); err != nil {
-		return err
-	}
-	lines, err := compile.ProtectionLines(obj.Spec)
-	if err != nil {
-		return invalidGroup("waf.kubewaf.io", "Protection", obj.Name, field.NewPath("spec"), err)
-	}
-	if len(lines) == 0 {
-		return nil
-	}
-	if err := compile.Parse(lines[0]); err != nil {
-		return invalidGroup("waf.kubewaf.io", "Protection", obj.Name, field.NewPath("spec").Child("crs"), err)
-	}
-	return nil
 }
 
 func admitPostDirectives(group, kind, name string, lines []string) error {

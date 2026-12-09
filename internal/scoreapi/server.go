@@ -106,6 +106,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		Rules:      append(append([]seclangv1alpha1.SecRule{}, in.Rules...), in.RuleSetRules...),
 		Actions:    append(append([]seclangv1alpha1.SecAction{}, in.Actions...), in.RuleSetActions...),
 		Exclusions: in.Exclusions,
+		CRS:        in.CRS,
 		CRSWinner:  in.CRSWinner,
 		Overridden: overridden(in.CRSOverridden),
 	})

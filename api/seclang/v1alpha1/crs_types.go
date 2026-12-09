@@ -18,14 +18,13 @@ package v1alpha1
 
 import metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-// CRS is a reusable CRS setup. A RuleSet names it. When several sources set
-// CRS tuning for one Protection, the highest precedence wins and replaces
-// the others entirely. Precedence is inline Protection.spec.crs, then a CRS
-// reached through a RuleSet in the Protection's namespace, then a CRS reached
-// through a RuleSet in another namespace. The RuleSet that names the CRS
-// decides that level, not the namespace of the CRS object. Two CRS objects
-// at the winning level are a conflict. Only the winner's setvars are emitted
-// before Include @owasp_crs.
+// CRS is a reusable CRS setup. A RuleSet names it. When several CRS objects
+// are reached for one Protection, the highest precedence wins and replaces
+// the others entirely. Precedence is a CRS reached through a RuleSet in the
+// Protection's namespace, then a CRS reached through a RuleSet in another
+// namespace. The RuleSet that names the CRS decides that level, not the
+// namespace of the CRS object. Two CRS objects at the winning level are a
+// conflict. Only the winner's setvars are emitted before Include @owasp_crs.
 // +kubebuilder:object:root=true
 // +kubebuilder:resource:path=crs,scope=Namespaced,shortName=crsc,categories=waf;security
 // +kubebuilder:printcolumn:name="Paranoia",type=integer,JSONPath=`.spec.paranoia`
@@ -38,7 +37,7 @@ type CRS struct {
 	Spec CRSSpec `json:"spec"`
 }
 
-// CRSSpec is the CRS 4.25 setup shared by a CRS object and Protection.spec.crs.
+// CRSSpec is the CRS 4.25 setup on a CRS object.
 // Each field maps to one tx variable from crs-setup.conf.example. Unset fields
 // keep the CRS default and are not emitted. tx.executing_paranoia_level is not
 // a CRS 4.25 variable. See docs/crs.md.

@@ -59,8 +59,8 @@ type Input struct {
 	// Matched Exclusions land here so a phase-1 ctl runs before CRS rules.
 	Early []string
 	// Late is SecLang inserted after the pseudo-header exclusion and before
-	// postDirectives. Protection ruleSetRefs land here so a preset can exclude
-	// a CRS target that the exclusion line has already narrowed.
+	// the trailing directives. Protection ruleSetRefs land here. Unscoped
+	// Exclusion lines, and a SecPolicy's postDirectives, follow them.
 	Late []string
 }
 

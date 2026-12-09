@@ -21,7 +21,6 @@ import (
 	"testing"
 
 	seclangv1alpha1 "github.com/kubewaf-io/kubewaf/api/seclang/v1alpha1"
-	wafv1alpha1 "github.com/kubewaf-io/kubewaf/api/waf/v1alpha1"
 )
 
 func TestCRSSetvars(t *testing.T) {
@@ -30,7 +29,7 @@ func TestCRSSetvars(t *testing.T) {
 	maxArgs, fileSize := int32(300), int32(2048)
 	bundle, err := BuildProtection(ProtectionInput{
 		Namespace: "app", Name: "edge",
-		Spec: wafv1alpha1.ProtectionSpec{CRS: &seclangv1alpha1.CRSSpec{
+		CRS: &seclangv1alpha1.CRSSpec{
 			Paranoia:                          2,
 			AnomalyScores:                     &seclangv1alpha1.AnomalyScores{Critical: &critical},
 			EarlyBlocking:                     &early,
@@ -49,7 +48,7 @@ func TestCRSSetvars(t *testing.T) {
 			AllowMethodOverrideParameter:      &early,
 			EnableDefaultCollections:          &early,
 			SkipResponseAnalysis:              &skip,
-		}},
+		},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -101,7 +100,7 @@ func TestCRSInjectionRejected(t *testing.T) {
 		}
 		if _, err := BuildProtection(ProtectionInput{
 			Namespace: "app", Name: "edge",
-			Spec: wafv1alpha1.ProtectionSpec{CRS: &spec},
+			CRS: &spec,
 		}); err == nil {
 			t.Fatalf("compiled %+v", spec)
 		}

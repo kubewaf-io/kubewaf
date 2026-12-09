@@ -101,44 +101,6 @@ func TestV1Alpha1IncludeAndPolicy(t *testing.T) {
 	}
 }
 
-func TestProtectionPostDirectivesDoNotNeedCRS(t *testing.T) {
-	obj := &wafv1alpha1.Protection{
-		ObjectMeta: metav1.ObjectMeta{Name: "immich", Namespace: "buttah-cloud-prod"},
-		Spec: wafv1alpha1.ProtectionSpec{
-			TargetRefs: []gatewayv1.LocalPolicyTargetReference{{
-				Group: "gateway.networking.k8s.io", Kind: "HTTPRoute", Name: "immich",
-			}},
-			CRS: &seclangv1alpha1.CRSSpec{Paranoia: 4},
-			PostDirectives: []string{
-				`SecRuleUpdateTargetByTag attack-sqli "!REQUEST_COOKIES:Session-A"`,
-				`SecRuleUpdateTargetById 942120 "!ARGS:c"`,
-				`SecRuleUpdateTargetById 920274 "!REQUEST_HEADERS::path"`,
-				`SecAction "id:100,phase:1,pass,nolog,ctl:ruleRemoveById=942120"`,
-			},
-		},
-	}
-	if _, err := (&ProtectionV1Alpha1{}).ValidateCreate(t.Context(), obj); err != nil {
-		t.Fatal(err)
-	}
-
-	bad := obj.DeepCopy()
-	bad.Spec.PostDirectives = []string{`SecRuleUpdateTargetById nope "!ARGS:c"`}
-	_, err := (&ProtectionV1Alpha1{}).ValidateCreate(t.Context(), bad)
-	if err == nil || !strings.Contains(err.Error(), `SecRuleUpdateTargetById nope "!ARGS:c"`) {
-		t.Fatalf("error should quote the directive, got %v", err)
-	}
-
-	ordered := obj.DeepCopy()
-	ordered.Spec.PostDirectives = []string{
-		"SecRuleRemoveById 942120",
-		`SecRuleUpdateTargetById 942120 "!ARGS:c"`,
-	}
-	_, err = (&ProtectionV1Alpha1{}).ValidateCreate(t.Context(), ordered)
-	if err == nil || !strings.Contains(err.Error(), "follows SecRuleRemoveById") {
-		t.Fatalf("update after remove: %v", err)
-	}
-}
-
 func TestProtectionRuleSetRefs(t *testing.T) {
 	rule := readyWebhookRule("waf-security", "block-scanners", 910001)
 	set := &seclangv1alpha1.RuleSet{
@@ -199,10 +161,9 @@ func TestProtectionRuleSetRefs(t *testing.T) {
 	both := obj.DeepCopy()
 	both.Namespace = "waf-security"
 	both.Spec.RuleSetRefs[0].Namespace = ""
-	both.Spec.CRS = &seclangv1alpha1.CRSSpec{Paranoia: 1}
 	v.Client = webhookClient(t, rule, withCRS, crs)
 	if _, err := v.ValidateCreate(t.Context(), both); err != nil {
-		t.Fatalf("inline wins over a CRS object: %v", err)
+		t.Fatalf("one CRS object: %v", err)
 	}
 	second := crs.DeepCopy()
 	second.Name = "other"
@@ -212,7 +173,6 @@ func TestProtectionRuleSetRefs(t *testing.T) {
 	})
 	tie := both.DeepCopy()
 	tie.Name = "tie"
-	tie.Spec.CRS = nil
 	v.Client = webhookClient(t, rule, withTwo, crs, second)
 	_, err = v.ValidateCreate(t.Context(), tie)
 	if err == nil || !strings.Contains(err.Error(), resolve.ReasonCRSConflict) {

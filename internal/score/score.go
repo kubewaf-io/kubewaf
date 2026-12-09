@@ -182,10 +182,11 @@ type Input struct {
 	Rules      []seclangv1alpha1.SecRule
 	Actions    []seclangv1alpha1.SecAction
 	Exclusions []seclangv1alpha1.Exclusion
-	// CRSWinner is "spec.crs" or "namespace/name". Overridden are CRS objects
-	// that winner replaced. A decrease in paranoia costs Weights.ParanoiaDecrease
-	// per overridden object. An override that does not lower paranoia is an
-	// info finding and costs nothing.
+	// CRS is the winning setup. Nil is paranoia 1 and the CRS defaults.
+	// CRSWinner is "namespace/name". Overridden are CRS objects that winner
+	// replaced. A decrease in paranoia costs Weights.ParanoiaDecrease per
+	// overridden object. An override that does not lower paranoia costs nothing.
+	CRS        *seclangv1alpha1.CRSSpec
 	CRSWinner  string
 	Overridden []OverriddenCRS
 }
@@ -216,8 +217,8 @@ func Compute(in Input) Result {
 	}
 
 	level := int32(1)
-	if in.Spec.CRS != nil && in.Spec.CRS.Paranoia != 0 {
-		level = in.Spec.CRS.Paranoia
+	if in.CRS != nil && in.CRS.Paranoia != 0 {
+		level = in.CRS.Paranoia
 	}
 	if level < 1 || level > 4 {
 		level = 1
@@ -252,14 +253,11 @@ func Compute(in Input) Result {
 	if baseline(in.Sets) {
 		add(Weights.Baseline, "baseline RuleSet applied", nil)
 	}
-	findings = append(findings, tuningFindings(in.Spec.CRS)...)
+	findings = append(findings, tuningFindings(in.CRS)...)
 
 	seen := map[int]struct{}{}
 	for i := range in.Exclusions {
 		findings = append(findings, exclusionFindings(&in.Exclusions[i], seen)...)
-	}
-	for _, line := range in.Spec.PostDirectives {
-		findings = append(findings, directiveFindings(line, scope{}, seen)...)
 	}
 	for i := range in.Actions {
 		findings = append(findings, actionFindings(&in.Actions[i], scope{}, seen)...)
@@ -492,29 +490,6 @@ func severityColumn(sev string) int {
 	}
 }
 
-func directiveFindings(line string, s scope, seen map[int]struct{}) []wafv1alpha1.Finding {
-	line = strings.TrimSpace(line)
-	switch {
-	case strings.HasPrefix(line, "SecRuleRemoveById "):
-		return idsInLine(strings.TrimPrefix(line, "SecRuleRemoveById "), false, s, seen)
-	case strings.HasPrefix(line, "SecRuleRemoveByTag "):
-		tag := strings.TrimSpace(strings.TrimPrefix(line, "SecRuleRemoveByTag "))
-		return tagFinding("removes tag "+tag, tag, s)
-	case strings.HasPrefix(line, "SecRuleUpdateTargetByTag "):
-		s.targets = true
-		tag := firstField(strings.TrimPrefix(line, "SecRuleUpdateTargetByTag "))
-		return tagFinding("removes tag "+tag, tag, s)
-	case strings.HasPrefix(line, "SecRuleUpdateTargetById "):
-		s.targets = true
-		return idsInLine(strings.TrimPrefix(line, "SecRuleUpdateTargetById "), true, s, seen)
-	default:
-		if strings.Contains(line, "ctl:ruleRemove") || strings.Contains(line, "ctl:'ruleRemove") {
-			return ctlFindings(ctlValue(line), s, seen)
-		}
-	}
-	return nil
-}
-
 func idsInLine(line string, update bool, s scope, seen map[int]struct{}) []wafv1alpha1.Finding {
 	ids, err := compile.ParseRuleIDs(line, update)
 	if err != nil {
@@ -641,27 +616,6 @@ func ctlFindings(value string, s scope, seen map[int]struct{}) []wafv1alpha1.Fin
 	default:
 		return nil
 	}
-}
-
-func firstField(s string) string {
-	fields := strings.Fields(s)
-	if len(fields) == 0 {
-		return ""
-	}
-	return strings.Trim(fields[0], `"'`)
-}
-
-func ctlValue(line string) string {
-	i := strings.Index(line, "ctl:")
-	if i < 0 {
-		return ""
-	}
-	rest := line[i+4:]
-	rest = strings.Trim(rest, "'\"")
-	if cut, _, ok := strings.Cut(rest, ","); ok {
-		return strings.Trim(cut, "'\"")
-	}
-	return strings.Trim(rest, "'\"")
 }
 
 type ruleMeta struct {

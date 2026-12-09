@@ -32,10 +32,9 @@ func TestSelectCRSPrecedence(t *testing.T) {
 	remote := crsHit("sys", "baseline-crs", "sys", "baseline", 2, int32ptr(20))
 	localOther := crsHit("app", "other-crs", "app", "other", 3, nil)
 	remoteOther := crsHit("ops", "other-crs", "ops", "other", 3, nil)
-	inline := &seclangv1alpha1.CRSSpec{Paranoia: 1}
 
 	t.Run("remote only", func(t *testing.T) {
-		got, err := SelectCRS("app", nil, []CRSHit{remote})
+		got, err := SelectCRS("app", []CRSHit{remote})
 		if err != nil || got.Winner != "sys/baseline-crs" || got.Spec.Paranoia != 2 || len(got.Overridden) != 0 {
 			t.Fatal(err, got)
 		}
@@ -44,7 +43,7 @@ func TestSelectCRSPrecedence(t *testing.T) {
 		}
 	})
 	t.Run("local beats remote", func(t *testing.T) {
-		got, err := SelectCRS("app", nil, []CRSHit{remote, local})
+		got, err := SelectCRS("app", []CRSHit{remote, local})
 		if err != nil || got.Winner != "app/immich-crs" || got.Spec.Paranoia != 4 {
 			t.Fatal(err, got)
 		}
@@ -55,23 +54,14 @@ func TestSelectCRSPrecedence(t *testing.T) {
 			t.Fatal(got.Overridden)
 		}
 	})
-	t.Run("inline beats everything", func(t *testing.T) {
-		got, err := SelectCRS("app", inline, []CRSHit{local, remote})
-		if err != nil || got.Winner != "spec.crs" || got.Spec.Paranoia != 1 || got.Spec.InboundAnomalyThreshold != nil {
-			t.Fatal(err, got.Spec)
-		}
-		if len(got.Overridden) != 2 {
-			t.Fatal(got.Overridden)
-		}
-	})
 	t.Run("local tie", func(t *testing.T) {
-		_, err := SelectCRS("app", nil, []CRSHit{local, remote, localOther})
+		_, err := SelectCRS("app", []CRSHit{local, remote, localOther})
 		if reason(err) != ReasonCRSConflict || !strings.Contains(err.Error(), "app/immich-crs") || !strings.Contains(err.Error(), "app/other-crs") {
 			t.Fatal(err)
 		}
 	})
 	t.Run("remote tie", func(t *testing.T) {
-		_, err := SelectCRS("app", nil, []CRSHit{remote, remoteOther})
+		_, err := SelectCRS("app", []CRSHit{remote, remoteOther})
 		if reason(err) != ReasonCRSConflict {
 			t.Fatal(err)
 		}
@@ -83,13 +73,14 @@ func TestRenderedConfigKeepsOnlyTheWinner(t *testing.T) {
 	local := crsHit("buttah-cloud-prod", "immich-crs", "buttah-cloud-prod", "immich", 4, int32ptr(10))
 	local.Object.Spec.DetectionParanoia = &detection
 	remote := crsHit("waf-system", "baseline-crs", "waf-system", "baseline", 2, int32ptr(20))
-	choice, err := SelectCRS("buttah-cloud-prod", nil, []CRSHit{remote, local})
+	choice, err := SelectCRS("buttah-cloud-prod", []CRSHit{remote, local})
 	if err != nil {
 		t.Fatal(err)
 	}
 	bundle, err := compile.BuildProtection(compile.ProtectionInput{
 		Namespace: "buttah-cloud-prod", Name: "immich",
-		Spec: wafv1alpha1.ProtectionSpec{Mode: "Blocking", CRS: choice.Spec},
+		Spec: wafv1alpha1.ProtectionSpec{Mode: "Blocking"},
+		CRS:  choice.Spec,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -150,7 +141,7 @@ func TestExpandRecordsTheRuleSetNamespace(t *testing.T) {
 	if err != nil || len(exp.CRS) != 2 {
 		t.Fatal(err, len(exp.CRS))
 	}
-	choice, err := SelectCRS("buttah-cloud-prod", nil, exp.CRS)
+	choice, err := SelectCRS("buttah-cloud-prod", exp.CRS)
 	if err != nil || choice.Winner != "waf-system/immich-crs" || choice.Spec.Paranoia != 4 {
 		t.Fatal(err, choice)
 	}

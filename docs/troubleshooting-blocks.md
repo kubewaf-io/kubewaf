@@ -55,9 +55,9 @@ A `RuleSet` names that object, or a Protection in the same namespace selects it 
 SecRuleUpdateTargetById 942340 "!REQUEST_COOKIES:Session-A"
 ```
 
-The same line can be placed in `spec.postDirectives` on a Protection or a SecPolicy. `SecRuleUpdateTargetById` must appear before `SecRuleRemoveById` for that id. To drop every rule tagged for the SQLi family instead, use an Exclusion with `rules.tags: ["attack-sqli"]` and no targets, which emits `SecRuleRemoveByTag attack-sqli`. Prefer the single target update: it keeps 942340 for query arguments and form fields.
+The same line can be placed in `spec.postDirectives` on a SecPolicy. A Protection does not have that field. `SecRuleUpdateTargetById` must appear before `SecRuleRemoveById` for that id. To drop every rule tagged for the SQLi family instead, use an Exclusion with `rules.tags: ["attack-sqli"]` and no targets, which emits `SecRuleRemoveByTag attack-sqli`. Prefer the single target update: it keeps 942340 for query arguments and form fields.
 
-`SecRuleUpdateTargetByTag` is the same idea for a whole tag, for example in `postDirectives`:
+`SecRuleUpdateTargetByTag` is the same idea for a whole tag, on a SecPolicy:
 
 ```yaml
 postDirectives:
@@ -80,7 +80,7 @@ CRS 4.25 rule **941120** (paranoia 1, XSS event handler) inspects the whole `REQ
 
 The logged variable is `REQUEST_HEADERS::path`. Excluding `ARGS:c` does not cover that copy of the raw URL. The argument value itself does not match 941120: the `=` before `on` is the query separator, not part of `ARGS:c`. At paranoia 4, rule **920274** matches `?`, `&`, and `=` in the same header and blocks Immich's websocket (`/api/socket.io/?EIO=4&transport=websocket`, `/api/memories?order=desc&page=1&size=250`).
 
-kubeWAF appends this after `Include @owasp_crs/*.conf`, before your `postDirectives`:
+kubeWAF appends this after `Include @owasp_crs/*.conf`, before a SecPolicy's `postDirectives`:
 
 ```text
 SecRuleUpdateTargetByTag OWASP_CRS "!REQUEST_HEADERS::path|!REQUEST_HEADERS::authority|!REQUEST_HEADERS::method|!REQUEST_HEADERS::scheme"
@@ -120,4 +120,4 @@ spec:
     ids: [921230]
 ```
 
-Name `range-requests` from the Protection `customRules` or from a RuleSet. The same removal in `postDirectives` is `SecRuleRemoveById 921230`.
+Name `range-requests` from the Protection `customRules` or from a RuleSet. The same removal on a SecPolicy is `postDirectives: ["SecRuleRemoveById 921230"]`.

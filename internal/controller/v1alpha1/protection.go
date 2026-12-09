@@ -220,6 +220,7 @@ func applyScore(obj *wafv1alpha1.Protection, in compile.ProtectionInput, sets []
 		Rules:      append(append([]seclangv1alpha1.SecRule{}, in.Rules...), in.RuleSetRules...),
 		Actions:    append(append([]seclangv1alpha1.SecAction{}, in.Actions...), in.RuleSetActions...),
 		Exclusions: in.Exclusions,
+		CRS:        in.CRS,
 		CRSWinner:  in.CRSWinner,
 		Overridden: scoreOverrides(in.CRSOverridden),
 	})
@@ -347,7 +348,7 @@ func resolveRuleSets(ctx context.Context, c client.Client, obj *wafv1alpha1.Prot
 		}
 		seenID[action.Spec.Metadata.ID] = key
 	}
-	choice, err := resolve.SelectCRS(obj.Namespace, in.Spec.CRS, exp.CRS)
+	choice, err := resolve.SelectCRS(obj.Namespace, exp.CRS)
 	if err != nil {
 		var re *resolve.Error
 		if errors.As(err, &re) {
@@ -364,7 +365,7 @@ func resolveRuleSets(ctx context.Context, c client.Client, obj *wafv1alpha1.Prot
 }
 
 func applyCRSChoice(in compile.ProtectionInput, choice resolve.CRSChoice) compile.ProtectionInput {
-	in.Spec.CRS = choice.Spec
+	in.CRS = choice.Spec
 	in.CRSWinner = choice.Winner
 	for _, hit := range choice.Overridden {
 		in.CRSOverridden = append(in.CRSOverridden, compile.CRSNote{

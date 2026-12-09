@@ -35,7 +35,7 @@ type CRSHit struct {
 type CRSChoice struct {
 	// Spec is a copy of the winner. Nil when the Protection has no CRS source.
 	Spec *seclangv1alpha1.CRSSpec
-	// Winner is "spec.crs" or "namespace/name". Empty when Spec is nil.
+	// Winner is "namespace/name". Empty when Spec is nil.
 	Winner string
 	// Overridden are the CRS objects the winner replaced.
 	Overridden []CRSHit
@@ -46,16 +46,13 @@ const (
 	crsLevelLocal  = 1
 )
 
-// SelectCRS picks one CRS source for a Protection.
-// Precedence, highest first: inline spec.crs, a CRS reached through a RuleSet
-// in the Protection namespace, a CRS reached through a RuleSet in another
-// namespace. The winner replaces lower sources entirely. CRSConflict is
-// returned only when two CRS objects tie at the highest present level.
-func SelectCRS(protectionNamespace string, inline *seclangv1alpha1.CRSSpec, found []CRSHit) (CRSChoice, error) {
-	if inline != nil {
-		spec := *inline
-		return CRSChoice{Spec: &spec, Winner: "spec.crs", Overridden: found}, nil
-	}
+// SelectCRS picks one CRS object for a Protection.
+// Precedence, highest first: a CRS reached through a RuleSet in the Protection
+// namespace, then a CRS reached through a RuleSet in another namespace. The
+// winner replaces lower sources entirely. CRSConflict is returned only when
+// two CRS objects tie at the highest present level. No CRS object means the
+// compiler uses paranoia 1 and the CRS defaults.
+func SelectCRS(protectionNamespace string, found []CRSHit) (CRSChoice, error) {
 	best := crsLevelRemote - 1
 	var winners, rest []CRSHit
 	for _, hit := range found {

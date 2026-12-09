@@ -124,11 +124,6 @@ func (in *ProtectionSpec) DeepCopyInto(out *ProtectionSpec) {
 		*out = new(bool)
 		**out = **in
 	}
-	if in.CRS != nil {
-		in, out := &in.CRS, &out.CRS
-		*out = new(seclangv1alpha1.CRSSpec)
-		(*in).DeepCopyInto(*out)
-	}
 	if in.CustomRules != nil {
 		in, out := &in.CustomRules, &out.CustomRules
 		*out = make([]seclangv1alpha1.RuleSelector, len(*in))
@@ -142,11 +137,6 @@ func (in *ProtectionSpec) DeepCopyInto(out *ProtectionSpec) {
 		for i := range *in {
 			(*in)[i].DeepCopyInto(&(*out)[i])
 		}
-	}
-	if in.PostDirectives != nil {
-		in, out := &in.PostDirectives, &out.PostDirectives
-		*out = make([]string, len(*in))
-		copy(*out, *in)
 	}
 	if in.RateLimit != nil {
 		in, out := &in.RateLimit, &out.RateLimit

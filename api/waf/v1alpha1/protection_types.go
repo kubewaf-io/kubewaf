@@ -35,7 +35,6 @@ import (
 // +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`
 // +kubebuilder:validation:XValidation:rule="!has(self.spec.ruleSetRefs) || size(self.spec.ruleSetRefs) <= 16",message="at most 16 ruleSetRefs"
 // +kubebuilder:validation:XValidation:rule="!has(self.spec.ruleSetRefs) || self.spec.ruleSetRefs.all(r, r.group == 'seclang.kubewaf.io' && r.kind == 'RuleSet' && ((has(r.name) && size(r.name) > 0 && !has(r.selector)) || ((!has(r.name) || size(r.name) == 0) && has(r.selector))) && (!has(r.selector) || !has(r.namespace) || size(r.namespace) == 0))",message="ruleSetRefs are RuleSets, name or selector, selector only in this namespace"
-// +kubebuilder:validation:XValidation:rule="!has(self.spec.crs) || !has(self.spec.crs.detectionParanoia) || self.spec.crs.detectionParanoia >= self.spec.crs.paranoia",message="detectionParanoia must be greater than or equal to paranoia"
 // +kubebuilder:validation:XValidation:rule="self.spec.targetRefs.all(t, t.group == 'gateway.networking.k8s.io' && t.kind in ['Gateway', 'HTTPRoute'])",message="targetRefs must be a Gateway or HTTPRoute in gateway.networking.k8s.io"
 // +kubebuilder:validation:XValidation:rule="!has(self.spec.customRules) || self.spec.customRules.all(r, (has(r.name) && size(r.name) > 0 && !has(r.selector)) || ((!has(r.name) || size(r.name) == 0) && has(r.selector)))",message="each custom rule selector sets name or selector, not both"
 // +kubebuilder:validation:XValidation:rule="!has(self.spec.rateLimit) || self.spec.rateLimit.all(r, r.targetRef.group == 'gateway.networking.k8s.io' && r.targetRef.kind == 'HTTPRoute')",message="rateLimit targetRef must be an HTTPRoute"
@@ -77,15 +76,6 @@ type ProtectionSpec struct {
 	// +kubebuilder:default=false
 	ResponseBodyAccess *bool `json:"responseBodyAccess,omitempty"`
 
-	// CRS tunes the embedded ruleset. The two CRS includes are always emitted.
-	// A Protection that does not want CRS is a SecPolicy.
-	// Precedence, highest first: this inline object, a CRS reached through a
-	// RuleSet in this namespace, a CRS reached through a RuleSet in another
-	// namespace. The winner replaces lower sources entirely. Two CRS objects
-	// that tie at the highest present level are rejected as CRSConflict.
-	// +optional
-	CRS *seclangv1alpha1.CRSSpec `json:"crs,omitempty"`
-
 	// CustomRules selects SecRule, SecAction, Include, and Exclusion objects in this namespace.
 	// They are appended after the CRS include.
 	// +optional
@@ -93,18 +83,13 @@ type ProtectionSpec struct {
 	CustomRules []seclangv1alpha1.RuleSelector `json:"customRules,omitempty"`
 
 	// RuleSetRefs selects RuleSet objects. They are expanded in order after the
-	// CRS include and the built-in pseudo-header exclusion, and before
-	// postDirectives, so a shared preset can hold exclusions.
-	// A RuleSet in another namespace needs a ReferenceGrant in that namespace
-	// whose from is this Protection.
+	// CRS include and the built-in pseudo-header exclusion, so a shared preset
+	// can hold exclusions. CRS setup comes from a CRS object named by one of
+	// these sets. A RuleSet in another namespace needs a ReferenceGrant in that
+	// namespace whose from is this Protection.
 	// +optional
 	// +kubebuilder:validation:MaxItems=16
 	RuleSetRefs []seclangv1alpha1.ObjectRef `json:"ruleSetRefs,omitempty"`
-
-	// PostDirectives are extra SecLang lines after the generated exclusions.
-	// +optional
-	// +kubebuilder:validation:MaxItems=64
-	PostDirectives []string `json:"postDirectives,omitempty"`
 
 	// RateLimit creates one local Envoy Gateway BackendTrafficPolicy per entry.
 	// It is not a SecLang collection. Deleting the Protection deletes those policies.

@@ -210,7 +210,7 @@ func TestRuleSetNamesCRSInTheSameNamespace(t *testing.T) {
 	if err != nil || len(exp.CRS) != 1 || exp.CRS[0].Object.Spec.Paranoia != 4 || exp.CRS[0].RuleSetNamespace != "waf-security" {
 		t.Fatal(err, exp.CRS)
 	}
-	got, err := SelectCRS("buttah-cloud-prod", nil, exp.CRS)
+	got, err := SelectCRS("buttah-cloud-prod", exp.CRS)
 	if err != nil || got.Spec == nil || got.Spec.Paranoia != 4 || got.Winner != "waf-security/crs-pl4-media" {
 		t.Fatal(err, got)
 	}
