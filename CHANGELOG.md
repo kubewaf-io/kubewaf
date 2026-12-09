@@ -5,6 +5,27 @@ All notable changes to kubeWAF are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0-beta.2] - unreleased
+
+### Breaking
+
+ReferenceGrant is no longer honored. Cross-namespace use of a RuleSet, CRS, Include, or Exclusion is `spec.allowedNamespaces` (`Same`, `All`, or `Selector`). `SecRule` and `SecAction` names stay in the referrer's namespace.
+
+A ReferenceGrant that allowed namespaces `team-a` and `team-b` becomes:
+
+```yaml
+spec:
+  allowedNamespaces:
+    from: Selector
+    selector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: In
+          values: [team-a, team-b]
+```
+
+`kubernetes.io/metadata.name` is set by the API server and cannot be spoofed. In a multi-tenant cluster, select on a label tenants cannot set.
+
 ## [0.2.0-beta.1] - unreleased
 
 ### Breaking

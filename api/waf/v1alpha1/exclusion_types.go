@@ -60,6 +60,14 @@ type ExclusionSpec struct {
 	// +optional
 	// +kubebuilder:validation:MaxItems=32
 	Targets []string `json:"targets,omitempty"`
+
+	// AllowedNamespaces selects namespaces that may reference this Exclusion.
+	// Same, the default, allows only this object's namespace. All allows every
+	// namespace. Selector allows namespaces whose labels match selector.
+	// The Exclusion's own namespace is always allowed.
+	// +optional
+	// +kubebuilder:default={from: Same}
+	AllowedNamespaces AllowedNamespaces `json:"allowedNamespaces,omitempty"`
 }
 
 // ExclusionRules is ids or tags, not both.

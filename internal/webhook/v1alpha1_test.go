@@ -124,7 +124,7 @@ func TestWAFPolicyRuleSetRefs(t *testing.T) {
 	v := &WAFPolicyV1Alpha1{Client: webhookClient(t, rule, set)}
 	_, err := v.ValidateCreate(t.Context(), obj)
 	if err == nil || !strings.Contains(err.Error(), resolve.ReasonRefNotPermitted) {
-		t.Fatalf("missing grant: %v", err)
+		t.Fatalf("same only: %v", err)
 	}
 	sameNS := obj.DeepCopy()
 	sameNS.Namespace = "waf-security"
@@ -134,19 +134,9 @@ func TestWAFPolicyRuleSetRefs(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), resolve.ReasonNotFound) {
 		t.Fatalf("missing ref: %v", err)
 	}
-	name := gatewayv1.ObjectName("baseline")
-	grant := &gatewayv1.ReferenceGrant{
-		ObjectMeta: metav1.ObjectMeta{Name: "allow", Namespace: "waf-security"},
-		Spec: gatewayv1.ReferenceGrantSpec{
-			From: []gatewayv1.ReferenceGrantFrom{{
-				Group: "waf.kubewaf.io", Kind: "WAFPolicy", Namespace: "buttah-cloud-prod",
-			}},
-			To: []gatewayv1.ReferenceGrantTo{{
-				Group: wafv1alpha1.GroupName, Kind: wafv1alpha1.KindRuleSet, Name: &name,
-			}},
-		},
-	}
-	v.Client = webhookClient(t, rule, set, grant)
+	opened := set.DeepCopy()
+	opened.Spec.AllowedNamespaces.From = wafv1alpha1.NamespacesFromAll
+	v.Client = webhookClient(t, rule, opened)
 	if _, err := v.ValidateCreate(t.Context(), obj); err != nil {
 		t.Fatal(err)
 	}

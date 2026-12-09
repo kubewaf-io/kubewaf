@@ -27,12 +27,13 @@ spec:
     schema:
       openAPIV3Schema:
         description: |-
-          RuleSet is an ordered list of rule references in one namespace.
+          RuleSet is an ordered list of rule references.
           References compose: a base set, a java set that includes base, and a
           java-frontend set that includes java. Each hop is resolved on its own.
-          A cross-namespace name requires a gateway.networking.k8s.io/v1 ReferenceGrant
-          in the target namespace whose from matches this RuleSet. The operator does
-          not install that CRD.
+          Another namespace may reference this RuleSet only when spec.allowedNamespaces
+          permits that namespace. SecRule and SecAction names stay in the referrer's
+          namespace. A CRS, Include, or Exclusion in another namespace is permitted
+          by that object's own allowedNamespaces.
         properties:
           apiVersion:
             description: |-
@@ -52,8 +53,81 @@ spec:
           metadata:
             type: object
           spec:
-            description: RuleSetSpec is the ordered reference list.
+            description: RuleSetSpec is the ordered reference list and who may reference
+              it.
             properties:
+              allowedNamespaces:
+                default:
+                  from: Same
+                description: |-
+                  AllowedNamespaces selects namespaces that may reference this RuleSet.
+                  Same, the default, allows only this object's namespace. All allows every
+                  namespace. Selector allows namespaces whose labels match selector.
+                  The RuleSet's own namespace is always allowed.
+                properties:
+                  from:
+                    default: Same
+                    description: From is Same, All, or Selector.
+                    enum:
+                    - All
+                    - Selector
+                    - Same
+                    type: string
+                  selector:
+                    description: |-
+                      Selector matches the referring namespace's labels.
+                      It is required when From is Selector and forbidden otherwise.
+                      kubernetes.io/metadata.name is set by the API server.
+                      In a multi-tenant cluster, prefer a label the tenant cannot set.
+                    properties:
+                      matchExpressions:
+                        description: matchExpressions is a list of label selector
+                          requirements. The requirements are ANDed.
+                        items:
+                          description: |-
+                            A label selector requirement is a selector that contains values, a key, and an operator that
+                            relates the key and values.
+                          properties:
+                            key:
+                              description: key is the label key that the selector
+                                applies to.
+                              type: string
+                            operator:
+                              description: |-
+                                operator represents a key's relationship to a set of values.
+                                Valid operators are In, NotIn, Exists and DoesNotExist.
+                              type: string
+                            values:
+                              description: |-
+                                values is an array of string values. If the operator is In or NotIn,
+                                the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                the values array must be empty. This array is replaced during a strategic
+                                merge patch.
+                              items:
+                                type: string
+                              type: array
+                              x-kubernetes-list-type: atomic
+                          required:
+                          - key
+                          - operator
+                          type: object
+                        type: array
+                        x-kubernetes-list-type: atomic
+                      matchLabels:
+                        additionalProperties:
+                          type: string
+                        description: |-
+                          matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                          map is equivalent to an element of matchExpressions, whose key field is "key", the
+                          operator is "In", and the values array contains only "value". The requirements are ANDed.
+                        type: object
+                    type: object
+                    x-kubernetes-map-type: atomic
+                type: object
+                x-kubernetes-validations:
+                - message: selector is required when from is Selector and must be
+                    unset otherwise
+                  rule: (self.from == 'Selector') == has(self.selector)
               ruleRefs:
                 description: RuleRefs are expanded in order. Selector matches are
                   ordered by name.

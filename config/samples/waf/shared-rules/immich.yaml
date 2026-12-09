@@ -1,7 +1,7 @@
-# Platform namespace. App teams attach the baseline RuleSet through a
-# ReferenceGrant whose from.kind is WAFPolicy. The baseline CRS is paranoia 2.
-# An app namespace overrides it with its own CRS; that object wins because its
-# RuleSet is in the WAFPolicy's namespace.
+# Platform namespace. App teams attach the baseline RuleSet when its
+# allowedNamespaces selector matches their namespace. The baseline CRS is
+# paranoia 2. An app namespace overrides it with its own CRS; that object wins
+# because its RuleSet is in the WAFPolicy's namespace.
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -96,6 +96,13 @@ metadata:
   labels:
     kubewaf.io/tier: baseline
 spec:
+  allowedNamespaces:
+    from: Selector
+    selector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: In
+          values: [buttah-cloud-prod]
   ruleRefs:
     - group: seclang.kubewaf.io
       kind: SecRule
@@ -110,21 +117,6 @@ spec:
     - group: waf.kubewaf.io
       kind: CRS
       name: baseline-crs
----
-apiVersion: gateway.networking.k8s.io/v1
-kind: ReferenceGrant
-metadata:
-  name: buttah-cloud-prod-baseline
-  namespace: waf-system
-spec:
-  from:
-    - group: waf.kubewaf.io
-      kind: WAFPolicy
-      namespace: buttah-cloud-prod
-  to:
-    - group: waf.kubewaf.io
-      kind: RuleSet
-      name: baseline
 ---
 apiVersion: waf.kubewaf.io/v1alpha1
 kind: CRS

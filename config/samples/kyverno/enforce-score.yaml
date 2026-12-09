@@ -1,4 +1,7 @@
 # Enforce scores the WAFPolicy in the admission request.
+# POST /v1/score uses the same allowedNamespaces check as the controller
+# (wafv1alpha1.Permit). A cross-namespace RuleSet this namespace may not use
+# sets posture.error, and this rule denies that request.
 # The chart leaves the score Service off until score.enabled is true.
 # POST https://kubewaf-score.kubewaf-system.svc:8090/v1/score
 # Change the host when the Helm release name or namespace differs.
@@ -50,7 +53,7 @@ spec:
               - key: object
                 value: "{{ request.object }}"
       validate:
-        message: "WAFPolicy posture must be at least 60. error={{ posture.error }} grade={{ posture.grade }} value={{ posture.value }}. Enforce only sees this admission request."
+        message: "WAFPolicy posture must be at least 60. A RuleSet this namespace may not use sets error. error={{ posture.error }} grade={{ posture.grade }} value={{ posture.value }}. Enforce only sees this admission request."
         deny:
           conditions:
             any:

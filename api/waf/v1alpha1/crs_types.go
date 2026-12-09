@@ -188,6 +188,15 @@ type CRSSpec struct {
 	// so response bodies are inspected when response body access is on.
 	// +optional
 	SkipResponseAnalysis *bool `json:"skipResponseAnalysis,omitempty"`
+
+	// AllowedNamespaces selects namespaces that may reference this CRS.
+	// Same, the default, allows only this object's namespace. All allows every
+	// namespace. Selector allows namespaces whose labels match selector.
+	// The CRS object's own namespace is always allowed. A RuleSet in another
+	// namespace may name this object only when this field permits that namespace.
+	// +optional
+	// +kubebuilder:default={from: Same}
+	AllowedNamespaces AllowedNamespaces `json:"allowedNamespaces,omitempty"`
 }
 
 // AnomalyScores is tx.critical_anomaly_score and the three lower severities.

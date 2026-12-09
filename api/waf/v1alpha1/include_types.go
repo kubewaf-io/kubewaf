@@ -64,6 +64,14 @@ type IncludeSpec struct {
 	// ConfigMapRef selects SecLang file content. The key cannot contain a glob.
 	// +optional
 	ConfigMapRef *ConfigMapKeyRef `json:"configMapRef,omitempty"`
+
+	// AllowedNamespaces selects namespaces that may reference this Include.
+	// Same, the default, allows only this object's namespace. All allows every
+	// namespace. Selector allows namespaces whose labels match selector.
+	// The Include's own namespace is always allowed.
+	// +optional
+	// +kubebuilder:default={from: Same}
+	AllowedNamespaces AllowedNamespaces `json:"allowedNamespaces,omitempty"`
 }
 
 // ConfigMapKeyRef names a key in a ConfigMap in the same namespace.

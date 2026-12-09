@@ -23,7 +23,6 @@ import (
 	wafv1alpha1 "github.com/kubewaf-io/kubewaf/api/waf/v1alpha1"
 	"github.com/kubewaf-io/kubewaf/internal/compile"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
 )
 
 func TestSelectCRSPrecedence(t *testing.T) {
@@ -106,32 +105,20 @@ func TestExpandRecordsTheRuleSetNamespace(t *testing.T) {
 		Spec:       wafv1alpha1.CRSSpec{Paranoia: 4, InboundAnomalyThreshold: int32ptr(10)},
 	}
 	baseSet := ruleSet("waf-system", "baseline", refNamed(wafv1alpha1.KindCRS, "baseline-crs", ""))
+	baseSet.Spec.AllowedNamespaces.From = wafv1alpha1.NamespacesFromAll
 	appSet := ruleSet("buttah-cloud-prod", "immich", refNamed(wafv1alpha1.KindCRS, "immich-crs", "waf-system"))
-	baseName := gatewayv1.ObjectName("baseline")
-	crsName := gatewayv1.ObjectName("immich-crs")
-	allowSet := &gatewayv1.ReferenceGrant{
-		ObjectMeta: metav1.ObjectMeta{Name: "allow-baseline", Namespace: "waf-system"},
-		Spec: gatewayv1.ReferenceGrantSpec{
-			From: []gatewayv1.ReferenceGrantFrom{{
-				Group: "waf.kubewaf.io", Kind: "WAFPolicy", Namespace: "buttah-cloud-prod",
-			}},
-			To: []gatewayv1.ReferenceGrantTo{{
-				Group: wafv1alpha1.GroupName, Kind: wafv1alpha1.KindRuleSet, Name: &baseName,
-			}},
-		},
+	immich.Spec.AllowedNamespaces.From = wafv1alpha1.NamespacesFromAll
+	denied := immich.DeepCopy()
+	denied.Spec.AllowedNamespaces = wafv1alpha1.AllowedNamespaces{}
+	_, err := New(testClient(t, baseline, denied, baseSet, appSet)).Expand(t.Context(), Referrer{
+		Group: "waf.kubewaf.io", Kind: "WAFPolicy", Namespace: "buttah-cloud-prod", Name: "immich",
+	}, []wafv1alpha1.ObjectRef{
+		refNamed(wafv1alpha1.KindRuleSet, "immich", ""),
+	})
+	if reason(err) != ReasonRefNotPermitted || !contains(err.Error(), "CRS waf-system/immich-crs") {
+		t.Fatal(err)
 	}
-	allowCRS := &gatewayv1.ReferenceGrant{
-		ObjectMeta: metav1.ObjectMeta{Name: "allow-immich-crs", Namespace: "waf-system"},
-		Spec: gatewayv1.ReferenceGrantSpec{
-			From: []gatewayv1.ReferenceGrantFrom{{
-				Group: wafv1alpha1.GroupName, Kind: wafv1alpha1.KindRuleSet, Namespace: "buttah-cloud-prod",
-			}},
-			To: []gatewayv1.ReferenceGrantTo{{
-				Group: wafv1alpha1.GroupName, Kind: wafv1alpha1.KindCRS, Name: &crsName,
-			}},
-		},
-	}
-	exp, err := New(testClient(t, baseline, immich, baseSet, appSet, allowSet, allowCRS)).Expand(t.Context(), Referrer{
+	exp, err := New(testClient(t, baseline, immich, baseSet, appSet)).Expand(t.Context(), Referrer{
 		Group: "waf.kubewaf.io", Kind: "WAFPolicy", Namespace: "buttah-cloud-prod", Name: "immich",
 	}, []wafv1alpha1.ObjectRef{
 		refNamed(wafv1alpha1.KindRuleSet, "baseline", "waf-system"),

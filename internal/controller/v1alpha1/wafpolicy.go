@@ -56,8 +56,6 @@ type WAFPolicyReconciler struct {
 	Scheme         *runtime.Scheme
 	Registry       *registry.Registry
 	ProxyNamespace string
-	// WatchReferenceGrants is set when gateway.networking.k8s.io/v1 ReferenceGrant is served.
-	WatchReferenceGrants bool
 }
 
 // +kubebuilder:rbac:groups=waf.kubewaf.io,resources=wafpolicies,verbs=get;list;watch;update;patch
@@ -69,7 +67,7 @@ type WAFPolicyReconciler struct {
 // +kubebuilder:rbac:groups=waf.kubewaf.io,resources=rulesets,verbs=get;list;watch
 // +kubebuilder:rbac:groups=waf.kubewaf.io,resources=crs,verbs=get;list;watch
 // +kubebuilder:rbac:groups=waf.kubewaf.io,resources=exclusions,verbs=get;list;watch
-// +kubebuilder:rbac:groups=gateway.networking.k8s.io,resources=referencegrants,verbs=get;list;watch
+// +kubebuilder:rbac:groups="",resources=namespaces,verbs=get;list;watch
 // +kubebuilder:rbac:groups=gateway.envoyproxy.io,resources=backendtrafficpolicies,verbs=get;list;watch;create;update;patch;delete
 
 // Reconcile programs one WAFPolicy.
@@ -115,7 +113,7 @@ func (r *WAFPolicyReconciler) reconcile(ctx context.Context, p provider.Provider
 	applyScore(obj, input, sets)
 	if !resolved {
 		setCondition(&obj.Status.Conditions, obj.Generation, conditionRulesResolved, metav1.ConditionFalse, reason, message)
-		if reason == resolve.ReasonRefNotPermitted || reason == resolve.ReasonReferenceGrantUnavailable {
+		if reason == resolve.ReasonRefNotPermitted {
 			if err := p.Retract(ctx, r.Client, obj.Namespace, wafv1alpha1.ObjectName(obj.Name)); err != nil {
 				return ctrl.Result{}, err
 			}
@@ -523,10 +521,10 @@ func (r *WAFPolicyReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Watches(&gatewayv1.Gateway{}, handler.EnqueueRequestsFromMapFunc(r.requestsAll)).
 		Watches(&gatewayv1.GatewayClass{}, handler.EnqueueRequestsFromMapFunc(r.requestsAll)).
 		Watches(&gatewayv1.HTTPRoute{}, handler.EnqueueRequestsFromMapFunc(r.requestsAll)).
-		Watches(&egv1a1.BackendTrafficPolicy{}, handler.EnqueueRequestsFromMapFunc(r.requestsAll))
-	if r.WatchReferenceGrants {
-		b = b.Watches(&gatewayv1.ReferenceGrant{}, handler.EnqueueRequestsFromMapFunc(r.requestsAll))
-	}
+		Watches(&egv1a1.BackendTrafficPolicy{}, handler.EnqueueRequestsFromMapFunc(r.requestsAll)).
+		// Namespace label changes grant or revoke Selector access, including a
+		// RuleSet hop whose consumer is that namespace. Requeue every WAFPolicy.
+		Watches(&corev1.Namespace{}, handler.EnqueueRequestsFromMapFunc(r.requestsAll))
 	if p, ok := r.Registry.Get(provider.NameEnvoyGateway); ok {
 		for _, watched := range p.WatchObjects() {
 			b = b.Watches(watched, handler.EnqueueRequestsFromMapFunc(r.requestsAll))

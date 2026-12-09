@@ -126,7 +126,6 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		write(w, http.StatusOK, response{Findings: []wafv1alpha1.Finding{}, Error: "metadata.namespace is required"})
 		return
 	}
-	reader := s.Client
 	if s.RequireAuth {
 		token := bearer(r.Header.Get("Authorization"))
 		if token == "" || s.Gate == nil {
@@ -146,11 +145,17 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			write(w, http.StatusTooManyRequests, response{Findings: []wafv1alpha1.Finding{}, Error: denied})
 			return
 		}
-		reader = namespaceClient{Client: s.Client, namespace: obj.Namespace}
 	}
-	in, sets, ok, _, _ := v1alpha1.ResolveWAFPolicy(ctx, reader, obj)
+	// The operator identity resolves refs with the same client and the same
+	// Permit check the controller uses, including cross-namespace names.
+	in, sets, ok, reason, message := v1alpha1.ResolveWAFPolicy(ctx, s.Client, obj)
 	if !ok {
-		write(w, http.StatusOK, response{Findings: []wafv1alpha1.Finding{}, Error: "unresolved"})
+		if message == "" {
+			message = "unresolved"
+		} else if reason != "" {
+			message = reason + ": " + message
+		}
+		write(w, http.StatusOK, response{Findings: []wafv1alpha1.Finding{}, Error: message})
 		return
 	}
 	got := score.Compute(score.Input{

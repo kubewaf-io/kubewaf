@@ -1,12 +1,12 @@
 # Admission score
 
-`POST /v1/score` scores a WAFPolicy without creating it. The operator resolves `ruleSetRefs`, CRS precedence, Exclusions, custom rules, and ReferenceGrants with the same cached client the controller uses, then calls `internal/score`. It does not write `status.score` and it does not update the `kubewaf_wafpolicy_score` gauge.
+`POST /v1/score` scores a WAFPolicy without creating it. The operator resolves `ruleSetRefs`, CRS precedence, Exclusions, and custom rules with the same cached client and the same `allowedNamespaces` check the controller uses (`wafv1alpha1.Permit`), then calls `internal/score`. It does not write `status.score` and it does not update the `kubewaf_wafpolicy_score` gauge.
 
 The chart leaves the listener off. Set `score.enabled` to bind `<release>-score` (for a release named `kubewaf` in `kubewaf-system`, `kubewaf-score.kubewaf-system.svc:8090`). The process listens only when `--score-bind-address` is set. An empty flag does not bind a port.
 
-When the listener is on, every request needs `Authorization: Bearer`. The operator reviews the token and allows the call only when that user can get WAFPolicies in the object's namespace. The lookup then uses the operator identity and reads only that namespace. A missing or rejected token returns `denied` and no score. The chart adds token review and access review only when `score.enabled` is true.
+When the listener is on, every request needs `Authorization: Bearer`. The operator reviews the token and allows the call only when that user can get WAFPolicies in the object's namespace. The lookup then uses the operator identity. Cross-namespace names resolve the same way they do in the controller: the target's `allowedNamespaces` must permit the referrer. A missing or rejected token returns `denied` and no score. The chart adds token review and access review only when `score.enabled` is true.
 
-When the listener is on, the chart terminates TLS with a certificate it generates, the same way it does for the webhook. Kyverno `apiCall.service` must use `https` and set `caBundle` to that certificate's CA. The NetworkPolicy allows the score port from the namespace whose `kubernetes.io/metadata.name` label equals `score.clientNamespace` (default `kyverno`). Health probes are limited to the release namespace. The webhook port is limited to `webhooks.clientNamespace` (default `kube-system`). Metrics stay closed unless `metrics.clientNamespace` is set. The handler reads objects only in the WAFPolicy namespace.
+When the listener is on, the chart terminates TLS with a certificate it generates, the same way it does for the webhook. Kyverno `apiCall.service` must use `https` and set `caBundle` to that certificate's CA. The NetworkPolicy allows the score port from the namespace whose `kubernetes.io/metadata.name` label equals `score.clientNamespace` (default `kyverno`). Health probes are limited to the release namespace. The webhook port is limited to `webhooks.clientNamespace` (default `kube-system`). Metrics stay closed unless `metrics.clientNamespace` is set. The handler reads the objects the submitted policy names. A cross-namespace ref is included only when `allowedNamespaces` permits it.
 
 ## Request
 
@@ -29,7 +29,7 @@ HTTP 200:
 
 `value` is 0-100. Grades are A 90-100, B 75-89, C 60-74, D 40-59, F below 40. An empty spec is 47. A perfect spec is 100. The numbers match [shared-rules.md](shared-rules.md).
 
-A ref that cannot be resolved, including a missing RuleSet or a cross-namespace name without a ReferenceGrant, is also HTTP 200. `value` and `grade` are omitted and `error` is set. That is not an HTTP 500. A body that is not JSON is HTTP 400.
+A ref that cannot be resolved, including a missing RuleSet or a cross-namespace name that `allowedNamespaces` does not permit, is also HTTP 200. `value` and `grade` are omitted and `error` is set. The error names the RuleSet and uses reason `RefNotPermitted` when the object exists and the namespace is not allowed. That is not an HTTP 500. A body that is not JSON is HTTP 400.
 
 ## Kyverno
 

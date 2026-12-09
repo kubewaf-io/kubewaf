@@ -319,6 +319,43 @@ if [[ "$logged" != "true" ]]; then
 fi
 kubectl delete wafpolicy edge -n default --wait=true
 
+log "cross-namespace RuleSet: Same is denied, Selector on metadata.name is allowed"
+kubectl apply -f "$ROOT/test/e2e/v1alpha1/cross-namespace.yaml"
+denied=false
+for _ in $(seq 1 36); do
+  line="$(kubectl get wafpolicy cross -n default -o jsonpath='{range .status.conditions[*]}{.type}={.status}/{.reason} {.message}{" | "}{end}' 2>/dev/null || true)"
+  log "cross denied $line"
+  if [[ "$line" == *"RulesResolved=False/RefNotPermitted"* && "$line" == *"shared"* ]]; then
+    denied=true
+    break
+  fi
+  sleep 5
+done
+[[ "$denied" == "true" ]] || die "cross-namespace RuleSet was not RefNotPermitted"
+kubectl patch ruleset shared -n waf-shared --type=merge -p '{"spec":{"allowedNamespaces":{"from":"Selector","selector":{"matchExpressions":[{"key":"kubernetes.io/metadata.name","operator":"In","values":["default"]}]}}}}'
+cross_ready=false
+for _ in $(seq 1 48); do
+  line="$(kubectl get wafpolicy cross -n default -o jsonpath='{range .status.conditions[*]}{.type}={.status}/{.reason} {.message}{" | "}{end}' 2>/dev/null || true)"
+  log "cross selector $line"
+  if [[ " $line" == *" Ready=True/"* ]]; then
+    cross_ready=true
+    break
+  fi
+  sleep 5
+done
+[[ "$cross_ready" == "true" ]] || die "Selector did not make wafpolicy cross Ready"
+CROSS_CLEAN=""
+CROSS_HIT=""
+for _ in $(seq 1 30); do
+  CROSS_CLEAN="$(probe)"
+  CROSS_HIT="$(probe -H 'User-Agent: kwshared/1.0')"
+  log "probe cross clean=$CROSS_CLEAN shared=$CROSS_HIT"
+  [[ "$CROSS_CLEAN" == "200" && "$CROSS_HIT" == "403" ]] && break
+  sleep 5
+done
+[[ "$CROSS_CLEAN" == "200" && "$CROSS_HIT" == "403" ]] || die "want cross clean 200 and kwshared 403, got $CROSS_CLEAN $CROSS_HIT"
+kubectl delete wafpolicy cross -n default --wait=true
+
 if [[ "${E2E_CRS:-false}" == "true" ]]; then
   log "nightly CRS includes"
   kubectl apply -f "$ROOT/test/e2e/v1alpha1/crs-includes.yaml"
@@ -334,4 +371,4 @@ if [[ "${E2E_CRS:-false}" == "true" ]]; then
   [[ "$CRS" == "403" ]] || die "want CRS 403, got $CRS"
 fi
 
-log "PASS clean=$CLEAN sqlmap=$SQLMAP marker=$MARKER after_edit marker=$EDITED_MARKER other=$EDITED_OTHER after_delete=$AFTER_DELETE wafpolicy clean=$PROT_CLEAN sqlmap=$PROT_ATTACK after_delete=$PROT_AFTER"
+log "PASS clean=$CLEAN sqlmap=$SQLMAP marker=$MARKER after_edit marker=$EDITED_MARKER other=$EDITED_OTHER after_delete=$AFTER_DELETE wafpolicy clean=$PROT_CLEAN sqlmap=$PROT_ATTACK after_delete=$PROT_AFTER cross clean=$CROSS_CLEAN shared=$CROSS_HIT"

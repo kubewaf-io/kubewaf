@@ -1,0 +1,62 @@
+# Cross-namespace RuleSet. from starts as Same, so a WAFPolicy in default is
+# refused. The e2e script then sets Selector to kubernetes.io/metadata.name In
+# [default], which the API server puts on the default namespace.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: waf-shared
+---
+apiVersion: seclang.kubewaf.io/v1alpha1
+kind: SecRule
+metadata:
+  name: block-shared
+  namespace: waf-shared
+spec:
+  order: 10
+  metadata:
+    id: 100901
+    phase: 1
+    message: shared scanner
+  chain:
+    - targets:
+        - name: REQUEST_HEADERS
+          selector: User-Agent
+      operator:
+        name: rx
+        value: (?i)kwshared
+      actions:
+        disruptive:
+          type: deny
+        data:
+          - type: status
+            value: "403"
+---
+apiVersion: waf.kubewaf.io/v1alpha1
+kind: RuleSet
+metadata:
+  name: shared
+  namespace: waf-shared
+spec:
+  allowedNamespaces:
+    from: Same
+  ruleRefs:
+    - group: seclang.kubewaf.io
+      kind: SecRule
+      name: block-shared
+---
+apiVersion: waf.kubewaf.io/v1alpha1
+kind: WAFPolicy
+metadata:
+  name: cross
+  namespace: default
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: eg
+  mode: Blocking
+  ruleSetRefs:
+    - group: waf.kubewaf.io
+      kind: RuleSet
+      name: shared
+      namespace: waf-shared

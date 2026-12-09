@@ -15,11 +15,14 @@ limitations under the License.
 */
 
 // Package resolve expands WAFPolicy rules and RuleSet references.
-// Cross-namespace names are allowed only after a gateway.networking.k8s.io/v1
-// ReferenceGrant in the target namespace matches that direct edge. The target
-// is read only after that check, so a denied ref does not reveal whether the
-// object exists. A missing ReferenceGrant CRD keeps same-namespace refs working
-// and denies cross-namespace refs.
+// A cross-namespace name is allowed only when wafv1alpha1.Permit says the
+// target's allowedNamespaces permits the referrer's namespace. RuleSet, CRS,
+// Include, and Exclusion carry that field. SecRule and SecAction do not: a
+// cross-namespace name of those kinds is refused. Each hop is checked on its
+// own, so a WAFPolicy grant does not authorize a nested RuleSet to pull a CRS
+// from a third namespace. The target is read in order to apply its policy. A
+// missing target is NotFound. A target that exists and does not permit the
+// namespace is RefNotPermitted.
 package resolve
 
 import (
@@ -39,21 +42,19 @@ import (
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
 )
 
 const (
-	ReasonNotFound                  = "NotFound"
-	ReasonNotReady                  = "NotReady"
-	ReasonSelectorEmpty             = "SelectorEmpty"
-	ReasonDuplicateID               = "DuplicateID"
-	ReasonDuplicate                 = "Duplicate"
-	ReasonCycle                     = "Cycle"
-	ReasonInvalidRef                = "InvalidRef"
-	ReasonDepthExceeded             = "DepthExceeded"
-	ReasonRefNotPermitted           = "RefNotPermitted"
-	ReasonReferenceGrantUnavailable = "ReferenceGrantUnavailable"
-	ReasonCRSConflict               = "CRSConflict"
+	ReasonNotFound        = "NotFound"
+	ReasonNotReady        = "NotReady"
+	ReasonSelectorEmpty   = "SelectorEmpty"
+	ReasonDuplicateID     = "DuplicateID"
+	ReasonDuplicate       = "Duplicate"
+	ReasonCycle           = "Cycle"
+	ReasonInvalidRef      = "InvalidRef"
+	ReasonDepthExceeded   = "DepthExceeded"
+	ReasonRefNotPermitted = "RefNotPermitted"
+	ReasonCRSConflict     = "CRSConflict"
 
 	maxDepth    = 8
 	maxExpanded = 128
@@ -79,12 +80,9 @@ type Referrer struct {
 	Name      string
 }
 
-// Resolver reads rules, sets, and ReferenceGrants.
+// Resolver reads rules and sets.
 type Resolver struct {
 	Client client.Client
-	// grants is nil until the first cross-namespace check. false means the v1
-	// ReferenceGrant type is not installed.
-	grants *bool
 }
 
 // New returns a resolver.
@@ -189,9 +187,6 @@ func (s *state) expand(ctx context.Context, r *Resolver, from Referrer, ref wafv
 	if err != nil {
 		return err
 	}
-	if err := r.authorize(ctx, from, ref.Kind, targetNS, ref.Name); err != nil {
-		return err
-	}
 	return s.expandOne(ctx, r, from, ref.Kind, targetNS, ref.Name, depth)
 }
 
@@ -232,7 +227,7 @@ func (s *state) expandOne(ctx context.Context, r *Resolver, from Referrer, kind,
 	switch kind {
 	case seclangv1alpha1.KindSecRule:
 		obj := &seclangv1alpha1.SecRule{}
-		if err := get(ctx, r.Client, seclangv1alpha1.KindSecRule, namespace, name, obj); err != nil {
+		if err := r.open(ctx, from, seclangv1alpha1.KindSecRule, namespace, name, obj); err != nil {
 			return err
 		}
 		if !ready(obj.Status.Conditions) {
@@ -246,7 +241,7 @@ func (s *state) expandOne(ctx context.Context, r *Resolver, from Referrer, kind,
 		return nil
 	case seclangv1alpha1.KindSecAction:
 		obj := &seclangv1alpha1.SecAction{}
-		if err := get(ctx, r.Client, seclangv1alpha1.KindSecAction, namespace, name, obj); err != nil {
+		if err := r.open(ctx, from, seclangv1alpha1.KindSecAction, namespace, name, obj); err != nil {
 			return err
 		}
 		if !ready(obj.Status.Conditions) {
@@ -260,7 +255,7 @@ func (s *state) expandOne(ctx context.Context, r *Resolver, from Referrer, kind,
 		return nil
 	case wafv1alpha1.KindInclude:
 		obj := &wafv1alpha1.Include{}
-		if err := get(ctx, r.Client, wafv1alpha1.KindInclude, namespace, name, obj); err != nil {
+		if err := r.open(ctx, from, wafv1alpha1.KindInclude, namespace, name, obj); err != nil {
 			return err
 		}
 		if !ready(obj.Status.Conditions) {
@@ -274,7 +269,7 @@ func (s *state) expandOne(ctx context.Context, r *Resolver, from Referrer, kind,
 		return nil
 	case wafv1alpha1.KindCRS:
 		obj := &wafv1alpha1.CRS{}
-		if err := get(ctx, r.Client, wafv1alpha1.KindCRS, namespace, name, obj); err != nil {
+		if err := r.open(ctx, from, wafv1alpha1.KindCRS, namespace, name, obj); err != nil {
 			return err
 		}
 		s.crs = append(s.crs, CRSHit{
@@ -283,7 +278,7 @@ func (s *state) expandOne(ctx context.Context, r *Resolver, from Referrer, kind,
 		return nil
 	case wafv1alpha1.KindExclusion:
 		obj := &wafv1alpha1.Exclusion{}
-		if err := get(ctx, r.Client, wafv1alpha1.KindExclusion, namespace, name, obj); err != nil {
+		if err := r.open(ctx, from, wafv1alpha1.KindExclusion, namespace, name, obj); err != nil {
 			return err
 		}
 		s.exclusions = append(s.exclusions, *obj)
@@ -293,7 +288,7 @@ func (s *state) expandOne(ctx context.Context, r *Resolver, from Referrer, kind,
 			return &Error{Reason: ReasonDepthExceeded, Message: fmt.Sprintf("RuleSet nesting is deeper than %d", maxDepth)}
 		}
 		obj := &wafv1alpha1.RuleSet{}
-		if err := get(ctx, r.Client, wafv1alpha1.KindRuleSet, namespace, name, obj); err != nil {
+		if err := r.open(ctx, from, wafv1alpha1.KindRuleSet, namespace, name, obj); err != nil {
 			return err
 		}
 		s.sets = append(s.sets, SetInfo{Kind: wafv1alpha1.KindRuleSet, Namespace: namespace, Name: name, Labels: obj.Labels})
@@ -362,92 +357,58 @@ func targetNamespace(from Referrer, ref wafv1alpha1.ObjectRef) (string, error) {
 	return from.Namespace, nil
 }
 
-func (r *Resolver) authorize(ctx context.Context, from Referrer, kind, namespace, name string) error {
-	if namespace == from.Namespace {
-		return nil
-	}
-	if from.Namespace == "" {
-		return &Error{Reason: ReasonRefNotPermitted, Message: fmt.Sprintf(
-			"%s %s is not permitted to reference %s %s/%s",
-			from.Kind, from.Name, kind, namespace, name)}
-	}
-	ok, err := r.grantsInstalled(ctx)
-	if err != nil {
+// open loads one object and applies wafv1alpha1.Permit. SecRule and SecAction
+// have no allowedNamespaces field, so they use Same.
+func (r *Resolver) open(ctx context.Context, from Referrer, kind, namespace, name string, obj client.Object) error {
+	if err := get(ctx, r.Client, kind, namespace, name, obj); err != nil {
 		return err
+	}
+	return r.permit(ctx, from, kind, namespace, name, policyOf(obj))
+}
+
+func policyOf(obj client.Object) wafv1alpha1.AllowedNamespaces {
+	switch o := obj.(type) {
+	case *wafv1alpha1.RuleSet:
+		return o.Spec.AllowedNamespaces
+	case *wafv1alpha1.CRS:
+		return o.Spec.AllowedNamespaces
+	case *wafv1alpha1.Include:
+		return o.Spec.AllowedNamespaces
+	case *wafv1alpha1.Exclusion:
+		return o.Spec.AllowedNamespaces
+	default:
+		return wafv1alpha1.AllowedNamespaces{}
+	}
+}
+
+// permit applies wafv1alpha1.Permit to one loaded object. Same-namespace
+// references skip the namespace read. Selector reads the referrer's Namespace
+// labels.
+func (r *Resolver) permit(ctx context.Context, from Referrer, kind, namespace, name string, policy wafv1alpha1.AllowedNamespaces) error {
+	var consumerLabels map[string]string
+	if namespace != from.Namespace && policy.From == wafv1alpha1.NamespacesFromSelector {
+		if err := policy.Validate(); err != nil {
+			return refInvalid(kind, namespace, name, err)
+		}
+		ns := &corev1.Namespace{}
+		if err := r.Client.Get(ctx, types.NamespacedName{Name: from.Namespace}, ns); err != nil {
+			return fmt.Errorf("get namespace %s: %w", from.Namespace, err)
+		}
+		consumerLabels = ns.Labels
+	}
+	ok, err := wafv1alpha1.Permit(policy, from.Namespace, namespace, consumerLabels)
+	if err != nil {
+		return refInvalid(kind, namespace, name, err)
 	}
 	if !ok {
-		return &Error{Reason: ReasonReferenceGrantUnavailable, Message: fmt.Sprintf(
-			"ReferenceGrant is not served, so %s %s/%s cannot reference %s %s/%s",
-			from.Kind, from.Namespace, from.Name, kind, namespace, name)}
-	}
-	allowed, err := r.granted(ctx, from, kind, namespace, name)
-	if err != nil {
-		return err
-	}
-	if !allowed {
 		return &Error{Reason: ReasonRefNotPermitted, Message: fmt.Sprintf(
-			"%s %s/%s is not permitted to reference %s %s/%s",
-			from.Kind, from.Namespace, from.Name, kind, namespace, name)}
+			"%s %s/%s is not permitted from namespace %s", kind, namespace, name, from.Namespace)}
 	}
 	return nil
 }
 
-func (r *Resolver) grantsInstalled(ctx context.Context) (bool, error) {
-	if r.grants != nil {
-		return *r.grants, nil
-	}
-	listErr := r.Client.List(ctx, &gatewayv1.ReferenceGrantList{}, client.Limit(1))
-	installed := true
-	if listErr != nil {
-		if apimeta.IsNoMatchError(listErr) || apierrors.IsNotFound(listErr) {
-			installed = false
-		} else {
-			return false, listErr
-		}
-	}
-	r.grants = &installed
-	return installed, nil
-}
-
-func (r *Resolver) granted(ctx context.Context, from Referrer, kind, namespace, name string) (bool, error) {
-	var list gatewayv1.ReferenceGrantList
-	if err := r.Client.List(ctx, &list, client.InNamespace(namespace)); err != nil {
-		if apimeta.IsNoMatchError(err) || apierrors.IsNotFound(err) {
-			return false, nil
-		}
-		return false, err
-	}
-	for i := range list.Items {
-		grant := &list.Items[i]
-		if grantMatches(grant, from, kind, name) {
-			return true, nil
-		}
-	}
-	return false, nil
-}
-
-func grantMatches(grant *gatewayv1.ReferenceGrant, from Referrer, kind, name string) bool {
-	fromOK := false
-	for _, src := range grant.Spec.From {
-		if string(src.Group) == from.Group && string(src.Kind) == from.Kind && string(src.Namespace) == from.Namespace {
-			fromOK = true
-			break
-		}
-	}
-	if !fromOK {
-		return false
-	}
-	for _, dst := range grant.Spec.To {
-		want, _ := groupForKind(kind)
-		if string(dst.Group) != want || string(dst.Kind) != kind {
-			continue
-		}
-		if dst.Name != nil && string(*dst.Name) != name {
-			continue
-		}
-		return true
-	}
-	return false
+func refInvalid(kind, namespace, name string, err error) error {
+	return &Error{Reason: ReasonInvalidRef, Message: fmt.Sprintf("%s %s/%s: %s", kind, namespace, name, err.Error())}
 }
 
 func (r *Resolver) listNames(ctx context.Context, kind, namespace string, selector labels.Selector) ([]string, error) {
