@@ -123,7 +123,7 @@ E2E_CILIUM_TRAFFIC ?=
 E2E_CRS_FULL ?= false
 
 # Versions for provider installs
-ENVOY_GATEWAY_VERSION ?= v1.8.3
+ENVOY_GATEWAY_VERSION ?= v1.15.1
 ISTIO_VERSION ?= 1.30.3
 # Latest stable Cilium (helm search repo cilium/cilium --versions)
 CILIUM_VERSION ?= 1.19.6
