@@ -19,7 +19,7 @@ on:
 
 jobs:
   publish-helm-oci:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
       id-token: write
@@ -66,7 +66,7 @@ jobs:
 
   collect-digests:
     needs: publish-helm-oci
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
       actions: read
