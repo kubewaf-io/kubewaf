@@ -19,7 +19,7 @@ jobs:
   linter-artifacthub:
     runs-on: ubuntu-latest
     container:
-      image: artifacthub/ah
+      image: artifacthub/ah@sha256:9933780f59b74b630a4053c7198d5a0efae7fe4f0461e547b22e0978f3c849a9
       options: --user root
     steps:
       - name: Checkout
