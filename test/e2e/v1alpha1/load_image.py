@@ -24,9 +24,31 @@ def full_name(image: str) -> str:
     return "docker.io/" + image
 
 
+def runtime(image: str, node: str) -> str:
+    # CI builds with docker and Kind runs the node there. A local podman
+    # setup has both the image and the node under podman. Use the engine
+    # that can see both.
+    for cmd in ("docker", "podman"):
+        image_ok = subprocess.run(
+            [cmd, "image", "inspect", image],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        ).returncode == 0
+        node_ok = subprocess.run(
+            [cmd, "container", "inspect", node],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        ).returncode == 0
+        if image_ok and node_ok:
+            return cmd
+    return "docker"
+
+
 def main() -> None:
     image, cluster = sys.argv[1], sys.argv[2]
-    raw = subprocess.check_output(["podman", "save", image])
+    node = f"{cluster}-control-plane"
+    cmd = runtime(image, node)
+    raw = subprocess.check_output([cmd, "save", image])
     src = tarfile.open(fileobj=io.BytesIO(raw))
     names = set(src.getnames())
     out = io.BytesIO()
@@ -70,9 +92,8 @@ def main() -> None:
     else:
         out.write(raw)
 
-    node = f"{cluster}-control-plane"
     proc = subprocess.run(
-        ["podman", "exec", "-i", node, "ctr", "-n", "k8s.io", "images", "import", "-"],
+        [cmd, "exec", "-i", node, "ctr", "-n", "k8s.io", "images", "import", "-"],
         input=out.getvalue(),
     )
     if proc.returncode != 0:
