@@ -297,12 +297,7 @@ endif
 endif
 
 
-LD_FLAGS        := "-X main.Version=$(VERSION) \
-					-X main.GitCommit=$(GIT_HEAD_COMMIT) \
-					-X main.GitTag=$(VERSION) \
-					-X main.GitTreeState=$(GIT_MODIFIED) \
-					-X main.BuildDate=$(BUILD_DATE) \
-					-X main.GitRepo=$(GIT_REPO)"
+LD_FLAGS        := "-X main.version=$(VERSION) -X main.commit=$(GIT_HEAD_COMMIT) -X main.date=$(BUILD_DATE)"
 
 # Docker Image Build
 # ------------------

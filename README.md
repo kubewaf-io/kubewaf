@@ -18,7 +18,7 @@ This is a breaking replacement of the 0.1.x / `v1beta1` operator. There is no co
 3. Install this chart:
 
 ```bash
-helm install kubewaf oci://ghcr.io/kubewaf-io/charts/kubewaf --version 0.2.0-alpha.1 -n kubewaf-system --create-namespace
+helm install kubewaf oci://ghcr.io/kubewaf-io/charts/kubewaf --version 0.2.0-beta.1 -n kubewaf-system --create-namespace
 ```
 
 A checkout can use `helm install kubewaf charts/kubewaf -n kubewaf-system --create-namespace` instead. The image is `ghcr.io/kubewaf-io/kubewaf`. Preview builds publish `oci://ghcr.io/kubewaf-io/charts/kubewaf` at `0.0.0-<12-char sha>` and `ghcr.io/kubewaf-io/kubewaf:sha-<12-char sha>`.
@@ -26,7 +26,7 @@ A checkout can use `helm install kubewaf charts/kubewaf -n kubewaf-system --crea
 Upgrading this chart replaces CRDs before the new operator starts. Helm does not upgrade CRDs on `helm upgrade`:
 
 ```bash
-helm show crds oci://ghcr.io/kubewaf-io/charts/kubewaf --version 0.2.0-alpha.1 \
+helm show crds oci://ghcr.io/kubewaf-io/charts/kubewaf --version 0.2.0-beta.1 \
   | kubectl apply --server-side --force-conflicts -f -
 ```
 

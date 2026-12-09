@@ -33,45 +33,9 @@ resources:
     namespaced: true
   controller: true
   domain: kubewaf.io
-  group: seclang
-  kind: Include
-  path: github.com/kubewaf-io/kubewaf/api/seclang/v1alpha1
-  version: v1alpha1
-- api:
-    crdVersion: v1
-    namespaced: true
-  controller: true
-  domain: kubewaf.io
-  group: seclang
-  kind: SecLangPolicy
-  path: github.com/kubewaf-io/kubewaf/api/seclang/v1alpha1
-  version: v1alpha1
-- api:
-    crdVersion: v1
-    namespaced: true
-  controller: true
-  domain: kubewaf.io
-  group: seclang
-  kind: Exclusion
-  path: github.com/kubewaf-io/kubewaf/api/seclang/v1alpha1
-  version: v1alpha1
-- api:
-    crdVersion: v1
-    namespaced: true
-  controller: false
-  domain: kubewaf.io
-  group: seclang
-  kind: RuleSet
-  path: github.com/kubewaf-io/kubewaf/api/seclang/v1alpha1
-  version: v1alpha1
-- api:
-    crdVersion: v1
-    namespaced: true
-  controller: false
-  domain: kubewaf.io
-  group: seclang
-  kind: CRS
-  path: github.com/kubewaf-io/kubewaf/api/seclang/v1alpha1
+  group: waf
+  kind: WAFPolicy
+  path: github.com/kubewaf-io/kubewaf/api/waf/v1alpha1
   version: v1alpha1
 - api:
     crdVersion: v1
@@ -79,7 +43,34 @@ resources:
   controller: true
   domain: kubewaf.io
   group: waf
-  kind: WAFPolicy
+  kind: Include
+  path: github.com/kubewaf-io/kubewaf/api/waf/v1alpha1
+  version: v1alpha1
+- api:
+    crdVersion: v1
+    namespaced: true
+  controller: false
+  domain: kubewaf.io
+  group: waf
+  kind: RuleSet
+  path: github.com/kubewaf-io/kubewaf/api/waf/v1alpha1
+  version: v1alpha1
+- api:
+    crdVersion: v1
+    namespaced: true
+  controller: false
+  domain: kubewaf.io
+  group: waf
+  kind: CRS
+  path: github.com/kubewaf-io/kubewaf/api/waf/v1alpha1
+  version: v1alpha1
+- api:
+    crdVersion: v1
+    namespaced: true
+  controller: true
+  domain: kubewaf.io
+  group: waf
+  kind: Exclusion
   path: github.com/kubewaf-io/kubewaf/api/waf/v1alpha1
   version: v1alpha1
 version: "3"

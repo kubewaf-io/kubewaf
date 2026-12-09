@@ -507,7 +507,7 @@ func idsInLine(line string, update bool, s scope, seen map[int]struct{}) []wafv1
 }
 
 func idFinding(prefix string, id int, s scope, seen map[int]struct{}) []wafv1alpha1.Finding {
-	if id <= 0 || id > 2147483647 {
+	if id <= 0 || id > math.MaxInt32 {
 		return nil
 	}
 	id32 := int32(id)

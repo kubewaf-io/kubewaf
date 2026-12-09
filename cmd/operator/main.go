@@ -21,6 +21,7 @@ package main
 import (
 	"crypto/tls"
 	"flag"
+	"fmt"
 	"os"
 
 	egv1a1 "github.com/envoyproxy/gateway/api/v1alpha1"
@@ -45,6 +46,9 @@ import (
 var (
 	scheme   = runtime.NewScheme()
 	setupLog = ctrl.Log.WithName("setup")
+	version  = "dev"
+	commit   = "none"
+	date     = "unknown"
 )
 
 func init() {
@@ -70,9 +74,15 @@ func main() {
 	var protectedRules string
 	flag.StringVar(&protectedRules, "protected-rules", compile.DefaultProtectedRules,
 		"comma-separated rule ids or ranges an Exclusion cannot remove")
+	showVersion := false
+	flag.BoolVar(&showVersion, "version", false, "print version and exit")
 	opts := zap.Options{Development: false}
 	opts.BindFlags(flag.CommandLine)
 	flag.Parse()
+	if showVersion {
+		fmt.Printf("kubewaf %s commit %s date %s\n", version, commit, date)
+		os.Exit(0)
+	}
 	if err := compile.SetProtectedRules(protectedRules); err != nil {
 		setupLog.Error(err, "protected-rules")
 		os.Exit(1)
@@ -162,7 +172,7 @@ func main() {
 		setupLog.Error(err, "readyz")
 		os.Exit(1)
 	}
-	setupLog.Info("starting v1alpha1 operator", "proxy-namespace", proxyNamespace)
+	setupLog.Info("starting v1alpha1 operator", "proxy-namespace", proxyNamespace, "version", version, "commit", commit, "date", date)
 	if err := mgr.Start(ctrl.SetupSignalHandler()); err != nil {
 		setupLog.Error(err, "problem running manager")
 		os.Exit(1)
