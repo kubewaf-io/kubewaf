@@ -1,0 +1,185 @@
+/*
+Copyright 2025 Buzz-IT GmbH.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package scoreapi
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	seclangv1alpha1 "github.com/kubewaf-io/kubewaf/api/seclang/v1alpha1"
+	wafv1alpha1 "github.com/kubewaf-io/kubewaf/api/waf/v1alpha1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	ctrlmetrics "sigs.k8s.io/controller-runtime/pkg/metrics"
+)
+
+func TestEmptyProtectionScores47(t *testing.T) {
+	srv := newServer(t)
+	for _, body := range []string{
+		protectionBody(t, nil),
+		`{"object":` + protectionBody(t, nil) + `}`,
+		`{"request.object":` + protectionBody(t, nil) + `}`,
+		`{"kind":"AdmissionReview","request":{"object":` + protectionBody(t, nil) + `}}`,
+	} {
+		got := post(t, srv, body)
+		if got.Code != http.StatusOK {
+			t.Fatalf("status %d %s", got.Code, got.Body.String())
+		}
+		var out response
+		if err := json.Unmarshal(got.Body.Bytes(), &out); err != nil {
+			t.Fatal(err)
+		}
+		if out.Error != "" || out.Value == nil || *out.Value != 47 || out.Grade != "D" {
+			t.Fatalf("%s", got.Body.String())
+		}
+	}
+	if scoreSeries() != 0 {
+		t.Fatal("score endpoint recorded a gauge")
+	}
+}
+
+func TestMissingRuleSetIs200(t *testing.T) {
+	srv := newServer(t)
+	refs := []seclangv1alpha1.ObjectRef{{
+		Group: seclangv1alpha1.GroupName, Kind: seclangv1alpha1.KindRuleSet, Name: "missing",
+	}}
+	got := post(t, srv, protectionBody(t, refs))
+	if got.Code != http.StatusOK {
+		t.Fatalf("status %d", got.Code)
+	}
+	var out response
+	if err := json.Unmarshal(got.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.Value != nil || out.Error == "" {
+		t.Fatalf("%s", got.Body.String())
+	}
+}
+
+func TestBaselineRuleSetScores100(t *testing.T) {
+	req, resp := true, true
+	obj := &wafv1alpha1.Protection{
+		ObjectMeta: metav1.ObjectMeta{Name: "edge", Namespace: "app"},
+		Spec: wafv1alpha1.ProtectionSpec{
+			Mode: "Blocking", Inspection: "Full",
+			RequestBodyAccess: &req, ResponseBodyAccess: &resp,
+			CRS:         &seclangv1alpha1.CRSSpec{Paranoia: 4},
+			RuleSetRefs: []seclangv1alpha1.ObjectRef{{Group: seclangv1alpha1.GroupName, Kind: seclangv1alpha1.KindRuleSet, Name: "baseline"}},
+		},
+	}
+	set := &seclangv1alpha1.RuleSet{ObjectMeta: metav1.ObjectMeta{Name: "baseline", Namespace: "app"}}
+	srv := &Server{Client: testClient(t, set)}
+	raw, err := json.Marshal(obj)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := post(t, srv, string(raw))
+	var out response
+	if err := json.Unmarshal(got.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if got.Code != http.StatusOK || out.Error != "" || out.Value == nil || *out.Value != 100 || out.Grade != "A" {
+		t.Fatalf("%d %s", got.Code, got.Body.String())
+	}
+}
+
+func TestNamespaceRequired(t *testing.T) {
+	body := `{"apiVersion":"waf.kubewaf.io/v1alpha1","kind":"Protection","metadata":{"name":"edge"},"spec":{}}`
+	got := post(t, newServer(t), body)
+	var out response
+	if err := json.Unmarshal(got.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if got.Code != http.StatusOK || out.Error == "" || out.Value != nil {
+		t.Fatalf("%d %s", got.Code, got.Body.String())
+	}
+}
+
+func TestBadJSON(t *testing.T) {
+	got := post(t, newServer(t), "{")
+	if got.Code != http.StatusBadRequest {
+		t.Fatalf("status %d", got.Code)
+	}
+}
+
+func TestMethod(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "/v1/score", nil)
+	rec := httptest.NewRecorder()
+	newServer(t).ServeHTTP(rec, req)
+	if rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("status %d", rec.Code)
+	}
+}
+
+func newServer(t *testing.T) *Server {
+	t.Helper()
+	return &Server{Client: testClient(t)}
+}
+
+func testClient(t *testing.T, objs ...client.Object) client.Client {
+	t.Helper()
+	scheme := runtime.NewScheme()
+	if err := seclangv1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	if err := wafv1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	return fake.NewClientBuilder().WithScheme(scheme).WithObjects(objs...).Build()
+}
+
+func protectionBody(t *testing.T, refs []seclangv1alpha1.ObjectRef) string {
+	t.Helper()
+	obj := &wafv1alpha1.Protection{
+		TypeMeta:   metav1.TypeMeta{APIVersion: "waf.kubewaf.io/v1alpha1", Kind: "Protection"},
+		ObjectMeta: metav1.ObjectMeta{Name: "edge", Namespace: "app"},
+		Spec:       wafv1alpha1.ProtectionSpec{RuleSetRefs: refs},
+	}
+	raw, err := json.Marshal(obj)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
+func post(t *testing.T, srv *Server, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPost, "/v1/score", strings.NewReader(body))
+	req = req.WithContext(context.Background())
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	return rec
+}
+
+func scoreSeries() int {
+	families, err := ctrlmetrics.Registry.Gather()
+	if err != nil {
+		return -1
+	}
+	for _, family := range families {
+		if family.GetName() == "kubewaf_protection_score" {
+			return len(family.GetMetric())
+		}
+	}
+	return 0
+}

@@ -29,6 +29,7 @@ import (
 	"github.com/kubewaf-io/kubewaf/internal/compile"
 	v1alpha1 "github.com/kubewaf-io/kubewaf/internal/controller/v1alpha1"
 	"github.com/kubewaf-io/kubewaf/internal/provider/registry"
+	"github.com/kubewaf-io/kubewaf/internal/scoreapi"
 	kubewafwebhook "github.com/kubewaf-io/kubewaf/internal/webhook"
 	"k8s.io/apimachinery/pkg/runtime"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
@@ -55,10 +56,11 @@ func init() {
 }
 
 func main() {
-	var metricsAddr, probeAddr, webhookCertPath, proxyNamespace string
+	var metricsAddr, probeAddr, scoreAddr, webhookCertPath, proxyNamespace string
 	var enableLeaderElection, enableWebhooks bool
 	flag.StringVar(&metricsAddr, "metrics-bind-address", ":8080", "metrics bind address")
 	flag.StringVar(&probeAddr, "health-probe-bind-address", ":8081", "health probe bind address")
+	flag.StringVar(&scoreAddr, "score-bind-address", "", "POST /v1/score bind address; empty disables it")
 	flag.BoolVar(&enableLeaderElection, "leader-elect", true, "run reconcilers only on the leader")
 	flag.BoolVar(&enableWebhooks, "enable-webhooks", false, "register validating webhooks")
 	flag.StringVar(&webhookCertPath, "webhook-cert-path", "", "directory with tls.crt and tls.key")
@@ -137,6 +139,12 @@ func main() {
 	if enableWebhooks {
 		if err := kubewafwebhook.SetupV1Alpha1(mgr); err != nil {
 			setupLog.Error(err, "webhooks")
+			os.Exit(1)
+		}
+	}
+	if scoreAddr != "" {
+		if err := mgr.Add(&scoreapi.Server{BindAddress: scoreAddr, Client: mgr.GetClient()}); err != nil {
+			setupLog.Error(err, "score endpoint")
 			os.Exit(1)
 		}
 	}

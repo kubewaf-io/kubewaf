@@ -258,12 +258,19 @@ func scoreSets(sets []resolve.SetInfo) []score.Included {
 }
 
 func (r *ProtectionReconciler) resolve(ctx context.Context, obj *wafv1alpha1.Protection) (compile.ProtectionInput, []resolve.SetInfo, bool, string, string) {
+	return ResolveProtection(ctx, r.Client, obj)
+}
+
+// ResolveProtection loads the rules, actions, includes, exclusions, and CRS
+// objects a Protection names. ok is false when a ref cannot be resolved.
+// Callers that only preview a score must not write status or call score.Set.
+func ResolveProtection(ctx context.Context, c client.Client, obj *wafv1alpha1.Protection) (compile.ProtectionInput, []resolve.SetInfo, bool, string, string) {
 	in := compile.ProtectionInput{Namespace: obj.Namespace, Name: obj.Name, Spec: obj.Spec}
 	seenID := map[int]string{}
 	for _, sel := range obj.Spec.CustomRules {
 		switch sel.Kind {
 		case "SecRule":
-			rules, ok, reason, message := listRules(ctx, r.Client, obj.Namespace, sel)
+			rules, ok, reason, message := listRules(ctx, c, obj.Namespace, sel)
 			if !ok {
 				return in, nil, false, reason, message
 			}
@@ -281,7 +288,7 @@ func (r *ProtectionReconciler) resolve(ctx context.Context, obj *wafv1alpha1.Pro
 				in.Rules = append(in.Rules, rule)
 			}
 		case "SecAction":
-			actions, ok, reason, message := listActions(ctx, r.Client, obj.Namespace, sel)
+			actions, ok, reason, message := listActions(ctx, c, obj.Namespace, sel)
 			if !ok {
 				return in, nil, false, reason, message
 			}
@@ -295,7 +302,7 @@ func (r *ProtectionReconciler) resolve(ctx context.Context, obj *wafv1alpha1.Pro
 				in.Actions = append(in.Actions, action)
 			}
 		case "Include":
-			includes, ok, reason, message := listIncludes(ctx, r.Client, obj.Namespace, sel)
+			includes, ok, reason, message := listIncludes(ctx, c, obj.Namespace, sel)
 			if !ok {
 				return in, nil, false, reason, message
 			}
@@ -306,14 +313,14 @@ func (r *ProtectionReconciler) resolve(ctx context.Context, obj *wafv1alpha1.Pro
 				if !ready(inc.Status.Conditions) {
 					return in, nil, false, reasonNotReady, fmt.Sprintf("Include %s is not Ready", inc.Name)
 				}
-				content, err := includeContent(ctx, r.Client, obj.Namespace, inc)
+				content, err := includeContent(ctx, c, obj.Namespace, inc)
 				if err != nil {
 					return in, nil, false, reasonNotFound, err.Error()
 				}
 				in.Includes = append(in.Includes, compile.IncludeInput{Include: inc, Content: content})
 			}
 		case "Exclusion":
-			found, ok, reason, message := listExclusions(ctx, r.Client, obj.Namespace, sel)
+			found, ok, reason, message := listExclusions(ctx, c, obj.Namespace, sel)
 			if !ok {
 				return in, nil, false, reason, message
 			}
@@ -325,14 +332,14 @@ func (r *ProtectionReconciler) resolve(ctx context.Context, obj *wafv1alpha1.Pro
 			return in, nil, false, reasonInvalid, fmt.Sprintf("unsupported custom rule kind %s; exclusions are an Exclusion object, not a SecRule", sel.Kind)
 		}
 	}
-	return r.resolveRuleSets(ctx, obj, in, seenID)
+	return resolveRuleSets(ctx, c, obj, in, seenID)
 }
 
-func (r *ProtectionReconciler) resolveRuleSets(ctx context.Context, obj *wafv1alpha1.Protection, in compile.ProtectionInput, seenID map[int]string) (compile.ProtectionInput, []resolve.SetInfo, bool, string, string) {
+func resolveRuleSets(ctx context.Context, c client.Client, obj *wafv1alpha1.Protection, in compile.ProtectionInput, seenID map[int]string) (compile.ProtectionInput, []resolve.SetInfo, bool, string, string) {
 	if len(obj.Spec.RuleSetRefs) == 0 {
 		return in, nil, true, "", ""
 	}
-	exp, err := resolve.New(r.Client).Expand(ctx, resolve.Referrer{
+	exp, err := resolve.New(c).Expand(ctx, resolve.Referrer{
 		Group: "waf.kubewaf.io", Kind: "Protection", Namespace: obj.Namespace, Name: obj.Name,
 	}, obj.Spec.RuleSetRefs)
 	if err != nil {
