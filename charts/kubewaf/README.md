@@ -36,11 +36,11 @@ The operator Deployment meets the restricted Pod Security profile by default (`r
 
 The CRDs are `SecRule`, `SecAction`, `Include`, `RuleSet`, `CRS`, `Exclusion`, `SecLangPolicy` (`seclang.kubewaf.io/v1alpha1`, short name `slp`) and `WAFPolicy` (`waf.kubewaf.io/v1alpha1`, short name `wafp`). There is no `ClusterRuleSet` and no `ClusterWAFPolicy`. `WAFPolicy` is the normal CRS path. `SecLangPolicy` is raw-SecLang expert mode.
 
-`WAFPolicy` always includes the embedded CRS. Paranoia and the other CRS 4.25 setup fields are a `CRS` object reached through `ruleSetRefs`. Precedence is a `CRS` named by a RuleSet in the WAFPolicy namespace, then a `CRS` named by a RuleSet in another namespace. Two objects at the winning level are `CRSConflict`. A replaced object is a `CRSOverridden` finding. With no `CRS` object, paranoia is 1 and the other setup fields stay at the CRS defaults. Removals are `Exclusion` objects. Raw `postDirectives` belong on a `SecLangPolicy`. `exclusion.protectedRules` lists rule ids or ranges an Exclusion cannot remove. A sample is `config/samples/waf/wafpolicy-edge.yaml`. The extension policy name is `kubewaf-p-<name>`. A `rateLimit` entry creates a local Envoy Gateway `BackendTrafficPolicy` named `kubewaf-ratelimit-<wafpolicy>-<name>`. A WAFPolicy and a SecLangPolicy cannot target the same Gateway or HTTPRoute.
+`WAFPolicy` always includes the embedded CRS. Paranoia and the other CRS 4.25 setup fields are a `CRS` object reached through `ruleSetRefs`. Precedence is a `CRS` named by a RuleSet in the WAFPolicy namespace, then a `CRS` named by a RuleSet in another namespace. Two objects at the winning level are `CRSConflict`. A replaced object is a `CRSOverridden` finding. With no `CRS` object, paranoia is 1 and the other setup fields stay at the CRS defaults. Removals are `Exclusion` objects. `exclusion.protectedRules` lists rule ids or ranges an Exclusion cannot remove. A sample is `config/samples/waf/wafpolicy-edge.yaml`. The extension policy name is `kubewaf-p-<name>`. A `rateLimit` entry creates a local Envoy Gateway `BackendTrafficPolicy` named `kubewaf-ratelimit-<wafpolicy>-<name>`. A WAFPolicy and a SecLangPolicy cannot target the same Gateway or HTTPRoute.
 
 A spec change is compiled and written into that policy's inline `directives`. Envoy Gateway pushes the policy over xDS. The operator does not speak xDS.
 
-`score.enabled` (default false) serves `POST /v1/score` on `score.port` (8090) when set. The Service name is `<fullname>-score`. The body is a WAFPolicy, `{"object": ...}`, `{"request.object": ...}`, or an AdmissionReview. The response is `{value, grade, findings}`. An unresolvable ref is HTTP 200 with an `error` field. Callers send a bearer token for a subject that can get WAFPolicies in the object namespace. Traffic is plain HTTP. The NetworkPolicy is always rendered. It allows the health port, the webhook port when webhooks are on, metrics only from `metrics.clientNamespace` when that is set, and the score port from `score.clientNamespace` (default `kyverno`) when the listener is on. See `docs/score.md`.
+`score.enabled` (default false) serves `POST /v1/score` on `score.port` (8090) when set. The Service name is `<fullname>-score`. The body is a WAFPolicy, `{"object": ...}`, `{"request.object": ...}`, or an AdmissionReview. The response is `{value, grade, findings}`. An unresolvable ref is HTTP 200 with an `error` field. Callers send a bearer token for a subject that can get WAFPolicies in the object namespace. The chart serves the port with TLS when the listener is on. The NetworkPolicy is always rendered. Health probes come from the release namespace, the webhook from `webhooks.clientNamespace`, metrics only from `metrics.clientNamespace` when that is set, and the score port from `score.clientNamespace` (default `kyverno`) when the listener is on. See `docs/score.md`.
 
 ## Values
 
@@ -64,7 +64,10 @@ A spec change is compiled and written into that policy's inline `directives`. En
 | proxyNamespace | string | `"envoy-gateway-system"` | Namespace where the platform runs Envoy. Data-file bodies, when a policy uses them, are written to ConfigMap kubewaf-seclang here. This chart does not create the namespace and does not choose a Composer image. |
 | proxyRBAC.enabled | bool | `false` | Create the proxy-namespace Role and RoleBinding. Enable only after proxyNamespace exists and a policy uses @pmFromFile or @ipMatchFromFile. |
 | replicaCount | int | `1` |  |
-| resources | object | `{}` |  |
+| resources.limits.cpu | string | `"1"` |  |
+| resources.limits.memory | string | `"512Mi"` |  |
+| resources.requests.cpu | string | `"100m"` |  |
+| resources.requests.memory | string | `"128Mi"` |  |
 | score | object | `{"clientNamespace":"kyverno","enabled":false,"port":8090}` | POST /v1/score for a Kyverno apiCall. Off unless enabled. The Service is <fullname>-score. |
 | score.clientNamespace | string | `"kyverno"` | Namespace allowed to call the score port. Kubernetes labels this automatically. |
 | score.port | int | `8090` | Container and Service port. |
@@ -72,5 +75,6 @@ A spec change is compiled and written into that policy's inline `directives`. En
 | serviceAccount.create | bool | `true` |  |
 | serviceAccount.name | string | `""` |  |
 | tolerations | list | `[]` |  |
+| webhooks.clientNamespace | string | `"kube-system"` | Namespace allowed to call the webhook port. Empty leaves it closed. |
 | webhooks.enabled | bool | `true` |  |
 | webhooks.failurePolicy | string | `"Fail"` |  |

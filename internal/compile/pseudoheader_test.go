@@ -77,7 +77,7 @@ func headerBlocked(t *testing.T, directives, name, value string) bool {
 
 func TestUpdateTargetPseudoHeaderIsASingleToken(t *testing.T) {
 	line := `SecRuleUpdateTargetById 920274 "!REQUEST_HEADERS::path"`
-	if err := ParsePostDirective(line); err != nil {
+	if err := ParseRemovalLine(line); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(line, "REQUEST_HEADERS:path\"") && !strings.Contains(line, "REQUEST_HEADERS::path") {

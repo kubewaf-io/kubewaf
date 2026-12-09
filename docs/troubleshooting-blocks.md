@@ -69,18 +69,9 @@ A `RuleSet` names that object, or a WAFPolicy in the same namespace selects it w
 SecRuleUpdateTargetById 942340 "!REQUEST_COOKIES:Session-A"
 ```
 
-The same line can be placed in `spec.postDirectives` on a SecLangPolicy. A WAFPolicy does not have that field. `SecRuleUpdateTargetById` must appear before `SecRuleRemoveById` for that id. To drop every rule tagged for the SQLi family instead, use an Exclusion with `rules.tags: ["attack-sqli"]` and no targets, which emits `SecRuleRemoveByTag attack-sqli`. Prefer the single target update: it keeps 942340 for query arguments and form fields.
+An Exclusion with `rules.ids: [942340]` and `targets: ["REQUEST_COOKIES:Session-A"]` emits that line. `SecRuleUpdateTargetById` must appear before `SecRuleRemoveById` for that id. To drop every rule tagged for the SQLi family instead, use an Exclusion with `rules.tags: ["attack-sqli"]` and no targets, which emits `SecRuleRemoveByTag attack-sqli`. Prefer the single target update: it keeps 942340 for query arguments and form fields.
 
-`SecRuleUpdateTargetByTag` is the same idea for a whole tag, on a SecLangPolicy:
-
-```yaml
-postDirectives:
-  - 'SecRuleUpdateTargetByTag "attack-sqli" "!REQUEST_COOKIES:Session-A"'
-```
-
-Use that only when many SQLi rules match the cookie. It also removes the cookie from rules you may still want.
-
-The admission webhook syntax-checks `SecRuleUpdateTargetById` and `SecRuleUpdateTargetByTag` without loading CRS, so a CRS id in `postDirectives` is accepted. An update that follows `SecRuleRemoveById` for the same id is still rejected. A rejected line is quoted in the error; it is not `Invalid value: ""`.
+Use a tag Exclusion only when many SQLi rules match the cookie. It also removes the cookie from rules you may still want. An update that follows a removal of the same id is rejected.
 
 ## HTTP/2 pseudo-headers
 
@@ -94,30 +85,15 @@ CRS 4.25 rule **941120** (paranoia 1, XSS event handler) inspects the whole `REQ
 
 The logged variable is `REQUEST_HEADERS::path`. Excluding `ARGS:c` does not cover that copy of the raw URL. The argument value itself does not match 941120: the `=` before `on` is the query separator, not part of `ARGS:c`. At paranoia 4, rule **920274** matches `?`, `&`, and `=` in the same header and blocks Immich's websocket (`/api/socket.io/?EIO=4&transport=websocket`, `/api/memories?order=desc&page=1&size=250`).
 
-kubeWAF appends this after `Include @owasp_crs/*.conf`, before a SecLangPolicy's `postDirectives`:
+kubeWAF appends this after `Include @owasp_crs/*.conf`:
 
 ```text
 SecRuleUpdateTargetByTag OWASP_CRS "!REQUEST_HEADERS::path|!REQUEST_HEADERS::authority|!REQUEST_HEADERS::method|!REQUEST_HEADERS::scheme"
 ```
 
-That is the skip until Composer stops copying `:`-prefixed names. Ordinary headers stay in the rules. `:authority` is already copied to `Host` and `SetServerName`. The error-log token `[hostname "127.0.0.1"]` is `SERVER_ADDR`: Composer passes `127.0.0.1` to `ProcessConnection` because it does not know the destination socket. This exclusion does not change that field. The JSON summary line uses `REQUEST_HEADERS.Host`, which is the authority.
+That is the skip until Composer stops copying `:`-prefixed names. Ordinary headers stay in the rules. `:authority` is already copied to `Host` and `SetServerName`. The error-log token `[hostname "127.0.0.1"]` is `SERVER_ADDR`: Composer passes `127.0.0.1` to `ProcessConnection` because it does not know the destination socket. This exclusion does not change that field. The JSON summary line records the host after encoding. The header value is not copied into the line as the client sent it.
 
-On a chart that does not emit the line yet, this is the same exclusion for `:path` only. It parses on Coraza 3.8.1 with CRS 4.25, and 941120 then no longer matches or denies that thumbnail:
-
-```yaml
-postDirectives:
-  - SecRuleUpdateTargetByTag OWASP_CRS "!REQUEST_HEADERS::path"
-```
-
-One id, when you would rather not retarget every CRS rule:
-
-```yaml
-postDirectives:
-  - SecRuleUpdateTargetById 920274 "!REQUEST_HEADERS::path"
-  - SecRuleUpdateTargetById 941120 "!REQUEST_HEADERS::path"
-```
-
-The header key is `:path`, so the target is written with two colons. `!REQUEST_HEADERS::authority`, `!REQUEST_HEADERS::method`, and `!REQUEST_HEADERS::scheme` are the other request pseudo-headers. An Exclusion with `rules.ids: [920274]` and `targets: ["REQUEST_HEADERS::path"]` emits the `!` for you. The `postDirectives` lines above are the same exclusion.
+The header key is `:path`, so the target is written with two colons. `!REQUEST_HEADERS::authority`, `!REQUEST_HEADERS::method`, and `!REQUEST_HEADERS::scheme` are the other request pseudo-headers. An Exclusion with `rules.ids: [920274]` and `targets: ["REQUEST_HEADERS::path"]` emits the `!` for you.
 
 ## Rule 921230 and Range requests
 
@@ -134,4 +110,4 @@ spec:
     ids: [921230]
 ```
 
-Name `range-requests` from the WAFPolicy `customRules` or from a RuleSet. The same removal on a SecLangPolicy is `postDirectives: ["SecRuleRemoveById 921230"]`.
+Name `range-requests` from the WAFPolicy `customRules` or from a RuleSet. A SecLangPolicy selects the same Exclusion.

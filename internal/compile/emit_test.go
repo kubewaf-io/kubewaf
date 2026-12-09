@@ -98,12 +98,8 @@ func TestEmitPlanExamples(t *testing.T) {
 			},
 		},
 	}
-	got, err = EmitAction(action)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got != readGolden(t, "testdata/fixtures/paranoia.seclang") {
-		t.Fatalf("action\n%s", got)
+	if _, err = EmitAction(action); err == nil {
+		t.Fatal("control setvar was accepted")
 	}
 }
 

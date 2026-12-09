@@ -4,9 +4,9 @@
 
 The chart leaves the listener off. Set `score.enabled` to bind `<release>-score` (for a release named `kubewaf` in `kubewaf-system`, `kubewaf-score.kubewaf-system.svc:8090`). The process listens only when `--score-bind-address` is set. An empty flag does not bind a port.
 
-When the listener is on, every request needs `Authorization: Bearer`. The operator reviews the token and allows the call only when that user can get WAFPolicies in the object's namespace. The lookup then runs as that user. A missing or rejected token returns `denied` and no score. The chart adds token review, access review, and impersonation only when `score.enabled` is true.
+When the listener is on, every request needs `Authorization: Bearer`. The operator reviews the token and allows the call only when that user can get WAFPolicies in the object's namespace. The lookup then uses the operator identity and reads only that namespace. A missing or rejected token returns `denied` and no score. The chart adds token review and access review only when `score.enabled` is true.
 
-The listener is plain HTTP. Kyverno `apiCall.service` can send a `caBundle` when the call is HTTPS. This chart does not terminate TLS on the score port. The NetworkPolicy allows that port from the namespace whose `kubernetes.io/metadata.name` label equals `score.clientNamespace` (default `kyverno`). Health probes and the webhook stay open. Metrics stay closed unless `metrics.clientNamespace` is set.
+When the listener is on, the chart terminates TLS with a certificate it generates, the same way it does for the webhook. Kyverno `apiCall.service` must use `https` and set `caBundle` to that certificate's CA. The NetworkPolicy allows the score port from the namespace whose `kubernetes.io/metadata.name` label equals `score.clientNamespace` (default `kyverno`). Health probes are limited to the release namespace. The webhook port is limited to `webhooks.clientNamespace` (default `kube-system`). Metrics stay closed unless `metrics.clientNamespace` is set. The handler reads objects only in the WAFPolicy namespace.
 
 ## Request
 

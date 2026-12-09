@@ -112,7 +112,31 @@
             "type": "integer"
         },
         "resources": {
-            "type": "object"
+            "type": "object",
+            "properties": {
+                "limits": {
+                    "type": "object",
+                    "properties": {
+                        "cpu": {
+                            "type": "string"
+                        },
+                        "memory": {
+                            "type": "string"
+                        }
+                    }
+                },
+                "requests": {
+                    "type": "object",
+                    "properties": {
+                        "cpu": {
+                            "type": "string"
+                        },
+                        "memory": {
+                            "type": "string"
+                        }
+                    }
+                }
+            }
         },
         "score": {
             "description": "POST /v1/score for a Kyverno apiCall. Off unless enabled. The Service is \u003cfullname\u003e-score.",
@@ -171,6 +195,10 @@
         "webhooks": {
             "type": "object",
             "properties": {
+                "clientNamespace": {
+                    "description": "Namespace allowed to call the webhook port. Empty leaves it closed.",
+                    "type": "string"
+                },
                 "enabled": {
                     "type": "boolean"
                 },

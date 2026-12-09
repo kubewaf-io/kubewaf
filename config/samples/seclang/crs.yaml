@@ -87,5 +87,3 @@ spec:
     - group: seclang.kubewaf.io
       kind: RuleSet
       name: owasp-crs
-  # postDirectives:
-  #   - SecRuleRemoveById 920350

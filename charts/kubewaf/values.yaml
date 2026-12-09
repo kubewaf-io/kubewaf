@@ -33,6 +33,8 @@ leaderElection:
 webhooks:
   enabled: true
   failurePolicy: Fail
+  # -- Namespace allowed to call the webhook port. Empty leaves it closed.
+  clientNamespace: kube-system
 
 exclusion:
   # -- Rule ids or ranges an Exclusion cannot remove. Entries are N or N-M.
@@ -55,7 +57,13 @@ score:
   # -- Namespace allowed to call the score port. Kubernetes labels this automatically.
   clientNamespace: kyverno
 
-resources: {}
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: "1"
+    memory: 512Mi
 
 nodeSelector: {}
 tolerations: []

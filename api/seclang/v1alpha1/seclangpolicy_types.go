@@ -100,12 +100,6 @@ type SecLangPolicySpec struct {
 	// +kubebuilder:validation:MaxItems=5
 	DefaultActions []DefaultAction `json:"defaultActions,omitempty"`
 
-	// PostDirectives are SecLang lines written at the end of the after file.
-	// Intended for SecRuleRemoveById, SecRuleRemoveByTag, SecRuleUpdateTargetById.
-	// +optional
-	// +kubebuilder:validation:MaxItems=64
-	PostDirectives []string `json:"postDirectives,omitempty"`
-
 	// ModuleName is the dynamicModules[].name the platform registered.
 	// The EnvoyExtensionPolicy references this name. It does not register the module.
 	// +optional

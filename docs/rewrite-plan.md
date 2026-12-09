@@ -1624,17 +1624,7 @@ A second, optional, non-gating test selects `Include/crs-setup` and `Include/owa
 
 **Default: two Include objects.** There is no `spec.crs` field. Attaching `Include` `@crs-setup.conf` (BeforeCRS, after setup actions) and `Include` `@owasp_crs/*.conf` (AfterCRS, before custom rules) is how a policy loads the embedded CRS. The files and the `*.data` phrase files are inside the module, from `github.com/corazawaf/coraza-coreruleset`, which Composer already links. The cluster stores no CRS CRDs. Upgrading CRS means the platform upgrades the Composer image in their `EnvoyProxy`. Samples ship those two objects. A policy that does not select them runs only the rules it names.
 
-**Tuning** of that bundle is phase 2's WAFPolicy fields, which emit setup `setvar`s and `SecRuleRemove*` / `SecRuleUpdateTargetById`. A v1alpha1 user who needs the same thing before phase 2 ships writes the `SecAction` and uses `placement: BeforeCRS`, and puts removal directives in `spec.defaultActions` only where that field fits. Removals are not default actions. v1alpha1 therefore allows a small raw escape on the policy:
-
-```go
-// PostDirectives are SecLang lines written at the end of the after file.
-// Intended for SecRuleRemoveById, SecRuleRemoveByTag, SecRuleUpdateTargetById.
-// +optional
-// +kubebuilder:validation:MaxItems=64
-PostDirectives []string `json:"postDirectives,omitempty"`
-```
-
-Each line is parsed by the webhook as its own directive. This is the v1alpha1 exclusion mechanism. WAFPolicy replaces it with structured fields and can keep accepting `postDirectives` by compiling them into the same lines. Sixty-four lines is enough for real exclusions and small enough that the field cannot become a second ruleset.
+**Tuning** of that bundle is an `Exclusion` or the WAFPolicy CRS fields. Removals are not default actions and are not raw lines on the policy.
 
 **Generated CRDs: opt-in, off by default.** `cmd/crs-converter` reads an upstream CRS checkout and writes `SecRule` and `SecAction` YAML, one object per logical rule, preserving ids, phases, chains, and `SecMarker` via `markerAfter`. Users who want to delete a rule by deleting a Kubernetes object run the converter, commit the YAML, and attach it with a `SecLangPolicy` that does not select the CRS `Include` objects. They own the upgrade. The operator does not ship `charts/kubewaf-crs`. Running the converter in CI of this repo, against one pinned CRS tag, is the fixture source for the round-trip test. It is not a release artifact.
 

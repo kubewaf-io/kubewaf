@@ -93,7 +93,7 @@ For a WAFPolicy the bundle is:
 5. Unscoped `Exclusion` directives (remove or retarget).
 6. The phase-5 summary rule.
 
-Presets belong in step 4, so they can exclude a CRS target after the pseudo-header line. `customRules` stay with the other AfterCRS objects, ahead of the pseudo-header line. At most 16 `ruleSetRefs`. Raw SecLang after the bundle is `SecLangPolicy.spec.postDirectives`.
+Presets belong in step 4, so they can exclude a CRS target after the pseudo-header line. `customRules` stay with the other AfterCRS objects, ahead of the pseudo-header line. At most 16 `ruleSetRefs`. Removals are `Exclusion` objects.
 
 An unconditional `SecAction` whose only `ctl` actions are `ruleRemoveById`, `ruleRemoveByTag`, `ruleRemoveTargetById`, or `ruleRemoveTargetByTag` is emitted as the matching `SecRuleRemove*` or `SecRuleUpdateTarget*` directive. That runs when the config is compiled, so it still skips a phase-1 CRS rule such as 921230. A `SecRule` that matches `REQUEST_FILENAME` and then runs `ctl` stays a rule: the exclusion applies only on that path, and only to rules in a later phase.
 

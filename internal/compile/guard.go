@@ -30,15 +30,44 @@ var (
 	// Whitespace, quotes, and a comment marker are rejected.
 	selectorToken = regexp.MustCompile(`^[A-Za-z0-9_./|*^+?()\[\]{}=~!-]{1,256}$`)
 	// disallowed is matched on caller-supplied directive text, not on embedded rules.
-	disallowed = regexp.MustCompile(`(?i)(?:^|[^A-Za-z0-9_])(inspectfile|setenv|setuid|setsid|exec|pause|proxy)(?:[^A-Za-z0-9_]|$)`)
+	disallowed = regexp.MustCompile(`(?i)(?:^|[^A-Za-z0-9_])(inspectfile|setenv|setuid|setsid|exec|pause|proxy|rbl|gsblookup)(?:[^A-Za-z0-9_]|$)`)
+	splitToken = regexp.MustCompile(`([A-Za-z])\\+([A-Za-z])`)
+	engineOff  = regexp.MustCompile(`(?i)secruleengine\s+(?:off|detectiononly)`)
+	controlVar = regexp.MustCompile(`(?i)(?:^|[.!])(tx\.(?:inbound_anomaly_score_threshold|outbound_anomaly_score_threshold|blocking_paranoia_level|detection_paranoia_level|blocking_inbound_anomaly_score|blocking_outbound_anomaly_score|detection_inbound_anomaly_score|detection_outbound_anomaly_score|inbound_anomaly_score|outbound_anomaly_score))\b`)
 )
 
+// joinContinuations undoes a trailing backslash that glues the next line on.
+func joinContinuations(text string) string {
+	text = strings.ReplaceAll(text, "\\\r\n", "")
+	text = strings.ReplaceAll(text, "\\\n", "")
+	for splitToken.MatchString(text) {
+		text = splitToken.ReplaceAllString(text, "$1$2")
+	}
+	return text
+}
+
 func rejectDisallowed(text string) error {
-	if disallowed.MatchString(text) {
+	joined := joinContinuations(text)
+	if disallowed.MatchString(joined) || engineOff.MatchString(joined) {
 		return fmt.Errorf("directive uses a disallowed operator or action")
 	}
 	return nil
 }
+
+func protectedTag(tag string) bool {
+	t := strings.ToLower(strings.TrimSpace(tag))
+	return t == "owasp_crs" || t == "anomaly-evaluation" || strings.HasPrefix(t, "paranoia-level/")
+}
+
+func controlSetvar(value string) bool {
+	return controlVar.MatchString(strings.ToLower(value))
+}
+
+// ControlSetvar reports a setvar that changes anomaly thresholds or paranoia.
+func ControlSetvar(value string) bool { return controlSetvar(value) }
+
+// ProtectedTag reports a tag that selects the CRS anomaly or blocking rules.
+func ProtectedTag(tag string) bool { return protectedTag(tag) }
 
 func chainMatches(rule *seclangv1alpha1.SecRule, lines []string) error {
 	if len(lines) != len(rule.Spec.Chain) {

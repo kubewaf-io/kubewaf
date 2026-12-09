@@ -158,7 +158,7 @@ type Operator struct {
 // Actions is the SecLang action list minus metadata (those are Metadata)
 // and minus chain (the chain structure emits that).
 // +kubebuilder:validation:XValidation:rule="!has(self.flow) || self.flow.all(f, f.type != 'chain')",message="chain is emitted from the chain list, not from a flow action"
-// +kubebuilder:validation:XValidation:rule="!has(self.nonDisruptive) || self.nonDisruptive.all(a, (a.type in ['auditlog','capture','log','multiMatch','noauditlog','nolog','sanitiseMatched','sanitizeMatched'] && (!has(a.value) || size(a.value) == 0)) || a.type in ['sanitiseMatchedBytes','sanitizeMatchedBytes'] || (a.type in ['append','prepend','ctl','deprecatevar','expirevar','initcol','logdata','sanitiseArg','sanitizeArg','sanitiseRequestHeader','sanitizeRequestHeader','sanitiseResponseHeader','sanitizeResponseHeader','setrsc','setvar'] && has(a.value) && size(a.value) > 0))",message="action value does not match the action type"
+// +kubebuilder:validation:XValidation:rule="!has(self.nonDisruptive) || self.nonDisruptive.all(a, (a.type in ['auditlog','log','multiMatch','noauditlog','nolog','sanitiseMatched','sanitizeMatched'] && (!has(a.value) || size(a.value) == 0)) || a.type in ['sanitiseMatchedBytes','sanitizeMatchedBytes'] || (a.type in ['append','prepend','ctl','deprecatevar','expirevar','initcol','sanitiseArg','sanitizeArg','sanitiseRequestHeader','sanitizeRequestHeader','sanitiseResponseHeader','sanitizeResponseHeader','setrsc','setvar'] && has(a.value) && size(a.value) > 0))",message="action value does not match the action type"
 type Actions struct {
 	// +optional
 	Disruptive *DisruptiveAction `json:"disruptive,omitempty"`

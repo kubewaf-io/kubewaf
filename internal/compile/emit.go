@@ -33,13 +33,17 @@ func EmitRule(rule *seclangv1alpha1.SecRule) (string, error) {
 
 // EmitAction renders one SecAction.
 func EmitAction(action *seclangv1alpha1.SecAction) (string, error) {
+	return emitAction(action, false)
+}
+
+func emitAction(action *seclangv1alpha1.SecAction, trusted bool) (string, error) {
 	if action == nil {
 		return "", fmt.Errorf("nil SecAction")
 	}
 	if err := checkMarker(action.Spec.MarkerAfter); err != nil {
 		return "", err
 	}
-	body, err := actionList(true, action.Spec.Metadata, action.Spec.Transformations, false, action.Spec.Actions)
+	body, err := actionList(true, action.Spec.Metadata, action.Spec.Transformations, false, action.Spec.Actions, trusted)
 	if err != nil {
 		return "", err
 	}
@@ -88,7 +92,7 @@ func emitRule(rule *seclangv1alpha1.SecRule, files map[string]string) (string, e
 		if i > 0 && link.Actions != nil && link.Actions.Disruptive != nil {
 			return "", fmt.Errorf("only the first chain link may set a disruptive action")
 		}
-		line, err := emitLink(i == 0, i < len(rule.Spec.Chain)-1 && len(rule.Spec.Chain) > 1, rule.Spec.Metadata, link, files)
+		line, err := emitLink(i == 0, i < len(rule.Spec.Chain)-1 && len(rule.Spec.Chain) > 1, rule.Spec.Metadata, link, files, false)
 		if err != nil {
 			return "", err
 		}
@@ -103,7 +107,7 @@ func emitRule(rule *seclangv1alpha1.SecRule, files map[string]string) (string, e
 	return withMarker(strings.Join(lines, "\n"), rule.Spec.MarkerAfter), nil
 }
 
-func emitLink(first, chained bool, meta seclangv1alpha1.Metadata, link seclangv1alpha1.ChainLink, files map[string]string) (string, error) {
+func emitLink(first, chained bool, meta seclangv1alpha1.Metadata, link seclangv1alpha1.ChainLink, files map[string]string, trusted bool) (string, error) {
 	if len(link.Targets) == 0 {
 		return "", fmt.Errorf("chain link has no targets")
 	}
@@ -123,7 +127,7 @@ func emitLink(first, chained bool, meta seclangv1alpha1.Metadata, link seclangv1
 	if first {
 		metaOut = meta
 	}
-	body, err := actionList(first, metaOut, link.Transformations, chained, link.Actions)
+	body, err := actionList(first, metaOut, link.Transformations, chained, link.Actions, trusted)
 	if err != nil {
 		return "", err
 	}
@@ -194,7 +198,7 @@ func emitOperator(op seclangv1alpha1.Operator, files map[string]string) (string,
 	return quoteDirectiveArg(neg + "@" + token + " " + value)
 }
 
-func actionList(first bool, meta seclangv1alpha1.Metadata, trans []seclangv1alpha1.Transformation, chained bool, actions *seclangv1alpha1.Actions) (string, error) {
+func actionList(first bool, meta seclangv1alpha1.Metadata, trans []seclangv1alpha1.Transformation, chained bool, actions *seclangv1alpha1.Actions, trusted bool) (string, error) {
 	var parts []string
 	if first {
 		if meta.ID < 1 {
@@ -247,7 +251,7 @@ func actionList(first bool, meta seclangv1alpha1.Metadata, trans []seclangv1alph
 	}
 	if actions != nil {
 		for _, n := range actions.NonDisruptive {
-			text, err := emitNonDisruptive(n)
+			text, err := emitNonDisruptive(n, trusted)
 			if err != nil {
 				return "", err
 			}
@@ -308,14 +312,7 @@ func emitDisruptive(d seclangv1alpha1.DisruptiveAction) (string, error) {
 		}
 		return string(d.Type), nil
 	case seclangv1alpha1.Allow:
-		switch d.Value {
-		case "":
-			return "allow", nil
-		case "phase", "request":
-			return "allow:" + d.Value, nil
-		default:
-			return "", fmt.Errorf("allow value must be empty, phase, or request")
-		}
+		return "", fmt.Errorf("allow is not permitted")
 	case seclangv1alpha1.Redirect:
 		if d.Value == "" {
 			return "", fmt.Errorf("%s requires a value", d.Type)
@@ -370,7 +367,7 @@ func emitFlow(f seclangv1alpha1.FlowAction) (string, error) {
 	}
 }
 
-func emitNonDisruptive(n seclangv1alpha1.NonDisruptiveAction) (string, error) {
+func emitNonDisruptive(n seclangv1alpha1.NonDisruptiveAction, trusted bool) (string, error) {
 	token, ok := seclangv1alpha1.CanonicalNonDisruptive(n.Type)
 	if !ok {
 		return "", fmt.Errorf("unknown action %q", n.Type)
@@ -386,6 +383,12 @@ func emitNonDisruptive(n seclangv1alpha1.NonDisruptiveAction) (string, error) {
 		if err := checkCtl(n.Value); err != nil {
 			return "", err
 		}
+	}
+	if token == "setvar" && controlSetvar(n.Value) && !trusted {
+		return "", fmt.Errorf("setvar cannot change enforcement")
+	}
+	if token == "logdata" || token == "capture" {
+		return "", fmt.Errorf("%s is not permitted", token)
 	}
 	if n.Value == "" {
 		return token, nil
@@ -412,7 +415,8 @@ func checkCtl(value string) error {
 	if !allowed {
 		return fmt.Errorf("unknown ctl prefix %q", prefix)
 	}
-	if prefix == "ruleRemoveById" || prefix == "ruleRemoveTargetById" {
+	switch prefix {
+	case "ruleRemoveById", "ruleRemoveTargetById":
 		ids, err := ParseRuleIDs(rest, prefix == "ruleRemoveTargetById")
 		if err != nil {
 			return err
@@ -421,6 +425,20 @@ func checkCtl(value string) error {
 			if ProtectedRule(id) {
 				return fmt.Errorf("ctl cannot change a protected rule")
 			}
+		}
+	case "ruleRemoveByTag", "ruleRemoveTargetByTag":
+		tag := rest
+		if prefix == "ruleRemoveTargetByTag" {
+			tag, _, _ = strings.Cut(rest, ";")
+		}
+		if protectedTag(tag) {
+			return fmt.Errorf("ctl cannot change a protected rule")
+		}
+	case "ruleRemoveByMsg", "ruleRemoveTargetByMsg", "requestBodyProcessor", "auditLogParts", "auditEngine", "debugLogLevel", "requestBodyLimit":
+		return fmt.Errorf("ctl cannot change enforcement")
+	case "requestBodyAccess":
+		if strings.EqualFold(strings.TrimSpace(rest), "off") {
+			return fmt.Errorf("ctl cannot change enforcement")
 		}
 	}
 	return nil

@@ -23,16 +23,16 @@ import (
 	"unicode"
 )
 
-// ParsePostDirective checks one raw SecLang line from postDirectives.
+// ParseRemovalLine checks one SecRuleRemove or SecRuleUpdate line.
 // SecRuleRemove* and SecRuleUpdateTarget* are syntax-checked without the CRS
 // loaded: Coraza's SecRuleUpdateTargetById refuses an id that is not already
 // in the configuration, and the webhook does not embed the ruleset.
-func ParsePostDirective(line string) error {
+func ParseRemovalLine(line string) error {
 	line = strings.TrimSpace(line)
 	if line == "" || strings.ContainsAny(line, "\n\r") {
 		return fmt.Errorf("%q must be a single line", line)
 	}
-	name, args, err := splitPostDirective(line)
+	name, args, err := splitRemovalLine(line)
 	if err != nil {
 		return fmt.Errorf("%s: %w", line, err)
 	}
@@ -62,14 +62,14 @@ func ParsePostDirective(line string) error {
 	}
 }
 
-// ParsePostDirectives syntax-checks every line and rejects an update of an id
+// ParseRemovalLines syntax-checks every line and rejects an update of an id
 // that an earlier SecRuleRemoveById already dropped.
-func ParsePostDirectives(lines []string) error {
+func ParseRemovalLines(lines []string) error {
 	if err := checkExclusionOrder(lines); err != nil {
 		return err
 	}
 	for _, line := range lines {
-		if err := ParsePostDirective(line); err != nil {
+		if err := ParseRemovalLine(line); err != nil {
 			return err
 		}
 	}
@@ -136,7 +136,7 @@ func ParseRuleIDs(text string, dropLastVariable bool) ([]int, error) {
 		text = strings.TrimSpace(text[:i])
 		dropLastVariable = false
 	}
-	_, args, err := splitPostDirective("ids " + text)
+	_, args, err := splitRemovalLine("ids " + text)
 	if err != nil {
 		return nil, err
 	}
@@ -233,8 +233,8 @@ func unquote(s string) string {
 	return s
 }
 
-// splitDirective splits a SecLang line on whitespace, keeping quoted tokens whole.
-func splitPostDirective(line string) (string, []string, error) {
+// splitRemovalLine splits a SecLang line on whitespace, keeping quoted tokens whole.
+func splitRemovalLine(line string) (string, []string, error) {
 	var args []string
 	var b strings.Builder
 	var quote byte

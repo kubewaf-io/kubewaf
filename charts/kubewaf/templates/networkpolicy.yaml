@@ -11,7 +11,11 @@ spec:
   policyTypes:
     - Ingress
   ingress:
-    - ports:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Release.Namespace }}
+      ports:
         - protocol: TCP
           port: 8081
     {{- if and .Values.metrics.enabled .Values.metrics.clientNamespace }}
@@ -23,8 +27,12 @@ spec:
         - protocol: TCP
           port: 8080
     {{- end }}
-    {{- if .Values.webhooks.enabled }}
-    - ports:
+    {{- if and .Values.webhooks.enabled .Values.webhooks.clientNamespace }}
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.webhooks.clientNamespace }}
+      ports:
         - protocol: TCP
           port: 9443
     {{- end }}

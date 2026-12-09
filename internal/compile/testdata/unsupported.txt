@@ -15,7 +15,6 @@ enum/action/setrsc.seclang	invalid WAF config from string: failed to compile the
 enum/data/xmlns.seclang	invalid WAF config from string: failed to compile the directive "secrule": invalid action "xmlns"
 enum/operator/containsWord.seclang	invalid WAF config from string: failed to compile the directive "secrule": operator containsWord not found
 enum/operator/fuzzyHash.seclang	invalid WAF config from string: failed to compile the directive "secrule": operator fuzzyHash not found
-enum/operator/gsbLookup.seclang	invalid WAF config from string: failed to compile the directive "secrule": operator gsbLookup not found
 enum/operator/rsub.seclang	invalid WAF config from string: failed to compile the directive "secrule": operator rsub not found
 enum/operator/rxGlobal.seclang	invalid WAF config from string: failed to compile the directive "secrule": operator rxGlobal not found
 enum/operator/validateDTD.seclang	invalid WAF config from string: failed to compile the directive "secrule": operator validateDTD not found

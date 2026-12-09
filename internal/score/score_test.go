@@ -159,6 +159,37 @@ func TestEnforcementAndProtectedRemoval(t *testing.T) {
 	}
 }
 
+func TestDelegatedBypassFailsTheGrade(t *testing.T) {
+	req, resp := true, true
+	base := Input{
+		Spec: wafv1alpha1.WAFPolicySpec{
+			Mode: "Blocking", Inspection: "Full",
+			RequestBodyAccess: &req, ResponseBodyAccess: &resp,
+		},
+		CRS:  &seclangv1alpha1.CRSSpec{Paranoia: 4},
+		Sets: []Included{{Kind: seclangv1alpha1.KindRuleSet, Name: "baseline"}},
+	}
+	cases := []seclangv1alpha1.SecAction{
+		{Spec: seclangv1alpha1.SecActionSpec{Metadata: seclangv1alpha1.Metadata{ID: 1, Phase: 1}, Actions: &seclangv1alpha1.Actions{
+			NonDisruptive: []seclangv1alpha1.NonDisruptiveAction{{Type: seclangv1alpha1.Ctl, Value: "ruleRemoveByTag=anomaly-evaluation"}},
+		}}},
+		{Spec: seclangv1alpha1.SecActionSpec{Metadata: seclangv1alpha1.Metadata{ID: 1, Phase: 1}, Actions: &seclangv1alpha1.Actions{
+			NonDisruptive: []seclangv1alpha1.NonDisruptiveAction{{Type: seclangv1alpha1.Setvar, Value: "tx.inbound_anomaly_score_threshold=100000"}},
+		}}},
+		{Spec: seclangv1alpha1.SecActionSpec{Metadata: seclangv1alpha1.Metadata{ID: 1, Phase: 1}, Actions: &seclangv1alpha1.Actions{
+			Disruptive: &seclangv1alpha1.DisruptiveAction{Type: seclangv1alpha1.Allow},
+		}}},
+	}
+	for _, action := range cases {
+		in := base
+		in.Actions = []seclangv1alpha1.SecAction{action}
+		got := Compute(in)
+		if got.Grade == "A" || got.Grade == "B" || got.Value >= 60 {
+			t.Fatalf("%d %s %+v", got.Value, got.Grade, got.Findings)
+		}
+	}
+}
+
 func TestDefaultsAndClamp(t *testing.T) {
 	got := Compute(Input{Spec: wafv1alpha1.WAFPolicySpec{}})
 	// paranoia 1, Blocking, RequestOnly, request body. 20+15+4+8 = 47
@@ -203,7 +234,7 @@ func TestScopeFactors(t *testing.T) {
 		t.Fatalf("minimum %+v", floor.Findings)
 	}
 	ctl := Compute(Input{Spec: wafv1alpha1.WAFPolicySpec{}, Rules: []seclangv1alpha1.SecRule{pathRule()}})
-	if !hasReason(ctl, "removes tag OWASP_CRS: 12 x target 0.4 x exact path 0.5 = 2") {
+	if !hasReason(ctl, "removes a protected rule") {
 		t.Fatalf("ctl %+v", ctl.Findings)
 	}
 }

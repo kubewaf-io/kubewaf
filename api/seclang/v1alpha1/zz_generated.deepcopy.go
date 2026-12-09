@@ -1088,11 +1088,6 @@ func (in *SecLangPolicySpec) DeepCopyInto(out *SecLangPolicySpec) {
 		*out = make([]DefaultAction, len(*in))
 		copy(*out, *in)
 	}
-	if in.PostDirectives != nil {
-		in, out := &in.PostDirectives, &out.PostDirectives
-		*out = make([]string, len(*in))
-		copy(*out, *in)
-	}
 	if in.Logging != nil {
 		in, out := &in.Logging, &out.Logging
 		*out = new(LoggingSpec)

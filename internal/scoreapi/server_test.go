@@ -180,17 +180,23 @@ func post(t *testing.T, srv *Server, body string) *httptest.ResponseRecorder {
 }
 
 type stubGate struct {
-	c   client.Client
-	err error
+	user string
+	err  error
 }
 
-func (g stubGate) Allow(context.Context, string, string) (client.Client, error) {
-	return g.c, g.err
+func (g stubGate) Allow(context.Context, string, string) (string, error) {
+	if g.err != nil {
+		return "", g.err
+	}
+	if g.user == "" {
+		return "caller", nil
+	}
+	return g.user, nil
 }
 
 func TestScoreRequiresACaller(t *testing.T) {
 	open := newServer(t)
-	srv := &Server{Client: open.Client, RequireAuth: true, Gate: stubGate{c: open.Client}}
+	srv := &Server{Client: open.Client, RequireAuth: true, Gate: stubGate{}}
 	body := wafpolicyBody(t, nil)
 	denied := post(t, srv, body)
 	if denied.Code != http.StatusUnauthorized || !strings.Contains(denied.Body.String(), "denied") {

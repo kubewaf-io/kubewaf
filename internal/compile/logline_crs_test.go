@@ -18,6 +18,7 @@ package compile
 
 import (
 	"fmt"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -79,8 +80,13 @@ func TestSummaryLineAgainstCRS(t *testing.T) {
 			if sum.Schema != blocklog.SchemaV2 || sum.Event != "kubewaf.block" || sum.Action != "deny" {
 				t.Fatalf("identity %+v", sum)
 			}
-			if sum.Policy != "buttah-cloud-prod/immich" || sum.Host != "photos.buttah.cloud" || sum.RequestID != "req-"+tc.name {
+			host, _ := url.QueryUnescape(sum.Host)
+			reqID, _ := url.QueryUnescape(sum.RequestID)
+			if sum.Policy != "buttah-cloud-prod/immich" || host != "photos.buttah.cloud" || reqID != "req-"+tc.name {
 				t.Fatalf("request fields %+v", sum)
+			}
+			if strings.Contains(sum.Host, `"`) || strings.Contains(sum.Path, `"`) {
+				t.Fatalf("client field broke out of the JSON: %+v", sum)
 			}
 			if sum.Score == "" || sum.Score == "0" || sum.Threshold != "5" || sum.MatchesTruncated == "1" {
 				t.Fatalf("score=%s threshold=%s truncated=%s", sum.Score, sum.Threshold, sum.MatchesTruncated)
@@ -213,4 +219,19 @@ func summaryDirectives(t *testing.T, paranoia int, values bool) string {
 		"Include @owasp_crs/*.conf",
 	)
 	return strings.Join(append(head, lines...), "\n") + "\n"
+}
+
+func TestBlockSummaryEncodesClientFields(t *testing.T) {
+	lines, err := blockSummaryRules(Input{SummaryKind: "WAFPolicy"}, "On")
+	if err != nil {
+		t.Fatal(err)
+	}
+	last := lines[len(lines)-1]
+	if strings.Contains(last, "REQUEST_HEADERS.Host") || strings.Contains(last, "%{REQUEST_FILENAME}") || strings.Contains(last, "%{REQUEST_METHOD}") {
+		t.Fatalf("client field is copied into the line:\n%s", last)
+	}
+	text := strings.Join(lines, "\n")
+	if !strings.Contains(text, "REQUEST_HEADERS.Host") || !strings.Contains(text, "t:urlEncode") || !strings.Contains(text, "%{TX.kw_host}") {
+		t.Fatalf("encoded fields missing:\n%s", text)
+	}
 }

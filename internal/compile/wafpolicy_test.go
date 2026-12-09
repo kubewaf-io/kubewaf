@@ -101,7 +101,7 @@ func TestRuleSetLinesFollowThePseudoHeader(t *testing.T) {
 		Metadata: seclangv1alpha1.Metadata{ID: 910102, Phase: 1},
 		Actions: &seclangv1alpha1.Actions{
 			Disruptive:    &seclangv1alpha1.DisruptiveAction{Type: seclangv1alpha1.Pass},
-			NonDisruptive: []seclangv1alpha1.NonDisruptiveAction{{Type: seclangv1alpha1.Nolog}, {Type: seclangv1alpha1.Ctl, Value: "ruleRemoveTargetByTag=OWASP_CRS;ARGS:c"}},
+			NonDisruptive: []seclangv1alpha1.NonDisruptiveAction{{Type: seclangv1alpha1.Nolog}, {Type: seclangv1alpha1.Ctl, Value: "ruleRemoveTargetByTag=attack-xss;ARGS:c"}},
 		},
 	}}
 	action.Name = "args-c"
@@ -119,7 +119,7 @@ func TestRuleSetLinesFollowThePseudoHeader(t *testing.T) {
 	}
 	after := bundle.After
 	pseudo := strings.Index(after, pseudoHeaderExclusion)
-	preset := strings.Index(after, `SecRuleUpdateTargetByTag OWASP_CRS "!ARGS:c"`)
+	preset := strings.Index(after, `SecRuleUpdateTargetByTag attack-xss "!ARGS:c"`)
 	remove := strings.Index(after, "SecRuleRemoveById 920273")
 	if pseudo < 0 || preset < pseudo || remove < preset {
 		t.Fatalf("order\n%s", after)
@@ -207,14 +207,14 @@ func TestUpdateAfterRemoveIsRejected(t *testing.T) {
 }
 
 func TestRangeRemovalBlocksALaterUpdate(t *testing.T) {
-	err := ParsePostDirectives([]string{
+	err := ParseRemovalLines([]string{
 		"SecRuleRemoveById 941100-941200",
 		`SecRuleUpdateTargetById 941150 "!ARGS:password"`,
 	})
 	if err == nil || !strings.Contains(err.Error(), "follows SecRuleRemoveById") {
 		t.Fatal(err)
 	}
-	err = ParsePostDirectives([]string{
+	err = ParseRemovalLines([]string{
 		"SecRuleRemoveById 941100 941110",
 		`SecRuleUpdateTargetById 941110 "!ARGS:password"`,
 	})

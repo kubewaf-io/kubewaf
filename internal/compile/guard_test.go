@@ -21,6 +21,7 @@ import (
 	"testing"
 
 	seclangv1alpha1 "github.com/kubewaf-io/kubewaf/api/seclang/v1alpha1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 func TestSelectorMustBeOneToken(t *testing.T) {
@@ -53,14 +54,14 @@ func TestCtlCannotChangeProtectedRulesOrEnforcement(t *testing.T) {
 	}
 }
 
-func TestPostDirectiveAllowList(t *testing.T) {
-	if err := ParsePostDirective("SecAction \"id:1,phase:1,pass,nolog\""); err == nil {
+func TestRemovalAllowList(t *testing.T) {
+	if err := ParseRemovalLine("SecAction \"id:1,phase:1,pass,nolog\""); err == nil {
 		t.Fatal("action line was accepted")
 	}
-	if err := ParsePostDirective("SecRuleRemoveById 949110"); err == nil {
+	if err := ParseRemovalLine("SecRuleRemoveById 949110"); err == nil {
 		t.Fatal("protected id was accepted")
 	}
-	if err := ParsePostDirective("SecRuleRemoveById 920100"); err != nil {
+	if err := ParseRemovalLine("SecRuleRemoveById 920100"); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -75,6 +76,57 @@ func TestIncludePathStaysInTheMount(t *testing.T) {
 	}
 	if _, err := fsys.Open(MountDir + "/body.conf"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestJoinedIncludeBodyIsChecked(t *testing.T) {
+	body := "SecRule ARGS \"@inspect\\\nFile /bin/echo\" \"id:100098,phase:2,deny,status:403,nolog\"\n"
+	_, err := Build(Input{
+		Policy: seclangv1alpha1.SecLangPolicy{ObjectMeta: metav1.ObjectMeta{Name: "edge", Namespace: "default"}},
+		Includes: []IncludeInput{{
+			Include: seclangv1alpha1.Include{ObjectMeta: metav1.ObjectMeta{Name: "extra"}, Spec: seclangv1alpha1.IncludeSpec{
+				ConfigMapRef: &seclangv1alpha1.ConfigMapKeyRef{Name: "rules", Key: "extra.conf"},
+			}},
+			Content: body,
+		}},
+	})
+	if err == nil {
+		t.Fatal("split operator was accepted")
+	}
+	_, err = Build(Input{
+		Policy: seclangv1alpha1.SecLangPolicy{ObjectMeta: metav1.ObjectMeta{Name: "edge", Namespace: "default"}},
+		Includes: []IncludeInput{{
+			Include: seclangv1alpha1.Include{ObjectMeta: metav1.ObjectMeta{Name: "extra"}, Spec: seclangv1alpha1.IncludeSpec{
+				ConfigMapRef: &seclangv1alpha1.ConfigMapKeyRef{Name: "rules", Key: "extra.conf"},
+			}},
+			Content: "SecRuleEngine Off\n",
+		}},
+	})
+	if err == nil {
+		t.Fatal("engine change was accepted")
+	}
+}
+
+func TestDelegatedControlActionsAreRejected(t *testing.T) {
+	cases := []seclangv1alpha1.NonDisruptiveAction{
+		{Type: seclangv1alpha1.Ctl, Value: "ruleRemoveByTag=anomaly-evaluation"},
+		{Type: seclangv1alpha1.Ctl, Value: "ruleRemoveByTag=OWASP_CRS"},
+		{Type: seclangv1alpha1.Ctl, Value: "requestBodyAccess=Off"},
+		{Type: seclangv1alpha1.Ctl, Value: "requestBodyProcessor=URLENCODED"},
+		{Type: seclangv1alpha1.Ctl, Value: "auditLogParts=ABCFHZ"},
+		{Type: seclangv1alpha1.Setvar, Value: "tx.inbound_anomaly_score_threshold=100000"},
+	}
+	for _, action := range cases {
+		rule := baseRule()
+		rule.Spec.Chain[0].Actions.NonDisruptive = []seclangv1alpha1.NonDisruptiveAction{action}
+		if _, err := EmitRule(&rule); err == nil {
+			t.Fatalf("%s %s was accepted", action.Type, action.Value)
+		}
+	}
+	rule := baseRule()
+	rule.Spec.Chain[0].Actions.Disruptive = &seclangv1alpha1.DisruptiveAction{Type: seclangv1alpha1.Allow}
+	if _, err := EmitRule(&rule); err == nil {
+		t.Fatal("allow was accepted")
 	}
 }
 

@@ -29,12 +29,22 @@ import (
 const SummaryRuleID = 980100
 
 const (
-	matchInitRuleID   = 980091
-	scoreRuleID       = 980101
-	legacyScoreRuleID = 980102
-	matchCutRuleID    = 980103
-	matchEncodeRuleID = 980104
-	matchTruncRuleID  = 980105
+	matchInitRuleID    = 980091
+	scoreRuleID        = 980101
+	legacyScoreRuleID  = 980102
+	matchCutRuleID     = 980103
+	matchEncodeRuleID  = 980104
+	matchTruncRuleID   = 980105
+	hostRawRuleID      = 980110
+	hostEncodeRuleID   = 980111
+	methodRawRuleID    = 980112
+	methodEncodeRuleID = 980113
+	pathRawRuleID      = 980114
+	pathEncodeRuleID   = 980115
+	ipRawRuleID        = 980116
+	ipEncodeRuleID     = 980117
+	reqRawRuleID       = 980118
+	reqEncodeRuleID    = 980119
 )
 
 // matchCaptureChunks is how many RE2 atoms we use to bound the match list.
@@ -121,6 +131,11 @@ func blockSummaryRules(in Input, engine string) ([]string, error) {
 	cut := "@rx ^(" + strings.Repeat(".{0,1000}", matchCaptureChunks) + ")"
 	overflow := "@rx ^" + strings.Repeat(".{1000}", matchCaptureChunks) + "."
 	lines := []string{
+		encodeClientField(hostRawRuleID, hostEncodeRuleID, "REQUEST_HEADERS.Host", "kw_host"),
+		encodeClientField(methodRawRuleID, methodEncodeRuleID, "REQUEST_METHOD", "kw_method"),
+		encodeClientField(pathRawRuleID, pathEncodeRuleID, "REQUEST_FILENAME", "kw_path"),
+		encodeClientField(ipRawRuleID, ipEncodeRuleID, "REMOTE_ADDR", "kw_ip"),
+		encodeClientField(reqRawRuleID, reqEncodeRuleID, "REQUEST_HEADERS.x-request-id", "kw_reqid"),
 		capture,
 		// CRS 4.25 sums pl1-pl4 into blocking_inbound_anomaly_score. The old
 		// name inbound_anomaly_score is not set. Keep it as a fallback for a
@@ -138,7 +153,12 @@ func blockSummaryRules(in Input, engine string) ([]string, error) {
 func summaryMessage(event, action, policy, kind, route string) string {
 	return `{"schema":"v2","event":"` + event + `","action":"` + action + `","policy":"` + policy +
 		`","policy_kind":"` + kind + `","route":"` + route +
-		`","host":"%{REQUEST_HEADERS.Host}","method":"%{REQUEST_METHOD}","path":"%{REQUEST_FILENAME}","client_ip":"%{REMOTE_ADDR}","score":"%{TX.kubewaf_score}","threshold":"%{TX.inbound_anomaly_score_threshold}","paranoia":"%{TX.blocking_paranoia_level}","request_id":"%{REQUEST_HEADERS.x-request-id}","scores":{"pl1":"%{TX.inbound_anomaly_score_pl1}","pl2":"%{TX.inbound_anomaly_score_pl2}","pl3":"%{TX.inbound_anomaly_score_pl3}","pl4":"%{TX.inbound_anomaly_score_pl4}"},"families":{"sqli":"%{TX.sql_injection_score}","xss":"%{TX.xss_score}","rfi":"%{TX.rfi_score}","lfi":"%{TX.lfi_score}","rce":"%{TX.rce_score}","php":"%{TX.php_injection_score}","protocol":"%{TX.http_violation_score}","session":"%{TX.session_fixation_score}"},"matches":"%{TX.kw_enc}","matches_truncated":"%{TX.kw_truncated}"}`
+		`","host":"%{TX.kw_host}","method":"%{TX.kw_method}","path":"%{TX.kw_path}","client_ip":"%{TX.kw_ip}","score":"%{TX.kubewaf_score}","threshold":"%{TX.inbound_anomaly_score_threshold}","paranoia":"%{TX.blocking_paranoia_level}","request_id":"%{TX.kw_reqid}","scores":{"pl1":"%{TX.inbound_anomaly_score_pl1}","pl2":"%{TX.inbound_anomaly_score_pl2}","pl3":"%{TX.inbound_anomaly_score_pl3}","pl4":"%{TX.inbound_anomaly_score_pl4}"},"families":{"sqli":"%{TX.sql_injection_score}","xss":"%{TX.xss_score}","rfi":"%{TX.rfi_score}","lfi":"%{TX.lfi_score}","rce":"%{TX.rce_score}","php":"%{TX.php_injection_score}","protocol":"%{TX.http_violation_score}","session":"%{TX.session_fixation_score}"},"matches":"%{TX.kw_enc}","matches_truncated":"%{TX.kw_truncated}"}`
+}
+
+func encodeClientField(rawID, encID int, macro, name string) string {
+	return fmt.Sprintf("SecAction \"id:%d,phase:5,pass,nolog,setvar:tx.%s_raw=%%{%s}\"\nSecRule TX:%s_raw \"@rx ^[\\s\\S]*$\" \"id:%d,phase:5,pass,nolog,t:urlEncode,capture,setvar:tx.%s=%%{TX.0}\"",
+		rawID, name, macro, name, encID, name)
 }
 
 func routeLabel(namespace string, spec seclangv1alpha1.SecLangPolicySpec) string {

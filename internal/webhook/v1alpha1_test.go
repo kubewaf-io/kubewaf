@@ -81,20 +81,12 @@ func TestV1Alpha1IncludeAndPolicy(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{Name: "edge"},
 		Spec: seclangv1alpha1.SecLangPolicySpec{
 			DefaultActions: []seclangv1alpha1.DefaultAction{{Phase: 1, Actions: "log,auditlog,deny,status:403"}},
-			PostDirectives: []string{"SecRuleRemoveById 942100"},
 		},
 	}
 	if _, err := (&SecLangPolicyV1Alpha1{}).ValidateCreate(t.Context(), policy); err != nil {
 		t.Fatal(err)
 	}
 	policy = policy.DeepCopy()
-	policy.Spec.PostDirectives = []string{"NotADirective 1"}
-	_, err := (&SecLangPolicyV1Alpha1{}).ValidateCreate(t.Context(), policy)
-	if err == nil || !strings.Contains(err.Error(), "not allowed") {
-		t.Fatalf("post directive: %v", err)
-	}
-	policy = policy.DeepCopy()
-	policy.Spec.PostDirectives = nil
 	policy.Spec.DefaultActions = []seclangv1alpha1.DefaultAction{{Phase: 1, Actions: "not-an-action"}}
 	if _, err := (&SecLangPolicyV1Alpha1{}).ValidateCreate(t.Context(), policy); err == nil {
 		t.Fatal("bad default action")

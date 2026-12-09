@@ -14,6 +14,24 @@ spec:
     {{- include "kubewaf.selectorLabels" . | nindent 4 }}
 {{- end }}
 {{- if .Values.score.enabled }}
+{{- $fullName := include "kubewaf.fullname" . }}
+{{- $ns := .Release.Namespace }}
+{{- $dns := printf "%s-score.%s.svc" $fullName $ns }}
+{{- $dnsCluster := printf "%s-score.%s.svc.cluster.local" $fullName $ns }}
+{{- $ca := genCA (printf "%s-score-ca" $fullName) 3650 }}
+{{- $cert := genSignedCert $dns nil (list $dns $dnsCluster "localhost") 3650 $ca }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $fullName }}-score-certs
+  labels:
+    {{- include "kubewaf.labels" . | nindent 4 }}
+type: kubernetes.io/tls
+data:
+  ca.crt: {{ $ca.Cert | b64enc }}
+  tls.crt: {{ $cert.Cert | b64enc }}
+  tls.key: {{ $cert.Key | b64enc }}
 ---
 apiVersion: v1
 kind: Service

@@ -26,40 +26,38 @@ import (
 	authenticationv1 "k8s.io/api/authentication/v1"
 	authorizationv1 "k8s.io/api/authorization/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// Gate checks a caller token and returns a client limited to that caller.
+// Gate checks a caller token. The score handler then reads with the operator identity.
 type Gate interface {
-	Allow(ctx context.Context, token, namespace string) (client.Client, error)
+	Allow(ctx context.Context, token, namespace string) (string, error)
 }
 
-// KubernetesGate reviews the token and impersonates the authenticated user.
+// KubernetesGate reviews the token and the caller's access to one namespace.
 type KubernetesGate struct {
-	cfg    *rest.Config
-	scheme *runtime.Scheme
-	kc     kubernetes.Interface
+	kc kubernetes.Interface
 }
 
 // NewKubernetesGate uses the operator config for token and access reviews.
-func NewKubernetesGate(cfg *rest.Config, scheme *runtime.Scheme) (*KubernetesGate, error) {
+func NewKubernetesGate(cfg *rest.Config) (*KubernetesGate, error) {
 	kc, err := kubernetes.NewForConfig(cfg)
 	if err != nil {
 		return nil, err
 	}
-	return &KubernetesGate{cfg: cfg, scheme: scheme, kc: kc}, nil
+	return &KubernetesGate{kc: kc}, nil
 }
 
 // Allow accepts a token whose user can get WAFPolicies in namespace.
-func (g *KubernetesGate) Allow(ctx context.Context, token, namespace string) (client.Client, error) {
+// The returned name is the authenticated user, used only as a rate-limit key.
+func (g *KubernetesGate) Allow(ctx context.Context, token, namespace string) (string, error) {
 	review, err := g.kc.AuthenticationV1().TokenReviews().Create(ctx, &authenticationv1.TokenReview{
 		Spec: authenticationv1.TokenReviewSpec{Token: token},
 	}, metav1.CreateOptions{})
 	if err != nil || review == nil || !review.Status.Authenticated || review.Status.User.Username == "" {
-		return nil, fmt.Errorf("denied")
+		return "", fmt.Errorf("denied")
 	}
 	user := review.Status.User
 	access, err := g.kc.AuthorizationV1().SubjectAccessReviews().Create(ctx, &authorizationv1.SubjectAccessReview{
@@ -77,19 +75,9 @@ func (g *KubernetesGate) Allow(ctx context.Context, token, namespace string) (cl
 		},
 	}, metav1.CreateOptions{})
 	if err != nil || access == nil || !access.Status.Allowed {
-		return nil, fmt.Errorf("denied")
+		return "", fmt.Errorf("denied")
 	}
-	cfg := rest.CopyConfig(g.cfg)
-	cfg.Impersonate = rest.ImpersonationConfig{
-		UserName: user.Username,
-		UID:      user.UID,
-		Groups:   user.Groups,
-	}
-	c, err := client.New(cfg, client.Options{Scheme: g.scheme})
-	if err != nil {
-		return nil, fmt.Errorf("denied")
-	}
-	return c, nil
+	return user.Username, nil
 }
 
 func bearer(header string) string {
@@ -121,6 +109,14 @@ func (l *limiter) allow(key string, now time.Time) bool {
 	if l.seen == nil {
 		l.seen = map[string]window{}
 	}
+	for k, w := range l.seen {
+		if now.Sub(w.start) >= time.Minute {
+			delete(l.seen, k)
+		}
+	}
+	if _, ok := l.seen[key]; !ok && len(l.seen) >= 256 {
+		return false
+	}
 	w := l.seen[key]
 	if w.start.IsZero() || now.Sub(w.start) >= time.Minute {
 		l.seen[key] = window{start: now, n: 1}
@@ -132,4 +128,29 @@ func (l *limiter) allow(key string, now time.Time) bool {
 	w.n++
 	l.seen[key] = w
 	return true
+}
+
+// namespaceClient reads and lists only in one namespace.
+type namespaceClient struct {
+	client.Client
+	namespace string
+}
+
+func (n namespaceClient) Get(ctx context.Context, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+	if key.Namespace != "" && key.Namespace != n.namespace {
+		return fmt.Errorf("denied")
+	}
+	return n.Client.Get(ctx, key, obj, opts...)
+}
+
+func (n namespaceClient) List(ctx context.Context, list client.ObjectList, opts ...client.ListOption) error {
+	lo := &client.ListOptions{}
+	for _, opt := range opts {
+		opt.ApplyToList(lo)
+	}
+	if lo.Namespace != "" && lo.Namespace != n.namespace {
+		return fmt.Errorf("denied")
+	}
+	opts = append(opts, client.InNamespace(n.namespace))
+	return n.Client.List(ctx, list, opts...)
 }

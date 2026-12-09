@@ -550,18 +550,44 @@ func actionFindings(action *seclangv1alpha1.SecAction, s scope, seen map[int]str
 	if action.Spec.Actions == nil {
 		return nil
 	}
-	return ctlList(action.Spec.Actions.NonDisruptive, s, seen)
+	out := enforcementFindings(action.Spec.Actions)
+	return append(out, ctlList(action.Spec.Actions.NonDisruptive, s, seen)...)
 }
 
 func ruleFindings(rule *seclangv1alpha1.SecRule, seen map[int]struct{}) []wafv1alpha1.Finding {
 	s := scope{path: rulePath(rule)}
 	var ctls []seclangv1alpha1.NonDisruptiveAction
+	var out []wafv1alpha1.Finding
 	for _, link := range rule.Spec.Chain {
-		if link.Actions != nil {
-			ctls = append(ctls, link.Actions.NonDisruptive...)
+		if link.Actions == nil {
+			continue
+		}
+		out = append(out, enforcementFindings(link.Actions)...)
+		ctls = append(ctls, link.Actions.NonDisruptive...)
+	}
+	return append(out, ctlList(ctls, s, seen)...)
+}
+
+func enforcementFindings(actions *seclangv1alpha1.Actions) []wafv1alpha1.Finding {
+	if actions == nil {
+		return nil
+	}
+	var out []wafv1alpha1.Finding
+	if actions.Disruptive != nil && actions.Disruptive.Type == seclangv1alpha1.Allow {
+		out = append(out, wafv1alpha1.Finding{
+			Points: int32(-Weights.EnforcementDisabled),
+			Reason: "a rule changes enforcement",
+		})
+	}
+	for _, n := range actions.NonDisruptive {
+		if n.Type == seclangv1alpha1.Setvar && compile.ControlSetvar(n.Value) {
+			out = append(out, wafv1alpha1.Finding{
+				Points: int32(-Weights.EnforcementDisabled),
+				Reason: "a rule changes enforcement",
+			})
 		}
 	}
-	return ctlList(ctls, s, seen)
+	return out
 }
 
 func rulePath(rule *seclangv1alpha1.SecRule) string {
@@ -607,17 +633,16 @@ func ctlList(actions []seclangv1alpha1.NonDisruptiveAction, s scope, seen map[in
 			continue
 		}
 		lower := strings.ToLower(strings.TrimSpace(action.Value))
-		if strings.HasPrefix(lower, "ruleengine=") {
-			arg := strings.TrimSpace(strings.TrimPrefix(lower, "ruleengine="))
-			if arg == "off" || arg == "detectiononly" {
-				out = append(out, wafv1alpha1.Finding{
-					Points: int32(-Weights.EnforcementDisabled),
-					Reason: "a rule changes enforcement",
-				})
-			}
+		if strings.HasPrefix(lower, "ruleengine=") || strings.HasPrefix(lower, "requestbodyprocessor=") ||
+			strings.HasPrefix(lower, "ruleremovebymsg=") || strings.HasPrefix(lower, "ruleremovetargetbymsg=") ||
+			(strings.HasPrefix(lower, "requestbodyaccess=") && strings.HasSuffix(strings.TrimSpace(lower), "=off")) {
+			out = append(out, wafv1alpha1.Finding{
+				Points: int32(-Weights.EnforcementDisabled),
+				Reason: "a rule changes enforcement",
+			})
 			continue
 		}
-		if !strings.HasPrefix(action.Value, "ruleRemove") {
+		if !strings.HasPrefix(lower, "ruleremove") {
 			continue
 		}
 		out = append(out, ctlFindings(action.Value, s, seen)...)
@@ -632,11 +657,23 @@ func ctlFindings(value string, s scope, seen map[int]struct{}) []wafv1alpha1.Fin
 		return idsInLine(rest, false, s, seen)
 	case "ruleRemoveByTag":
 		tag := strings.TrimSpace(rest)
+		if compile.ProtectedTag(tag) {
+			return []wafv1alpha1.Finding{{
+				Points: int32(-Weights.EnforcementDisabled),
+				Reason: "removes a protected rule",
+			}}
+		}
 		return tagFinding("removes tag "+tag, tag, s)
 	case "ruleRemoveTargetByTag", "ruleRemoveTargetByMsg":
 		s.targets = true
 		tag, _, _ := strings.Cut(rest, ";")
 		tag = strings.TrimSpace(tag)
+		if compile.ProtectedTag(tag) {
+			return []wafv1alpha1.Finding{{
+				Points: int32(-Weights.EnforcementDisabled),
+				Reason: "removes a protected rule",
+			}}
+		}
 		return tagFinding("removes tag "+tag, tag, s)
 	case "ruleRemoveTargetById":
 		s.targets = true

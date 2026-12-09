@@ -60,12 +60,12 @@ func TestBuildOrdersIncludesAndRewritesFiles(t *testing.T) {
 			Spec: seclangv1alpha1.SecLangPolicySpec{
 				Engine: "On", Inspection: "RequestOnly", ModuleName: "composer",
 				DefaultActions: []seclangv1alpha1.DefaultAction{{Phase: 1, Actions: "log,auditlog,deny,status:403"}},
-				PostDirectives: []string{"SecRuleRemoveById 942100"},
 				DataFiles:      []seclangv1alpha1.DataFile{{Name: "scanners.data", Content: "sqlmap\n"}},
 			},
 		},
 		Rules:   []seclangv1alpha1.SecRule{rule},
 		Actions: []seclangv1alpha1.SecAction{*setup},
+		Late:    []string{"SecRuleRemoveById 942100"},
 		Includes: []IncludeInput{
 			{Include: seclangv1alpha1.Include{ObjectMeta: metav1.ObjectMeta{Name: "crs-setup"}, Spec: seclangv1alpha1.IncludeSpec{Order: 20, Placement: seclangv1alpha1.PlacementBeforeCRS, VirtualPath: "@crs-setup.conf"}}},
 			{Include: seclangv1alpha1.Include{ObjectMeta: metav1.ObjectMeta{Name: "owasp"}, Spec: seclangv1alpha1.IncludeSpec{Order: 10, Placement: seclangv1alpha1.PlacementAfterCRS, VirtualPath: "@owasp_crs/*.conf"}}},

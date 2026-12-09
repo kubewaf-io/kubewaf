@@ -99,7 +99,6 @@ func BuildWAFPolicy(in WAFPolicyInput) (Bundle, error) {
 			Inspection:         orString(in.Spec.Inspection, "RequestOnly"),
 			RequestBodyAccess:  in.Spec.RequestBodyAccess,
 			ResponseBodyAccess: in.Spec.ResponseBodyAccess,
-			PostDirectives:     lines,
 			ModuleName:         in.Spec.ModuleName,
 			Logging:            in.Spec.Logging,
 		},
@@ -108,8 +107,9 @@ func BuildWAFPolicy(in WAFPolicyInput) (Bundle, error) {
 		Actions:     actions,
 		Includes:    includes,
 		SummaryKind: "WAFPolicy",
+		TrustSetup:  true,
 		Early:       early,
-		Late:        ruleLate,
+		Late:        append(ruleLate, lines...),
 	}.withIdentity(in.Namespace, wafv1alpha1.ObjectName(in.Name)))
 }
 
@@ -126,6 +126,9 @@ func ruleSetLines(in WAFPolicyInput) ([]string, error) {
 		// Unconditional ctl removals become compile-time directives. A phase-1
 		// SecAction placed after the CRS include would run too late to skip a
 		// phase-1 CRS rule such as 921230.
+		if err := checkCtlActions(&in.RuleSetActions[i]); err != nil {
+			return nil, err
+		}
 		if directed := ctlDirectives(&in.RuleSetActions[i]); directed != nil {
 			lines = append(lines, directed...)
 			continue
@@ -172,7 +175,25 @@ func ctlDirectives(action *seclangv1alpha1.SecAction) []string {
 	return lines
 }
 
+func checkCtlActions(action *seclangv1alpha1.SecAction) error {
+	if action.Spec.Actions == nil {
+		return nil
+	}
+	for _, n := range action.Spec.Actions.NonDisruptive {
+		if n.Type != seclangv1alpha1.Ctl {
+			continue
+		}
+		if err := checkCtl(n.Value); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func ctlDirective(value string) (string, bool) {
+	if err := checkCtl(value); err != nil {
+		return "", false
+	}
 	prefix, rest, ok := strings.Cut(value, "=")
 	if !ok || rest == "" {
 		return "", false
@@ -325,7 +346,7 @@ func splitExclusions(items []seclangv1alpha1.Exclusion, now time.Time) (early, l
 
 // checkExclusionOrder rejects an update of a rule id that an earlier
 // SecRuleRemoveById already dropped, including ranges and id lists.
-// A line that is not a valid id list is left to ParsePostDirective.
+// A line that is not a valid id list is left to ParseRemovalLine.
 func checkExclusionOrder(lines []string) error {
 	removed := map[int]struct{}{}
 	for _, line := range lines {

@@ -58,9 +58,10 @@ type Input struct {
 	// Early is SecLang inserted immediately before Include @owasp_crs.
 	// Matched Exclusions land here so a phase-1 ctl runs before CRS rules.
 	Early []string
-	// Late is SecLang inserted after the pseudo-header exclusion and before
-	// the trailing directives. WAFPolicy ruleSetRefs land here. Unscoped
-	// Exclusion lines, and a SecLangPolicy's postDirectives, follow them.
+	// TrustSetup allows the compiler's own CRS setup action to set control variables.
+	TrustSetup bool
+	// Late is SecLang inserted after the pseudo-header exclusion.
+	// WAFPolicy ruleSetRefs and unscoped exclusion lines land here.
 	Late []string
 }
 
@@ -183,12 +184,6 @@ func Build(in Input) (Bundle, error) {
 		if strings.TrimSpace(line) == "" {
 			continue
 		}
-		after = append(after, line)
-	}
-	for _, line := range in.Policy.Spec.PostDirectives {
-		if strings.TrimSpace(line) == "" || strings.ContainsAny(line, "\n\r") {
-			return Bundle{}, fmt.Errorf("postDirectives entries must be single lines")
-		}
 		if err := rejectDisallowed(line); err != nil {
 			return Bundle{}, err
 		}
@@ -219,7 +214,8 @@ func collectPieces(in Input, dataPaths map[string]string) ([]piece, error) {
 	}
 	for i := range in.Actions {
 		action := in.Actions[i]
-		text, err := EmitAction(&action)
+		trusted := in.TrustSetup && action.Name == "crs-setup" && action.Spec.Metadata.ID == 900991
+		text, err := emitAction(&action, trusted)
 		if err != nil {
 			return nil, fmt.Errorf("SecAction %s: %w", action.Name, err)
 		}

@@ -56,11 +56,12 @@ func init() {
 }
 
 func main() {
-	var metricsAddr, probeAddr, scoreAddr, webhookCertPath, proxyNamespace string
+	var metricsAddr, probeAddr, scoreAddr, scoreCertPath, webhookCertPath, proxyNamespace string
 	var enableLeaderElection, enableWebhooks bool
 	flag.StringVar(&metricsAddr, "metrics-bind-address", ":8080", "metrics bind address")
 	flag.StringVar(&probeAddr, "health-probe-bind-address", ":8081", "health probe bind address")
 	flag.StringVar(&scoreAddr, "score-bind-address", "", "POST /v1/score bind address; empty disables it")
+	flag.StringVar(&scoreCertPath, "score-cert-path", "", "directory with tls.crt and tls.key for the score listener")
 	flag.BoolVar(&enableLeaderElection, "leader-elect", true, "run reconcilers only on the leader")
 	flag.BoolVar(&enableWebhooks, "enable-webhooks", false, "register validating webhooks")
 	flag.StringVar(&webhookCertPath, "webhook-cert-path", "", "directory with tls.crt and tls.key")
@@ -143,14 +144,19 @@ func main() {
 		}
 	}
 	if scoreAddr != "" {
-		gate, err := scoreapi.NewKubernetesGate(mgr.GetConfig(), mgr.GetScheme())
+		gate, err := scoreapi.NewKubernetesGate(mgr.GetConfig())
 		if err != nil {
 			setupLog.Error(err, "score endpoint")
 			os.Exit(1)
 		}
-		if err := mgr.Add(&scoreapi.Server{
+		scoreSrv := &scoreapi.Server{
 			BindAddress: scoreAddr, Client: mgr.GetClient(), RequireAuth: true, Gate: gate,
-		}); err != nil {
+		}
+		if scoreCertPath != "" {
+			scoreSrv.CertFile = scoreCertPath + "/tls.crt"
+			scoreSrv.KeyFile = scoreCertPath + "/tls.key"
+		}
+		if err := mgr.Add(scoreSrv); err != nil {
 			setupLog.Error(err, "score endpoint")
 			os.Exit(1)
 		}

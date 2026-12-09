@@ -37,12 +37,17 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-const path = "/v1/score"
+const (
+	path   = "/v1/score"
+	denied = "denied"
+)
 
 // Server is a controller-runtime Runnable. It runs on every replica.
 // When RequireAuth is set, Gate must accept the caller before the body is scored.
 type Server struct {
 	BindAddress string
+	CertFile    string
+	KeyFile     string
 	Client      client.Client
 	RequireAuth bool
 	Gate        Gate
@@ -54,10 +59,23 @@ func (s *Server) NeedLeaderElection() bool { return false }
 
 // Start serves until ctx is cancelled.
 func (s *Server) Start(ctx context.Context) error {
-	srv := &http.Server{Addr: s.BindAddress, Handler: s}
+	srv := &http.Server{
+		Addr:              s.BindAddress,
+		Handler:           s,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
 	errCh := make(chan error, 1)
 	go func() {
-		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		var err error
+		if s.CertFile != "" && s.KeyFile != "" {
+			err = srv.ListenAndServeTLS(s.CertFile, s.KeyFile)
+		} else {
+			err = srv.ListenAndServe()
+		}
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errCh <- err
 			return
 		}
@@ -85,6 +103,15 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	if s.limit.limit == 0 {
+		s.limit.limit = 30
+	}
+	if !s.limit.allow("preauth", time.Now()) {
+		write(w, http.StatusTooManyRequests, response{Findings: []wafv1alpha1.Finding{}, Error: denied})
+		return
+	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 	if err != nil {
 		write(w, http.StatusBadRequest, response{Findings: []wafv1alpha1.Finding{}, Error: "read body"})
@@ -92,7 +119,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	obj, err := decodeWAFPolicy(body)
 	if err != nil {
-		write(w, http.StatusBadRequest, response{Findings: []wafv1alpha1.Finding{}, Error: err.Error()})
+		write(w, http.StatusBadRequest, response{Findings: []wafv1alpha1.Finding{}, Error: "bad body"})
 		return
 	}
 	if obj.Namespace == "" {
@@ -102,27 +129,28 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	reader := s.Client
 	if s.RequireAuth {
 		token := bearer(r.Header.Get("Authorization"))
-		if s.limit.limit == 0 {
-			s.limit.limit = 30
-		}
 		if token == "" || s.Gate == nil {
-			write(w, http.StatusUnauthorized, response{Findings: []wafv1alpha1.Finding{}, Error: "denied"})
+			write(w, http.StatusUnauthorized, response{Findings: []wafv1alpha1.Finding{}, Error: denied})
 			return
 		}
-		if !s.limit.allow(token, time.Now()) {
-			write(w, http.StatusTooManyRequests, response{Findings: []wafv1alpha1.Finding{}, Error: "denied"})
-			return
-		}
-		c, err := s.Gate.Allow(r.Context(), token, obj.Namespace)
+		user, err := s.Gate.Allow(ctx, token, obj.Namespace)
 		if err != nil {
-			write(w, http.StatusForbidden, response{Findings: []wafv1alpha1.Finding{}, Error: "denied"})
+			if !s.limit.allow("rejected", time.Now()) {
+				write(w, http.StatusTooManyRequests, response{Findings: []wafv1alpha1.Finding{}, Error: denied})
+				return
+			}
+			write(w, http.StatusForbidden, response{Findings: []wafv1alpha1.Finding{}, Error: denied})
 			return
 		}
-		reader = c
+		if !s.limit.allow("user:"+user, time.Now()) {
+			write(w, http.StatusTooManyRequests, response{Findings: []wafv1alpha1.Finding{}, Error: denied})
+			return
+		}
+		reader = namespaceClient{Client: s.Client, namespace: obj.Namespace}
 	}
-	in, sets, ok, _, message := v1alpha1.ResolveWAFPolicy(r.Context(), reader, obj)
+	in, sets, ok, _, _ := v1alpha1.ResolveWAFPolicy(ctx, reader, obj)
 	if !ok {
-		write(w, http.StatusOK, response{Findings: []wafv1alpha1.Finding{}, Error: message})
+		write(w, http.StatusOK, response{Findings: []wafv1alpha1.Finding{}, Error: "unresolved"})
 		return
 	}
 	got := score.Compute(score.Input{

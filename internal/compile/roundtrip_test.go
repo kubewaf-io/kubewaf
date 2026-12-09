@@ -107,7 +107,11 @@ func TestEnumConstantsRoundTrip(t *testing.T) {
 		case seclangv1alpha1.Redirect:
 			d.Value = "http://example.com/blocked"
 		case seclangv1alpha1.Allow:
-			d.Value = "phase"
+			rule.Spec.Chain[0].Actions = &seclangv1alpha1.Actions{Disruptive: &d}
+			if _, err := EmitRule(&rule); err == nil {
+				t.Fatal("allow was accepted")
+			}
+			continue
 		}
 		rule.Spec.Chain[0].Actions = &seclangv1alpha1.Actions{Disruptive: &d}
 		text, err := EmitRule(&rule)
@@ -223,6 +227,8 @@ func TestCRS942100Tokens(t *testing.T) {
 		t.Fatalf("canonical\n%s", got)
 	}
 	upstream := collapse(readGolden(t, "testdata/crs/942100.upstream"))
+	upstream = strings.ReplaceAll(upstream, "capture,", "")
+	upstream = strings.ReplaceAll(upstream, "logdata:'Matched Data: %{TX.0} found within %{MATCHED_VAR_NAME}: %{MATCHED_VAR}',", "")
 	if err := sameDirective(got, upstream); err != nil {
 		t.Fatal(err)
 	}
@@ -261,8 +267,6 @@ func crs942100() seclangv1alpha1.SecRule {
 				Actions: &seclangv1alpha1.Actions{
 					Disruptive: &seclangv1alpha1.DisruptiveAction{Type: seclangv1alpha1.Block},
 					NonDisruptive: []seclangv1alpha1.NonDisruptiveAction{
-						{Type: seclangv1alpha1.Capture},
-						{Type: seclangv1alpha1.Logdata, Value: "Matched Data: %{TX.0} found within %{MATCHED_VAR_NAME}: %{MATCHED_VAR}"},
 						{Type: seclangv1alpha1.MultiMatch},
 						{Type: seclangv1alpha1.Setvar, Value: "tx.inbound_anomaly_score_pl1=+%{tx.critical_anomaly_score}"},
 						{Type: seclangv1alpha1.Setvar, Value: "tx.sql_injection_score=+%{tx.critical_anomaly_score}"},
@@ -291,8 +295,10 @@ func sampleActionValue(name string, optional bool) string {
 
 func ctlSample(prefix string) string {
 	switch prefix {
-	case "auditEngine", "hashEngine", "hashEnforcement", "forceRequestBodyVariable", "requestBodyAccess", "responseBodyAccess", "forceResponseBodyVariable":
+	case "hashEngine", "hashEnforcement", "forceRequestBodyVariable", "responseBodyAccess", "forceResponseBodyVariable":
 		return "Off"
+	case "requestBodyAccess":
+		return "On"
 	case "ruleRemoveById":
 		return "920100"
 	case "ruleRemoveByTag":

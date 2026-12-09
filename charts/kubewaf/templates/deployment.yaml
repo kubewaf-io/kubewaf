@@ -44,6 +44,7 @@ spec:
             - --zap-devel=false
             {{- if .Values.score.enabled }}
             - --score-bind-address=:{{ .Values.score.port }}
+            - --score-cert-path=/tmp/k8s-score-server
             {{- end }}
             {{- if .Values.webhooks.enabled }}
             - --webhook-cert-path=/tmp/k8s-webhook-server/serving-certs
@@ -85,6 +86,11 @@ spec:
               mountPath: /tmp/k8s-webhook-server/serving-certs
               readOnly: true
             {{- end }}
+            {{- if .Values.score.enabled }}
+            - name: score-certs
+              mountPath: /tmp/k8s-score-server
+              readOnly: true
+            {{- end }}
       volumes:
         - name: tmp
           emptyDir: {}
@@ -92,6 +98,11 @@ spec:
         - name: webhook-certs
           secret:
             secretName: {{ include "kubewaf.fullname" . }}-webhook-certs
+        {{- end }}
+        {{- if .Values.score.enabled }}
+        - name: score-certs
+          secret:
+            secretName: {{ include "kubewaf.fullname" . }}-score-certs
         {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector:

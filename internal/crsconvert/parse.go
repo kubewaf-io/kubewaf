@@ -313,6 +313,8 @@ func fillActions(body string, link *seclangv1alpha1.ChainLink) (seclangv1alpha1.
 			actions.Data = append(actions.Data, seclangv1alpha1.DataAction{Type: seclangv1alpha1.DataActionType(name), Value: value})
 		case "skip", "skipAfter":
 			actions.Flow = append(actions.Flow, seclangv1alpha1.FlowAction{Type: seclangv1alpha1.FlowActionType(name), Value: value})
+		case "capture", "logdata":
+			// Dropped. A delegated rule must not copy request bytes into the proxy log.
 		default:
 			token, ok := seclangv1alpha1.CanonicalNonDisruptive(seclangv1alpha1.NonDisruptiveActionType(name))
 			if !ok {

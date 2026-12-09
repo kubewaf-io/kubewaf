@@ -20,7 +20,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 
 	seclangv1alpha1 "github.com/kubewaf-io/kubewaf/api/seclang/v1alpha1"
 	wafv1alpha1 "github.com/kubewaf-io/kubewaf/api/waf/v1alpha1"
@@ -169,7 +168,7 @@ func admitPolicy(policy *seclangv1alpha1.SecLangPolicy) error {
 			return invalid("SecLangPolicy", policy.Name, field.NewPath("spec").Child("defaultActions").Index(i), err)
 		}
 	}
-	return admitPostDirectives("seclang.kubewaf.io", "SecLangPolicy", policy.Name, policy.Spec.PostDirectives)
+	return nil
 }
 
 // +kubebuilder:webhook:path=/validate-seclang-kubewaf-io-v1alpha1-exclusion,mutating=false,failurePolicy=fail,sideEffects=None,groups=seclang.kubewaf.io,resources=exclusions,verbs=create;update,versions=v1alpha1,name=v1a1exclusion.kubewaf.io,admissionReviewVersions=v1
@@ -263,20 +262,6 @@ func (v *WAFPolicyV1Alpha1) admitRuleSetRefs(ctx context.Context, obj *wafv1alph
 		return nil
 	}
 	return invalidValue("waf.kubewaf.io", "WAFPolicy", obj.Name, field.NewPath("spec").Child("ruleSetRefs"), re.Reason, err)
-}
-
-func admitPostDirectives(group, kind, name string, lines []string) error {
-	path := field.NewPath("spec").Child("postDirectives")
-	if err := compile.ParsePostDirectives(lines); err != nil {
-		for i, line := range lines {
-			if perr := compile.ParsePostDirective(line); perr != nil {
-				return invalidValue(group, kind, name, path.Index(i), line, perr)
-			}
-		}
-		// Order errors name both directives and are not tied to one line's syntax.
-		return invalidValue(group, kind, name, path, strings.Join(lines, "\n"), err)
-	}
-	return nil
 }
 
 func invalid(kind, name string, path *field.Path, err error) error {
