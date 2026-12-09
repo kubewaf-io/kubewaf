@@ -1,9 +1,10 @@
 # Reading a block
 
-kubeWAF writes one phase-5 SecRule, id `980100`, that logs a single JSON object when `TX:inbound_anomaly_score` reaches `TX:inbound_anomaly_score_threshold`. Composer prints that message from Coraza's error callback. The field names are stable:
+kubeWAF writes phase-5 SecLang, rule id `980100`, that logs one JSON object when the inbound anomaly score reaches `TX:inbound_anomaly_score_threshold`. Composer prints that message from Coraza's error callback. Schema `v2` keeps every v1 field. A line with no `schema` is v1.
 
 | Field | Meaning |
 |---|---|
+| `schema` | `v2`. Absent on older lines |
 | `event` | `kubewaf.block` or `kubewaf.detect` |
 | `action` | `deny` or `detect` |
 | `policy` | `namespace/name` of the Protection or SecPolicy |
@@ -13,12 +14,25 @@ kubeWAF writes one phase-5 SecRule, id `980100`, that logs a single JSON object 
 | `method` | HTTP method |
 | `path` | URL path |
 | `client_ip` | TCP peer Coraza saw (`REMOTE_ADDR`) |
-| `score` | inbound anomaly score |
+| `score` | `TX:blocking_inbound_anomaly_score`, the total CRS 4 compares with the threshold. A policy that sets only `TX:inbound_anomaly_score` still fills this field |
 | `threshold` | inbound anomaly threshold |
 | `paranoia` | blocking paranoia level |
 | `request_id` | `x-request-id`, the same value Envoy puts in the access log |
+| `scores.pl1` … `pl4` | `TX:inbound_anomaly_score_pl1` through `pl4` |
+| `families` | CRS category counters: `sqli`, `xss`, `rfi`, `lfi`, `rce`, `php`, `protocol`, `session`. Some protocol rules increment only the paranoia counter, so `protocol` can stay `0` |
+| `matches` | url-encoded list of `id/severity:target` records, separated by `~`. A leading `.` is a sentinel |
+| `matches_truncated` | `1` when the list was longer than 4000 characters |
 
-`rules` (id, short message, matched variable, paranoia) is filled by `internal/blocklog` from the transaction. The SecLang line cannot list rules that match only at runtime. Composer 0.13.0 does not call that formatter. See [upstream-composer-block-logs.md](upstream-composer-block-logs.md).
+`target` is the Coraza variable, for example `REQUEST_COOKIES:Session-A` or `REQUEST_HEADERS::path`. That is the string an Exclusion uses. Header keys are stored lowercase (`REQUEST_HEADERS:range`). `internal/blocklog.Parse` decodes `matches` into `rules` (`id`, `severity`, `variable`). It drops `TX:` targets, which are CRS control flow, and duplicate records.
+
+SecLang cannot walk `MatchedRules()`. The list is built by appending `setvar` onto CRS detection ids `911100-944999` and `950100-956999` (each thousand starts at `x100`, so the paranoia-gate rules `xx011`-`xx018` are skipped). Two limits follow from that:
+
+- A chain starter records a hit when its own variables match, even if a later link fails. Coraza runs `setvar` before the chain completes. `TX:` hits from that are dropped by the parser; a starter that matched a request variable can still appear.
+- Rule messages are not on the line. CRS messages contain apostrophes, and SecLang has no JSON escape. Map the id to the CRS message offline. Per-rule paranoia tags are not on the line either. Use `scores.plN` and the CRS id.
+
+`matches` does not include the matched bytes unless `spec.logging.matchedValues` is true. The value is then `id/severity:target=value`. The whole list is url-encoded, so a quote in the value does not break the JSON. A `~` inside a value can split the record. The field is off by default.
+
+`internal/blocklog.FromTransaction` still builds `rules` from the transaction, including `msg` and the `paranoia-level/N` tag. Composer 0.13.0 does not call it. The SecLang line is what gets logged. See [upstream-composer-block-logs.md](upstream-composer-block-logs.md).
 
 ## Logging knob
 

@@ -29,7 +29,9 @@ The namespace string is Composer's `defaultMetadataNamespace`. Confirm it in the
 
 ## One JSON line per block
 
-kubeWAF emits rule id 980100 in phase 5. Composer runs `ProcessLogging`, so the rule's `msg` is one JSON object with `event`, `action`, `policy`, `policy_kind`, `route`, `host`, `method`, `path`, `client_ip`, `score`, `threshold`, `paranoia`, and `request_id`. It cannot list matched rules.
+kubeWAF emits rule id 980100 in phase 5. Composer runs `ProcessLogging`, so the rule's `msg` is one JSON object. Schema v2 keeps the v1 fields and adds `schema`, `scores` (`pl1`–`pl4`), `families`, and `matches`. `score` is `TX:blocking_inbound_anomaly_score`. CRS 4.25 does not set `TX:inbound_anomaly_score`.
+
+`matches` is the closest SecLang can get to a matched-rule list. A `setvar` appended to CRS detection ids records `id/severity:target`. SecLang cannot iterate `MatchedRules()`, cannot read rule tags, and cannot JSON-escape a message, so `msg` and per-rule paranoia are not on the line. A chain starter can be recorded before the chain fails. Details are in [troubleshooting-blocks.md](troubleshooting-blocks.md).
 
 Please log one JSON object from `blockRequest` (and from the detection path when the engine is DetectionOnly and the score reached the threshold), built from `MatchedRules()`:
 
@@ -38,10 +40,10 @@ Please log one JSON object from `blockRequest` (and from the detection path when
 - `request_id` from `x-request-id`
 - `response_code_details`: `waf_blocked` plus the rule id, not `waf_request_body_blocked`, when the match was a header or cookie in phase 2
 
-Suggested message shape, which `internal/blocklog.FromTransaction` already produces and tests with a Session-A cookie:
+`internal/blocklog.FromTransaction` can still build `rules[]` with `msg` and paranoia from the transaction. Composer does not call it. The line it prints is the SecLang object. `matches` below is url-encoded `942340/critical:REQUEST_COOKIES:Session-A~`:
 
 ```json
-{"event":"kubewaf.block","action":"deny","policy":"buttah-cloud-prod/immich","policy_kind":"Protection","route":"buttah-cloud-prod/HTTPRoute/immich","host":"photos.buttah.cloud","method":"GET","path":"/immich","client_ip":"203.0.113.10","score":"5","threshold":"5","paranoia":"4","request_id":"req-session-a","rules":[{"id":"942340","msg":"Detects SQL comment termination","variable":"cookie Session-A","paranoia":"2"},{"id":"949110","msg":"Inbound Anomaly Score Exceeded","disruptive":true}]}
+{"schema":"v2","event":"kubewaf.block","action":"deny","policy":"buttah-cloud-prod/immich","policy_kind":"Protection","route":"buttah-cloud-prod/HTTPRoute/immich","host":"photos.buttah.cloud","method":"GET","path":"/immich","client_ip":"203.0.113.10","score":"5","threshold":"5","paranoia":"2","request_id":"req-session-a","scores":{"pl1":"0","pl2":"5","pl3":"0","pl4":"0"},"families":{"sqli":"5","xss":"0","rfi":"0","lfi":"0","rce":"0","php":"0","protocol":"0","session":"0"},"matches":"%2e942340%2fcritical%3aREQUEST%5fCOOKIES%3aSession%2dA%7e","matches_truncated":"0"}
 ```
 
 No stack trace. CRS severity warning stays at warn.

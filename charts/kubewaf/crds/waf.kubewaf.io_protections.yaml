@@ -155,6 +155,11 @@ spec:
                     - Normal
                     - Debug
                     type: string
+                  matchedValues:
+                    description: |-
+                      MatchedValues appends the matched value to each matches record.
+                      That value is request data. Leave it unset to log only the variable name.
+                    type: boolean
                 type: object
               mode:
                 default: Blocking
@@ -449,10 +454,10 @@ spec:
               envoyProxyNamespace:
                 type: string
               findings:
-                description: Findings explain the score. Points are negative for weakenings
-                  and positive for posture. One Exclusion may name 64 rules, so this holds
-                  that list plus the posture lines. The controller truncates to this cap.
-                  The score value still counts every finding.
+                description: |-
+                  Findings explain the score. Points are negative for weakenings and positive for posture.
+                  One Exclusion may name 64 rules, so this holds that list plus the posture lines.
+                  The controller truncates to this cap. The score value still counts every finding.
                 items:
                   description: Finding is one line in the score breakdown.
                   properties:

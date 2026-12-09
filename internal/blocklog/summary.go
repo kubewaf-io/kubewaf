@@ -14,15 +14,15 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-// Package blocklog formats one JSON object for a blocked or detected request.
-// Composer does not print this object yet. The phase-5 SecRule kubeWAF emits
-// carries the same field names, and a unit test builds the full line, including
-// matched rules, from a Coraza transaction.
+// Package blocklog parses the one JSON object kubeWAF logs for a blocked or
+// detected request. Schema v1 is the original field set. Schema v2 adds the
+// per-paranoia scores and a url-encoded match list. Parse accepts both.
 package blocklog
 
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -30,39 +30,74 @@ import (
 	"github.com/corazawaf/coraza/v3/types"
 )
 
+// SchemaV1 is the original line. A missing schema field is v1.
+const SchemaV1 = "v1"
+
+// SchemaV2 adds scores, families, and the matches list.
+const SchemaV2 = "v2"
+
 // withVariables is implemented by Coraza's transaction. The public Transaction
 // interface does not expose the collections.
 type withVariables interface {
 	Variables() plugintypes.TransactionVariables
 }
 
-// Summary is the stable block log. Every value is a string so the SecLang
-// macro line and this encoder use one schema. rules is present when the
-// caller has the transaction; the SecLang line leaves it empty because a
-// directive cannot list rules that have not matched yet.
+// Summary is the block log. Request fields are strings so the SecLang macro
+// line and this encoder use one schema.
 type Summary struct {
-	Event      string    `json:"event"`
-	Action     string    `json:"action"`
-	Policy     string    `json:"policy"`
-	PolicyKind string    `json:"policy_kind"`
-	Route      string    `json:"route"`
-	Host       string    `json:"host"`
-	Method     string    `json:"method"`
-	Path       string    `json:"path"`
-	ClientIP   string    `json:"client_ip"`
-	Score      string    `json:"score"`
-	Threshold  string    `json:"threshold"`
-	Paranoia   string    `json:"paranoia"`
-	RequestID  string    `json:"request_id"`
-	Rules      []RuleHit `json:"rules"`
+	Schema           string          `json:"schema,omitempty"`
+	Event            string          `json:"event"`
+	Action           string          `json:"action"`
+	Policy           string          `json:"policy"`
+	PolicyKind       string          `json:"policy_kind"`
+	Route            string          `json:"route"`
+	Host             string          `json:"host"`
+	Method           string          `json:"method"`
+	Path             string          `json:"path"`
+	ClientIP         string          `json:"client_ip"`
+	Score            string          `json:"score"`
+	Threshold        string          `json:"threshold"`
+	Paranoia         string          `json:"paranoia"`
+	RequestID        string          `json:"request_id"`
+	Scores           *AnomalyScores  `json:"scores,omitempty"`
+	Families         *AttackFamilies `json:"families,omitempty"`
+	Matches          string          `json:"matches,omitempty"`
+	MatchesTruncated string          `json:"matches_truncated,omitempty"`
+	Rules            []RuleHit       `json:"rules,omitempty"`
+}
+
+// AnomalyScores are the CRS 4 inbound counters tx.inbound_anomaly_score_pl1
+// through pl4. They are strings because the SecLang line expands macros.
+type AnomalyScores struct {
+	PL1 string `json:"pl1"`
+	PL2 string `json:"pl2"`
+	PL3 string `json:"pl3"`
+	PL4 string `json:"pl4"`
+}
+
+// AttackFamilies are the CRS category counters. Protocol rules often increment
+// only the paranoia counter, so a protocol hit can leave these at 0.
+type AttackFamilies struct {
+	SQLi     string `json:"sqli"`
+	XSS      string `json:"xss"`
+	RFI      string `json:"rfi"`
+	LFI      string `json:"lfi"`
+	RCE      string `json:"rce"`
+	PHP      string `json:"php"`
+	Protocol string `json:"protocol"`
+	Session  string `json:"session"`
 }
 
 // RuleHit is one matched rule, not the final deny rule alone.
+// Variable is the Coraza target, for example REQUEST_COOKIES:Session-A or
+// REQUEST_HEADERS::path. Value is set only when the policy opted in.
 type RuleHit struct {
 	ID         string `json:"id"`
-	Msg        string `json:"msg"`
-	Variable   string `json:"variable"`
+	Msg        string `json:"msg,omitempty"`
+	Variable   string `json:"variable,omitempty"`
+	Severity   string `json:"severity,omitempty"`
 	Paranoia   string `json:"paranoia,omitempty"`
+	Value      string `json:"value,omitempty"`
 	Disruptive bool   `json:"disruptive,omitempty"`
 }
 
@@ -72,9 +107,100 @@ type Meta struct {
 	Policy     string
 	PolicyKind string
 	Route      string
+	// MatchedValues copies the matched bytes onto each rule. Leave it false.
+	MatchedValues bool
+}
+
+// Parse reads a v1 or v2 line. A v2 line that only has matches is decoded
+// into Rules. A line that already has a rules array keeps that array.
+func Parse(line string) (Summary, error) {
+	var sum Summary
+	if err := json.Unmarshal([]byte(line), &sum); err != nil {
+		return Summary{}, err
+	}
+	if sum.Schema == "" {
+		sum.Schema = SchemaV1
+	}
+	if len(sum.Rules) == 0 && sum.Matches != "" {
+		rules, err := DecodeMatches(sum.Matches)
+		if err != nil {
+			return Summary{}, err
+		}
+		sum.Rules = rules
+	}
+	return sum, nil
+}
+
+// DecodeMatches reads the url-encoded list the phase-5 rule writes.
+// Records are id/severity:variable or, when values are enabled,
+// id/severity:variable=value, separated by '~'. A leading '.' is the
+// sentinel used so the first SecLang append has a real TX value.
+// Targets in the TX collection are CRS control flow and are dropped.
+func DecodeMatches(encoded string) ([]RuleHit, error) {
+	if encoded == "" || encoded == "." {
+		return nil, nil
+	}
+	raw, err := url.QueryUnescape(encoded)
+	if err != nil {
+		return nil, fmt.Errorf("matches: %w", err)
+	}
+	raw = strings.TrimPrefix(raw, ".")
+	if raw == "" {
+		return nil, nil
+	}
+	parts := strings.Split(raw, "~")
+	out := make([]RuleHit, 0, len(parts))
+	seen := make(map[string]struct{}, len(parts))
+	for _, rec := range parts {
+		hit, ok := parseMatchRecord(rec)
+		if !ok || strings.HasPrefix(hit.Variable, "TX:") {
+			continue
+		}
+		key := hit.ID + "\x00" + hit.Variable + "\x00" + hit.Value
+		if _, dup := seen[key]; dup {
+			continue
+		}
+		seen[key] = struct{}{}
+		out = append(out, hit)
+	}
+	return out, nil
+}
+
+func parseMatchRecord(rec string) (RuleHit, bool) {
+	idPart, rest, ok := strings.Cut(rec, ":")
+	if !ok || rest == "" {
+		return RuleHit{}, false
+	}
+	id, severity, ok := strings.Cut(idPart, "/")
+	if !ok || !allDigits(id) {
+		return RuleHit{}, false
+	}
+	variable, value, hasValue := strings.Cut(rest, "=")
+	if variable == "" {
+		return RuleHit{}, false
+	}
+	hit := RuleHit{ID: id, Severity: severity, Variable: variable}
+	if hasValue {
+		hit.Value = value
+	}
+	return hit, true
+}
+
+func allDigits(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, c := range s {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 // FromTransaction builds the summary. tx may be interrupted or only scored.
+// Rules come from MatchedRules, which is exact. The SecLang line cannot see
+// that list and uses matches instead.
 func FromTransaction(tx types.Transaction, meta Meta) (string, error) {
 	vars, ok := tx.(withVariables)
 	if !ok {
@@ -86,6 +212,7 @@ func FromTransaction(tx types.Transaction, meta Meta) (string, error) {
 		event = "kubewaf.detect"
 	}
 	sum := Summary{
+		Schema:     SchemaV2,
 		Event:      event,
 		Action:     meta.Action,
 		Policy:     meta.Policy,
@@ -95,17 +222,44 @@ func FromTransaction(tx types.Transaction, meta Meta) (string, error) {
 		Method:     v.RequestMethod().Get(),
 		Path:       v.RequestFilename().Get(),
 		ClientIP:   v.RemoteAddr().Get(),
-		Score:      first(v.TX().Get("inbound_anomaly_score")),
-		Threshold:  first(v.TX().Get("inbound_anomaly_score_threshold")),
-		Paranoia:   first(v.TX().Get("blocking_paranoia_level")),
+		Score:      scoreOf(v),
+		Threshold:  txGet(v, "inbound_anomaly_score_threshold"),
+		Paranoia:   txGet(v, "blocking_paranoia_level"),
 		RequestID:  header(v, "x-request-id"),
-		Rules:      ruleHits(tx),
+		Scores: &AnomalyScores{
+			PL1: txGet(v, "inbound_anomaly_score_pl1"),
+			PL2: txGet(v, "inbound_anomaly_score_pl2"),
+			PL3: txGet(v, "inbound_anomaly_score_pl3"),
+			PL4: txGet(v, "inbound_anomaly_score_pl4"),
+		},
+		Families: &AttackFamilies{
+			SQLi:     txGet(v, "sql_injection_score"),
+			XSS:      txGet(v, "xss_score"),
+			RFI:      txGet(v, "rfi_score"),
+			LFI:      txGet(v, "lfi_score"),
+			RCE:      txGet(v, "rce_score"),
+			PHP:      txGet(v, "php_injection_score"),
+			Protocol: txGet(v, "http_violation_score"),
+			Session:  txGet(v, "session_fixation_score"),
+		},
+		Rules: ruleHits(tx, meta.MatchedValues),
 	}
 	raw, err := json.Marshal(sum)
 	if err != nil {
 		return "", err
 	}
 	return string(raw), nil
+}
+
+func scoreOf(v plugintypes.TransactionVariables) string {
+	if s := txGet(v, "blocking_inbound_anomaly_score"); s != "" {
+		return s
+	}
+	return txGet(v, "inbound_anomaly_score")
+}
+
+func txGet(v plugintypes.TransactionVariables, key string) string {
+	return first(v.TX().Get(key))
 }
 
 func header(v plugintypes.TransactionVariables, name string) string {
@@ -124,7 +278,7 @@ func first(vals []string) string {
 	return vals[0]
 }
 
-func ruleHits(tx types.Transaction) []RuleHit {
+func ruleHits(tx types.Transaction, values bool) []RuleHit {
 	matched := tx.MatchedRules()
 	out := make([]RuleHit, 0, len(matched))
 	for _, rule := range matched {
@@ -132,9 +286,15 @@ func ruleHits(tx types.Transaction) []RuleHit {
 			ID:  strconv.Itoa(rule.Rule().ID()),
 			Msg: rule.Message(),
 		}
+		if sev := rule.Rule().Severity().String(); sev != "" && sev != "unknown" {
+			hit.Severity = sev
+		}
 		datas := rule.MatchedDatas()
 		if len(datas) > 0 {
 			hit.Variable = displayVariable(datas[0].Variable().Name(), datas[0].Key())
+			if values {
+				hit.Value = datas[0].Value()
+			}
 		}
 		for _, tag := range rule.Rule().Tags() {
 			const prefix = "paranoia-level/"
@@ -151,26 +311,8 @@ func ruleHits(tx types.Transaction) []RuleHit {
 }
 
 func displayVariable(name, key string) string {
-	switch strings.ToUpper(name) {
-	case "REQUEST_COOKIES", "RESPONSE_COOKIES":
-		if key != "" {
-			return "cookie " + key
-		}
-		return "cookie"
-	case "ARGS", "ARGS_GET", "ARGS_POST":
-		if key != "" {
-			return "arg " + key
-		}
-		return "arg"
-	case "REQUEST_HEADERS":
-		if key != "" {
-			return "header " + key
-		}
-		return "header"
-	default:
-		if key != "" {
-			return strings.ToLower(name) + " " + key
-		}
-		return name
+	if key != "" {
+		return name + ":" + key
 	}
+	return name
 }
