@@ -231,8 +231,9 @@ KUSTOMIZE_VERSION ?= v5.8.3
 CONTROLLER_TOOLS_VERSION ?= v0.23.0
 # renovate: datasource=github-releases depName=kubernetes/kubernetes
 KUBECTL_VERSION ?= v1.37.4
-# renovate: datasource=github-releases depName=kubernetes/kubernetes
-KUBERNETES_SUPPORTED_VERSION ?= v1.37.4
+# Kind node images lag kubectl. v1.37.4 is not published on kindest/node.
+# renovate: datasource=docker depName=kindest/node versioning=docker
+KUBERNETES_SUPPORTED_VERSION ?= v1.37.0
 # renovate: datasource=github-releases depName=helm/helm
 HELM_VERSION ?= v3.22.2
 

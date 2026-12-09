@@ -48,6 +48,7 @@ on:
       - cursor/chart-readme-1bfe
       - cursor/deps-ci-fix-1bfe
       - cursor/score-endpoint-1bfe
+      - cursor/kind-node-1bfe
   pull_request:
     branches:
       - main
@@ -83,7 +84,8 @@ jobs:
         github.ref == 'refs/heads/cursor/docs-deps-1bfe' ||
         github.ref == 'refs/heads/cursor/chart-readme-1bfe' ||
         github.ref == 'refs/heads/cursor/deps-ci-fix-1bfe' ||
-        github.ref == 'refs/heads/cursor/score-endpoint-1bfe')) ||
+        github.ref == 'refs/heads/cursor/score-endpoint-1bfe' ||
+        github.ref == 'refs/heads/cursor/kind-node-1bfe')) ||
       (github.event_name == 'pull_request' &&
        github.event.pull_request.head.repo.full_name == github.repository &&
        github.event.pull_request.head.ref != 'cursor/seclang-rewrite-1bfe' &&
@@ -107,7 +109,8 @@ jobs:
        github.event.pull_request.head.ref != 'cursor/docs-deps-1bfe' &&
        github.event.pull_request.head.ref != 'cursor/chart-readme-1bfe' &&
        github.event.pull_request.head.ref != 'cursor/deps-ci-fix-1bfe' &&
-       github.event.pull_request.head.ref != 'cursor/score-endpoint-1bfe')
+       github.event.pull_request.head.ref != 'cursor/score-endpoint-1bfe' &&
+       github.event.pull_request.head.ref != 'cursor/kind-node-1bfe')
     outputs:
       image_tag: ${{ steps.v.outputs.image_tag }}
       chart_version: ${{ steps.v.outputs.chart_version }}
