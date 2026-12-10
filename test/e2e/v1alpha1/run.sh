@@ -9,7 +9,7 @@ CLUSTER="${KIND_CLUSTER:-kubewaf-v1a1}"
 # renovate: datasource=docker depName=kindest/node versioning=docker
 NODE_IMAGE="${KIND_NODE_IMAGE:-kindest/node:v1.37.0}"
 # renovate: datasource=github-releases depName=envoyproxy/gateway
-EG_VERSION="${EG_VERSION:-v1.10.0}"
+EG_VERSION="${EG_VERSION:-v1.10.1}"
 # renovate: datasource=docker depName=ghcr.io/tetratelabs/built-on-envoy/composer versioning=docker
 COMPOSER_VERSION="${COMPOSER_VERSION:-0.16.0}"
 OPERATOR_IMAGE="${OPERATOR_IMAGE:-kubewaf-operator:dev}"
