@@ -22,7 +22,7 @@ spec:
         initContainers:
           - name: install-composer
             # renovate: datasource=docker depName=ghcr.io/tetratelabs/built-on-envoy/composer versioning=docker
-            image: composer-cp:0.16.0
+            image: composer-cp:0.17.0
             command: ["cp", "/libcomposer.so", "/modules/libcomposer.so"]
             volumeMounts:
               - name: dynamic-modules
