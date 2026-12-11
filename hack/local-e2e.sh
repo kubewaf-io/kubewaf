@@ -32,7 +32,7 @@ KIND_NODE_IMAGE="${KIND_NODE_IMAGE:-kindest/node:v1.37.0}"
 EG_VERSION="${EG_VERSION:-v1.10.1}"
 ENVOY_IMAGE="${ENVOY_IMAGE:-docker.io/envoyproxy/envoy:distroless-v1.40.2}"
 # renovate: datasource=docker depName=ghcr.io/tetratelabs/built-on-envoy/composer versioning=docker
-COMPOSER_VERSION="${COMPOSER_VERSION:-0.16.0}"
+COMPOSER_VERSION="${COMPOSER_VERSION:-0.17.0}"
 OPERATOR_REPO="${OPERATOR_REPO:-kubewaf-operator}"   # tag = hash of the built binary
 KEEP="${KEEP:-true}"        # keep the cluster after the run (false = delete on exit)
 REUSE="${REUSE:-true}"      # reuse an existing cluster with CLUSTER_NAME
