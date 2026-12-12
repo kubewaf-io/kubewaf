@@ -14,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-// Package score turns a WAFPolicy spec into a 0-100 posture score.
+// Package score turns a WAFPolicy spec into a 0-100 quality score.
 // Runtime signals (blocks per 1k requests, reported false positives) are out
 // of scope. TODO: fold those in once the operator can see per-rule matches
 // without an Envoy control-plane integration. See docs/shared-rules.md.
@@ -37,7 +37,7 @@ import (
 )
 
 // Weights is the only table the score uses.
-// The best posture is paranoia 4, Blocking, Full, both bodies, and a baseline
+// The best config quality is paranoia 4, Blocking, Full, both bodies, and a baseline
 // RuleSet: 45+15+10+8+7+15 = 100.
 // Removal columns are CRITICAL, ERROR, WARNING, NOTICE.
 // A lower paranoia level costs more, because those rules are the floor.
@@ -153,7 +153,7 @@ var Weights = struct {
 
 var wafpolicyScore = prometheus.NewGaugeVec(prometheus.GaugeOpts{
 	Name: "kubewaf_wafpolicy_score",
-	Help: "Static WAF posture score for a WAFPolicy, from 0 to 100.",
+	Help: "Static WAF quality score for a WAFPolicy, from 0 to 100.",
 }, []string{"namespace", "wafpolicy"})
 
 func init() {
@@ -178,7 +178,7 @@ type Included struct {
 	Labels    map[string]string
 }
 
-// Input is the static posture. Rules and Actions are the resolved objects,
+// Input is the static config quality. Rules and Actions are the resolved objects,
 // including custom rules and ruleSetRefs.
 type Input struct {
 	Spec       wafv1alpha1.WAFPolicySpec

@@ -65,7 +65,7 @@ The weights live in `internal/score.Weights` and nowhere else.
 
 The best options sum to 100: paranoia 4, Blocking, Full, both body accesses, and a baseline RuleSet.
 
-| Posture | Points |
+| Quality score | Points |
 | --- | --- |
 | Paranoia 1 / 2 / 3 / 4 | +20 / +30 / +38 / +45 |
 | Blocking | +15 |
@@ -104,7 +104,7 @@ Several paths use the loosest one (regex, then prefix, then exact). The finding 
 
 The same factors apply to a raw `ctl:ruleRemove*` inside a path-matching `SecRule` (exact for `streq`/`eq`, prefix for `beginsWith`, regex for `rx`) and to `ruleRemoveTargetBy*` or `SecRuleUpdateTarget*` (target-scoped). A removal whose scope cannot be inferred keeps factor 1.
 
-Immich, from `config/samples/waf/shared-rules/immich.yaml`, plus an extra unscoped removal of 931130: posture 100, then session-a-cookie 3, args-c 5, oidc-callback-url 2, oidc-iss 2, oidc-code 2, 921230 4, 942432 1, 920273 2, 931130 6. 100−27 = 73, grade C.
+Immich, from `config/samples/waf/shared-rules/immich.yaml`, plus an extra unscoped removal of 931130: quality score 100, then session-a-cookie 3, args-c 5, oidc-callback-url 2, oidc-iss 2, oidc-code 2, 921230 4, 942432 1, 920273 2, 931130 6. 100−27 = 73, grade C.
 
 Blocks per 1k requests and reported false positives are not in the score yet.
 

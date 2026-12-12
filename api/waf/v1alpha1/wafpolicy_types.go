@@ -158,18 +158,18 @@ type WAFPolicyStatus struct {
 	// RateLimitPolicies are the BackendTrafficPolicy names this object owns.
 	// +optional
 	RateLimitPolicies []string `json:"rateLimitPolicies,omitempty"`
-	// Score is the static posture score. Runtime block rates are not included.
+	// Score is the static quality score. Runtime block rates are not included.
 	// +optional
 	Score *ScoreStatus `json:"score,omitempty"`
-	// Findings explain the score. Points are negative for weakenings and positive for posture.
-	// One Exclusion may name 64 rules, so this holds that list plus the posture lines.
+	// Findings explain the score. Points are negative for weakenings and positive for config quality.
+	// One Exclusion may name 64 rules, so this holds that list plus the config quality lines.
 	// The controller truncates to this cap. The score value still counts every finding.
 	// +optional
 	// +kubebuilder:validation:MaxItems=256
 	Findings []Finding `json:"findings,omitempty"`
 }
 
-// ScoreStatus is the 0-100 posture score for one generation of the spec.
+// ScoreStatus is the 0-100 quality score for one generation of the spec.
 type ScoreStatus struct {
 	// +kubebuilder:validation:Minimum=0
 	// +kubebuilder:validation:Maximum=100

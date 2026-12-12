@@ -456,8 +456,8 @@ spec:
                 type: string
               findings:
                 description: |-
-                  Findings explain the score. Points are negative for weakenings and positive for posture.
-                  One Exclusion may name 64 rules, so this holds that list plus the posture lines.
+                  Findings explain the score. Points are negative for weakenings and positive for config quality.
+                  One Exclusion may name 64 rules, so this holds that list plus the config quality lines.
                   The controller truncates to this cap. The score value still counts every finding.
                 items:
                   description: Finding is one line in the score breakdown.
@@ -500,7 +500,7 @@ spec:
                 format: int32
                 type: integer
               score:
-                description: Score is the static posture score. Runtime block rates
+                description: Score is the static quality score. Runtime block rates
                   are not included.
                 properties:
                   grade:
