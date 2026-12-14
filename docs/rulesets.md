@@ -2,9 +2,9 @@
 
 `RuleSet` is namespaced and lives in `waf.kubewaf.io/v1alpha1`. A set is an ordered `spec.ruleRefs` list. Each entry is `group`, `kind`, `name` or `selector`, and an optional `namespace`. There is no `apiVersion` and no version.
 
-Allowed kinds are `RuleSet`, `SecRule`, `SecAction`, `Include`, `CRS`, and `Exclusion`. `SecRule` and `SecAction` use group `seclang.kubewaf.io`. `RuleSet`, `Include`, `CRS`, and `Exclusion` use group `waf.kubewaf.io`. Exactly one of `name` or `selector` is set. `WAFPolicy` is the only attachment and names a `RuleSet` from `ruleSetRefs`.
+Allowed kinds are `RuleSet`, `SecRule`, `SecAction`, `Include`, `CRS`, `Exclusion`, and `CrowdSecCollection`. `SecRule` and `SecAction` use group `seclang.kubewaf.io`. `RuleSet`, `Include`, `CRS`, `Exclusion`, and `CrowdSecCollection` use group `waf.kubewaf.io`. Exactly one of `name` or `selector` is set. `WAFPolicy` is the only attachment and names a `RuleSet` from `ruleSetRefs`.
 
-`WAFPolicy.spec.customRules` selects `SecRule`, `SecAction`, `Include`, and `Exclusion` in the policy namespace. `WAFPolicy.spec.ruleSetRefs` selects sets. A policy sets either list or both. `customRules` are expanded first, then `ruleSetRefs`, in list order. Selector matches are sorted by name. `customRules` stay in the WAFPolicy namespace. `ruleSetRefs` is a `RuleSet` list of at most 16.
+`WAFPolicy.spec.customRules` selects `SecRule`, `SecAction`, `Include`, `Exclusion`, and `CrowdSecCollection` in the policy namespace. `WAFPolicy.spec.ruleSetRefs` selects sets. A policy sets either list or both. `customRules` are expanded first, then `ruleSetRefs`, in list order. Selector matches are sorted by name. `customRules` stay in the WAFPolicy namespace. `ruleSetRefs` is a `RuleSet` list of at most 16.
 
 Sets compose. `java-frontend` can name `java`, and `java` can name `base`. The resolver walks each hop with that set as the referrer.
 
@@ -29,7 +29,7 @@ spec:
 
 A `WAFPolicy` in namespace X may use `RuleSet` R in namespace Y when X is Y, `from` is `All`, or `from` is `Selector` and X's Namespace labels match. Anything else sets `RulesResolved` to False, reason `RefNotPermitted`, with a message that names the RuleSet. A missing object is `NotFound`. The validating webhook does not apply this check. It admits the WAFPolicy. The controller writes the condition, so the policy can be applied before the RuleSet or the namespace label exists, and a later label change updates the same condition.
 
-The check is per hop. A `WAFPolicy` that is allowed to use a `RuleSet` does not authorize that `RuleSet` to name an object in a third namespace. `RuleSet`, `CRS`, `Include`, and `Exclusion` each carry `allowedNamespaces`, and the target's field is what permits the hop. `SecRule` and `SecAction` have no field: a cross-namespace name of those kinds is `RefNotPermitted`. Share those objects by sharing the `RuleSet` that names them in their own namespace.
+The check is per hop. A `WAFPolicy` that is allowed to use a `RuleSet` does not authorize that `RuleSet` to name an object in a third namespace. `RuleSet`, `CRS`, `Include`, `Exclusion`, and `CrowdSecCollection` each carry `allowedNamespaces`, and the target's field is what permits the hop. `SecRule` and `SecAction` have no field: a cross-namespace name of those kinds is `RefNotPermitted`. Share those objects by sharing the `RuleSet` that names them in their own namespace.
 
 The controller watches `RuleSet` objects, so a changed `allowedNamespaces` requeues policies that consume them. It also watches Namespaces. A label added or removed requeues WAFPolicies, which grants access when the selector starts to match and revokes it when the selector stops.
 

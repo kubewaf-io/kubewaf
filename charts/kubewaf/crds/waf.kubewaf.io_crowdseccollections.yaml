@@ -1,0 +1,646 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.23.0
+  name: crowdseccollections.waf.kubewaf.io
+spec:
+  group: waf.kubewaf.io
+  names:
+    categories:
+    - waf
+    - security
+    kind: CrowdSecCollection
+    listKind: CrowdSecCollectionList
+    plural: crowdseccollections
+    shortNames:
+    - csc
+    singular: crowdseccollection
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .status.conditions[?(@.type=="Ready")].status
+      name: Ready
+      type: string
+    - jsonPath: .spec.name
+      name: Name
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: |-
+          CrowdSecCollection is one CrowdSec hub collection plus the AppSec rule
+          documents it compiles. Field names match CrowdSec v1.8.3
+          (commit 8a7a177463d6e2a4505eed6e83a624c68319edd7).
+          Collection keys follow collections/*.yaml and
+          https://github.com/crowdsecurity/crowdsec-yaml-schemas/blob/main/collection_schema.yaml
+          (name, description, author, tags, parsers, scenarios, postoverflows,
+          collections, contexts, appsec-configs, appsec-rules, labels).
+          Each appsec-rules item is an appsec-rules/*.yaml document
+          (pkg/appsec/appsec_rules_collection.go AppsecCollectionConfig and
+          pkg/appsec/appsec_rule.CustomRule), not the hub name string a collection
+          file lists. The operator inlines the document so it can translate rules[]
+          to SecLang. parsers, scenarios, postoverflows, collections, contexts, and
+          appsec-configs are stored and are not installed as CrowdSec hub items.
+          A RuleSet names this object. Another namespace may reference it when
+          spec.allowedNamespaces permits that namespace.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: CrowdSecCollectionSpec is the collection document and its
+              AppSec rules.
+            properties:
+              allowedNamespaces:
+                default:
+                  from: Same
+                description: |-
+                  AllowedNamespaces selects namespaces that may reference this object.
+                  Same, the default, allows only this object's namespace. All allows every
+                  namespace. Selector allows namespaces whose labels match selector.
+                  This object's own namespace is always allowed.
+                properties:
+                  from:
+                    default: Same
+                    description: From is Same, All, or Selector.
+                    enum:
+                    - All
+                    - Selector
+                    - Same
+                    type: string
+                  selector:
+                    description: |-
+                      Selector matches the referring namespace's labels.
+                      It is required when From is Selector and forbidden otherwise.
+                      kubernetes.io/metadata.name is set by the API server.
+                      In a multi-tenant cluster, prefer a label the tenant cannot set.
+                    properties:
+                      matchExpressions:
+                        description: matchExpressions is a list of label selector
+                          requirements. The requirements are ANDed.
+                        items:
+                          description: |-
+                            A label selector requirement is a selector that contains values, a key, and an operator that
+                            relates the key and values.
+                          properties:
+                            key:
+                              description: key is the label key that the selector
+                                applies to.
+                              type: string
+                            operator:
+                              description: |-
+                                operator represents a key's relationship to a set of values.
+                                Valid operators are In, NotIn, Exists and DoesNotExist.
+                              type: string
+                            values:
+                              description: |-
+                                values is an array of string values. If the operator is In or NotIn,
+                                the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                the values array must be empty. This array is replaced during a strategic
+                                merge patch.
+                              items:
+                                type: string
+                              type: array
+                              x-kubernetes-list-type: atomic
+                          required:
+                          - key
+                          - operator
+                          type: object
+                        type: array
+                        x-kubernetes-list-type: atomic
+                      matchLabels:
+                        additionalProperties:
+                          type: string
+                        description: |-
+                          matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                          map is equivalent to an element of matchExpressions, whose key field is "key", the
+                          operator is "In", and the values array contains only "value". The requirements are ANDed.
+                        type: object
+                    type: object
+                    x-kubernetes-map-type: atomic
+                type: object
+                x-kubernetes-validations:
+                - message: selector is required when from is Selector and must be
+                    unset otherwise
+                  rule: (self.from == 'Selector') == has(self.selector)
+              appsec-configs:
+                description: AppsecConfigs lists appsec-config names.
+                items:
+                  maxLength: 253
+                  minLength: 1
+                  type: string
+                maxItems: 64
+                type: array
+              appsec-rules:
+                description: AppsecRules are inlined appsec-rules/*.yaml documents.
+                items:
+                  description: |-
+                    AppSecRule is one appsec-rules/*.yaml document.
+                    Fields match AppsecCollectionConfig in pkg/appsec/appsec_rules_collection.go
+                    and the rule file schema at
+                    https://github.com/crowdsecurity/crowdsec-yaml-schemas/blob/main/appsec_rules_schema.yaml.
+                  properties:
+                    data:
+                      description: Data lists external files. source_url is not fetched.
+                      items:
+                        description: |-
+                          AppSecData is one data file entry. Fields match enrichment.DataProvider.
+                          source_url is not downloaded.
+                        properties:
+                          cache:
+                            description: Cache is the regexp cache flag.
+                            type: boolean
+                          dest_file:
+                            description: DestFile is the data-directory filename (yaml
+                              dest_file).
+                            maxLength: 256
+                            minLength: 1
+                            type: string
+                          size:
+                            description: Size is the cache size.
+                            format: int32
+                            minimum: 0
+                            type: integer
+                          source_url:
+                            description: SourceURL is where cscli would fetch the
+                              file.
+                            maxLength: 2048
+                            type: string
+                          strategy:
+                            description: Strategy is the cache strategy.
+                            maxLength: 64
+                            type: string
+                          ttl:
+                            description: TTL is a Go duration string, for example
+                              1h.
+                            maxLength: 32
+                            type: string
+                          type:
+                            description: Type is how CrowdSec reads the file.
+                            enum:
+                            - modsec
+                            - regex
+                            - string
+                            - bots
+                            type: string
+                        required:
+                        - dest_file
+                        type: object
+                      maxItems: 32
+                      type: array
+                    debug:
+                      description: Debug is the AppSec rule debug flag.
+                      type: boolean
+                    description:
+                      description: Description is copied into the SecLang msg of translated
+                        rules.
+                      maxLength: 4096
+                      type: string
+                    format:
+                      description: Format is the optional rule format version. CrowdSec
+                        requires it to be at least 1.
+                      format: int32
+                      minimum: 1
+                      type: integer
+                    labels:
+                      description: Labels are the AppSec rule labels.
+                      properties:
+                        behavior:
+                          maxLength: 256
+                          type: string
+                        classification:
+                          items:
+                            maxLength: 128
+                            type: string
+                          maxItems: 32
+                          type: array
+                        confidence:
+                          format: int32
+                          maximum: 5
+                          minimum: 0
+                          type: integer
+                        label:
+                          maxLength: 512
+                          type: string
+                        references:
+                          items:
+                            maxLength: 512
+                            type: string
+                          maxItems: 32
+                          type: array
+                        service:
+                          maxLength: 128
+                          type: string
+                        spoofable:
+                          format: int32
+                          maximum: 1
+                          minimum: 0
+                          type: integer
+                        type:
+                          maxLength: 128
+                          type: string
+                      type: object
+                    name:
+                      description: Name is the AppSec rule name, for example crowdsecurity/vpatch-CVE-2017-9841.
+                      maxLength: 253
+                      minLength: 1
+                      type: string
+                    rules:
+                      description: Rules are the YAML conditions translated to SecLang.
+                      items:
+                        description: |-
+                          AppSecRuleItem is one rules[] entry: a leaf, an and-list, an or-list, or a mix.
+                          Nested and/or use the same fields. The CRD schema stores nested and/or as
+                          objects because Kubernetes structural schemas cannot name this type inside itself.
+                          The translator still reads zones, variables, transform, match, and, and or at every level.
+                          Enum values are the zones, transforms, match types, and body types
+                          pkg/appsec/appsec_rule.Convert accepts, plus ARGS_POST, REQUEST_COOKIES_NAMES,
+                          and htmlEntitydecode from the published rule schema.
+                        properties:
+                          and:
+                            description: And requires every child to match. Stored
+                              schemaless so the same item shape can nest.
+                            x-kubernetes-preserve-unknown-fields: true
+                          body_type:
+                            description: BodyType selects ctl:requestBodyProcessor.
+                            enum:
+                            - json
+                            - xml
+                            - multipart
+                            - urlencoded
+                            type: string
+                          match:
+                            description: Match is the comparison. libinjectionSQL
+                              and libinjectionXSS may omit value.
+                            properties:
+                              not:
+                                description: Not negates the comparison.
+                                type: boolean
+                              type:
+                                description: Type is the comparison.
+                                enum:
+                                - regex
+                                - equals
+                                - startsWith
+                                - endsWith
+                                - contains
+                                - libinjectionSQL
+                                - libinjectionXSS
+                                - gt
+                                - lt
+                                - gte
+                                - lte
+                                - eq
+                                - fromFile
+                                type: string
+                              value:
+                                description: |-
+                                  Value is the comparison operand. Numeric comparisons are decimal strings,
+                                  matching appsec_rule.Match.Value.
+                                maxLength: 4096
+                                type: string
+                            required:
+                            - type
+                            type: object
+                          name:
+                            description: Name is CustomRule.name. The v1.8.3 translator
+                              does not treat it as a variable shorthand.
+                            maxLength: 253
+                            type: string
+                          or:
+                            description: Or requires one child to match. Stored schemaless
+                              so the same item shape can nest.
+                            x-kubernetes-preserve-unknown-fields: true
+                          severity:
+                            description: |-
+                              Severity overrides this item when the parent AppSec rule severity is empty.
+                              The parent severity replaces it, matching loadCustomRules.
+                            enum:
+                            - emergency
+                            - alert
+                            - critical
+                            - error
+                            - warning
+                            - notice
+                            - info
+                            - debug
+                            - 0
+                            - 1
+                            - 2
+                            - 3
+                            - 4
+                            - 5
+                            - 6
+                            - 7
+                            type: string
+                          transform:
+                            description: Transform is applied before the match. count
+                              is the & variable prefix.
+                            items:
+                              enum:
+                              - lowercase
+                              - uppercase
+                              - length
+                              - trim
+                              - trim_left
+                              - trim_right
+                              - htmlentitydecode
+                              - html_entity_decode
+                              - htmlEntitydecode
+                              - js_decode
+                              - css_decode
+                              - urldecode
+                              - hexdecode
+                              - cmdline
+                              - b64decode
+                              - b64decode_lenient
+                              - b64encode
+                              - normalize_path
+                              - normalizepath
+                              - normalize_path_win
+                              - normalizepathwin
+                              - remove_whitespaces
+                              - compress_whitespaces
+                              - remove_nulls
+                              - replace_nulls
+                              - remove_comments
+                              - replace_comments
+                              - count
+                              type: string
+                            maxItems: 16
+                            type: array
+                          variables:
+                            description: Variables restrict the match to named keys
+                              inside the zones.
+                            items:
+                              maxLength: 256
+                              minLength: 1
+                              type: string
+                            maxItems: 32
+                            type: array
+                          zones:
+                            description: Zones are the request parts to inspect.
+                            items:
+                              enum:
+                              - ARGS
+                              - ARGS_NAMES
+                              - BODY_ARGS
+                              - BODY_ARGS_NAMES
+                              - ARGS_POST
+                              - COOKIES
+                              - COOKIES_NAMES
+                              - REQUEST_COOKIES_NAMES
+                              - FILES
+                              - FILES_NAMES
+                              - FILES_TOTAL_SIZE
+                              - HEADERS_NAMES
+                              - HEADERS
+                              - METHOD
+                              - PROTOCOL
+                              - URI
+                              - URI_FULL
+                              - RAW_BODY
+                              - FILENAMES
+                              type: string
+                            maxItems: 16
+                            type: array
+                        type: object
+                      maxItems: 64
+                      type: array
+                    seclang_files_rules:
+                      description: |-
+                        SecLangFilesRules names SecLang files in the CrowdSec data directory
+                        (seclang_files_rules). This operator does not load that directory.
+                        A non-empty list fails translation.
+                      items:
+                        maxLength: 512
+                        minLength: 1
+                        type: string
+                      maxItems: 64
+                      type: array
+                    seclang_rules:
+                      description: SecLangRules are inline SecLang directives (seclang_rules).
+                      items:
+                        maxLength: 8192
+                        type: string
+                      maxItems: 256
+                      type: array
+                    severity:
+                      description: |-
+                        Severity is applied to every rules[] item before translation, as loadCustomRules does.
+                        Empty leaves the translator default (emergency).
+                      enum:
+                      - emergency
+                      - alert
+                      - critical
+                      - error
+                      - warning
+                      - notice
+                      - info
+                      - debug
+                      - 0
+                      - 1
+                      - 2
+                      - 3
+                      - 4
+                      - 5
+                      - 6
+                      - 7
+                      type: string
+                    type:
+                      description: Type is the optional rule type string from the
+                        loader.
+                      maxLength: 64
+                      type: string
+                  required:
+                  - name
+                  type: object
+                maxItems: 64
+                type: array
+              author:
+                description: Author is the hub author.
+                maxLength: 128
+                type: string
+              collections:
+                description: Collections lists nested collection names.
+                items:
+                  maxLength: 253
+                  minLength: 1
+                  type: string
+                maxItems: 64
+                type: array
+              contexts:
+                description: Contexts lists context names.
+                items:
+                  maxLength: 253
+                  minLength: 1
+                  type: string
+                maxItems: 64
+                type: array
+              description:
+                description: Description is the collection description.
+                maxLength: 4096
+                type: string
+              labels:
+                additionalProperties:
+                  type: string
+                description: Labels is the collection label map. Values are strings.
+                maxProperties: 32
+                type: object
+              name:
+                description: Name is the CrowdSec collection name, for example crowdsecurity/appsec-virtual-patching.
+                maxLength: 253
+                minLength: 1
+                type: string
+              order:
+                default: 1000
+                description: Order is the sort key inside a WAFPolicy. Lower runs
+                  first.
+                format: int32
+                type: integer
+              parsers:
+                description: Parsers lists parser names, as collections/*.yaml does.
+                items:
+                  maxLength: 253
+                  minLength: 1
+                  type: string
+                maxItems: 64
+                type: array
+              placement:
+                default: AfterCRS
+                description: Placement selects which file the policy writes the translated
+                  rules into.
+                enum:
+                - BeforeCRS
+                - AfterCRS
+                type: string
+              postoverflows:
+                description: Postoverflows lists postoverflow names.
+                items:
+                  maxLength: 253
+                  minLength: 1
+                  type: string
+                maxItems: 64
+                type: array
+              scenarios:
+                description: Scenarios lists scenario names.
+                items:
+                  maxLength: 253
+                  minLength: 1
+                  type: string
+                maxItems: 64
+                type: array
+              tags:
+                description: Tags are the collection tags.
+                items:
+                  maxLength: 64
+                  minLength: 1
+                  type: string
+                maxItems: 32
+                type: array
+            required:
+            - name
+            type: object
+          status:
+            description: CrowdSecCollectionStatus is the translated SecLang and Ready.
+            properties:
+              conditions:
+                items:
+                  description: Condition contains details for one aspect of the current
+                    state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        lastTransitionTime is the last time the condition transitioned from one status to another.
+                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        message is a human readable message indicating details about the transition.
+                        This may be an empty string.
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        observedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      description: |-
+                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                        Producers of specific condition types may define expected values and meanings for this field,
+                        and whether the values are considered a guaranteed API.
+                        The value should be a CamelCase string.
+                        This field may not be empty.
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - type
+                x-kubernetes-list-type: map
+              observedGeneration:
+                format: int64
+                type: integer
+              ruleIDs:
+                description: RuleIDs are the SecLang ids from the translation. Values
+                  can exceed 2^31-1.
+                items:
+                  format: int64
+                  type: integer
+                type: array
+                x-kubernetes-list-type: set
+              secLang:
+                description: SecLang is the translated directive text.
+                type: string
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -67,6 +68,7 @@ type WAFPolicyReconciler struct {
 // +kubebuilder:rbac:groups=waf.kubewaf.io,resources=rulesets,verbs=get;list;watch
 // +kubebuilder:rbac:groups=waf.kubewaf.io,resources=crs,verbs=get;list;watch
 // +kubebuilder:rbac:groups=waf.kubewaf.io,resources=exclusions,verbs=get;list;watch
+// +kubebuilder:rbac:groups=waf.kubewaf.io,resources=crowdseccollections,verbs=get;list;watch
 // +kubebuilder:rbac:groups="",resources=namespaces,verbs=get;list;watch
 // +kubebuilder:rbac:groups=gateway.envoyproxy.io,resources=backendtrafficpolicies,verbs=get;list;watch;create;update;patch;delete
 
@@ -288,6 +290,7 @@ func ResolveWAFPolicy(ctx context.Context, c client.Client, obj *wafv1alpha1.WAF
 	in.Rules = selected.Input.Rules
 	in.Actions = selected.Input.Actions
 	in.Includes = selected.Input.Includes
+	in.CrowdSec = selected.Input.CrowdSec
 	in.Exclusions = selected.Exclusions
 	if err != nil {
 		var re *resolve.Error
@@ -297,13 +300,17 @@ func ResolveWAFPolicy(ctx context.Context, c client.Client, obj *wafv1alpha1.WAF
 		return in, nil, false, reasonInvalid, err.Error()
 	}
 	seenID := map[int]string{}
+	seenCrowd := map[uint32]string{}
 	for _, rule := range in.Rules {
 		seenID[rule.Spec.Metadata.ID] = rule.Namespace + "/" + rule.Name
 	}
 	for _, action := range in.Actions {
 		seenID[action.Spec.Metadata.ID] = action.Namespace + "/" + action.Name
 	}
-	in, sets, ok, reason, message := resolveRuleSets(ctx, c, obj, in, seenID)
+	if err := claimCrowdIDs(seenID, seenCrowd, in.CrowdSec); err != nil {
+		return in, nil, false, reasonDuplicateID, err.Error()
+	}
+	in, sets, ok, reason, message := resolveRuleSets(ctx, c, obj, in, seenID, seenCrowd)
 	if !ok {
 		return in, sets, false, reason, message
 	}
@@ -318,7 +325,7 @@ func ResolveWAFPolicy(ctx context.Context, c client.Client, obj *wafv1alpha1.WAF
 	return in, sets, true, "", ""
 }
 
-func resolveRuleSets(ctx context.Context, c client.Client, obj *wafv1alpha1.WAFPolicy, in compile.WAFPolicyInput, seenID map[int]string) (compile.WAFPolicyInput, []resolve.SetInfo, bool, string, string) {
+func resolveRuleSets(ctx context.Context, c client.Client, obj *wafv1alpha1.WAFPolicy, in compile.WAFPolicyInput, seenID map[int]string, seenCrowd map[uint32]string) (compile.WAFPolicyInput, []resolve.SetInfo, bool, string, string) {
 	if len(obj.Spec.RuleSetRefs) == 0 {
 		return in, nil, true, "", ""
 	}
@@ -346,6 +353,9 @@ func resolveRuleSets(ctx context.Context, c client.Client, obj *wafv1alpha1.WAFP
 		}
 		seenID[action.Spec.Metadata.ID] = key
 	}
+	if err := claimCrowdIDs(seenID, seenCrowd, exp.Input.CrowdSec); err != nil {
+		return in, exp.Sets, false, reasonDuplicateID, err.Error()
+	}
 	choice, err := resolve.SelectCRS(obj.Namespace, exp.CRS)
 	if err != nil {
 		var re *resolve.Error
@@ -358,8 +368,30 @@ func resolveRuleSets(ctx context.Context, c client.Client, obj *wafv1alpha1.WAFP
 	in.RuleSetRules = exp.Input.Rules
 	in.RuleSetActions = exp.Input.Actions
 	in.RuleSetIncludes = exp.Input.Includes
+	in.RuleSetCrowdSec = exp.Input.CrowdSec
 	in.Exclusions = append(in.Exclusions, exp.Exclusions...)
 	return in, exp.Sets, true, "", ""
+}
+
+func claimCrowdIDs(seen map[int]string, crowd map[uint32]string, items []compile.CrowdSecInput) error {
+	for _, item := range items {
+		who := item.Namespace + "/" + item.Name
+		for _, id := range item.IDs {
+			if prev, ok := crowd[id]; ok && prev != who {
+				return fmt.Errorf("id %d is used by %s and %s", id, prev, who)
+			}
+			crowd[id] = who
+			if id > math.MaxInt32 {
+				continue
+			}
+			n := int(id)
+			if prev, ok := seen[n]; ok && prev != who {
+				return fmt.Errorf("id %d is used by %s and %s", id, prev, who)
+			}
+			seen[n] = who
+		}
+	}
+	return nil
 }
 
 func applyCRSChoice(in compile.WAFPolicyInput, choice resolve.CRSChoice) compile.WAFPolicyInput {
@@ -517,6 +549,7 @@ func (r *WAFPolicyReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Watches(&wafv1alpha1.RuleSet{}, handler.EnqueueRequestsFromMapFunc(r.requestsAll)).
 		Watches(&wafv1alpha1.CRS{}, handler.EnqueueRequestsFromMapFunc(r.requestsAll)).
 		Watches(&wafv1alpha1.Exclusion{}, handler.EnqueueRequestsFromMapFunc(r.requestsAll)).
+		Watches(&wafv1alpha1.CrowdSecCollection{}, handler.EnqueueRequestsFromMapFunc(r.requestsAll)).
 		Watches(&corev1.ConfigMap{}, handler.EnqueueRequestsFromMapFunc(r.requestsForSecLang)).
 		Watches(&gatewayv1.Gateway{}, handler.EnqueueRequestsFromMapFunc(r.requestsAll)).
 		Watches(&gatewayv1.GatewayClass{}, handler.EnqueueRequestsFromMapFunc(r.requestsAll)).

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.2.0-beta.2] - unreleased
 
+### Added
+
+`CrowdSecCollection` (`waf.kubewaf.io/v1alpha1`) inlines a CrowdSec v1.8.3 hub collection and its AppSec rule documents. `rules[]` is translated to SecLang with `github.com/crowdsecurity/crowdsec/pkg/appsec/appsec_rule`. A RuleSet or a same-namespace `customRules` entry can name it. Cross-namespace use is `spec.allowedNamespaces`.
+
 ### Breaking
 
 ReferenceGrant is no longer honored. Cross-namespace use of a RuleSet, CRS, Include, or Exclusion is `spec.allowedNamespaces` (`Same`, `All`, or `Selector`). `SecRule` and `SecAction` names stay in the referrer's namespace.

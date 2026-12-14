@@ -46,6 +46,7 @@ func TestChartIsTheV1Alpha1Operator(t *testing.T) {
 		"includes.waf.kubewaf.io",
 		"crs.waf.kubewaf.io",
 		"exclusions.waf.kubewaf.io",
+		"crowdseccollections.waf.kubewaf.io",
 		"containerPort: 8081",
 		"resources: [\"envoyproxies\"]",
 	} {
@@ -91,6 +92,9 @@ func TestChartIsTheV1Alpha1Operator(t *testing.T) {
 		"exclusions",
 		"v1a1crs.kubewaf.io",
 		"/validate-waf-kubewaf-io-v1alpha1-crs",
+		"v1a1crowdseccollection.kubewaf.io",
+		"/validate-waf-kubewaf-io-v1alpha1-crowdseccollection",
+		"crowdseccollections",
 		"kind: NetworkPolicy",
 	} {
 		if !strings.Contains(s, want) {
@@ -132,7 +136,7 @@ func TestChartIsTheV1Alpha1Operator(t *testing.T) {
 		t.Cleanup(func() { _ = env.Stop() })
 	}
 	crds, err := os.ReadDir(filepath.Join(dir, "crds"))
-	if err != nil || len(crds) != 7 {
+	if err != nil || len(crds) != 8 {
 		t.Fatalf("crds: %v %v", crds, err)
 	}
 }

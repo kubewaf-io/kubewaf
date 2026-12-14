@@ -220,6 +220,53 @@ func TestClusterRuleSetKindIsRejected(t *testing.T) {
 	}
 }
 
+func TestCrowdSecCollectionAllowedNamespaces(t *testing.T) {
+	col := readyCrowd("shared", "vpatch")
+	set := ruleSet("app", "local", refNamed(wafv1alpha1.KindCrowdSecCollection, "vpatch", "shared"))
+	_, err := New(testClient(t, col, set)).Policy(context.Background(), "app", "edge", nil, []wafv1alpha1.ObjectRef{
+		refNamed(wafv1alpha1.KindRuleSet, "local", ""),
+	})
+	if reason(err) != ReasonRefNotPermitted || !contains(err.Error(), "CrowdSecCollection shared/vpatch") {
+		t.Fatal(err)
+	}
+	col.Spec.AllowedNamespaces.From = wafv1alpha1.NamespacesFromAll
+	in, err := New(testClient(t, col, set)).Policy(context.Background(), "app", "edge", nil, []wafv1alpha1.ObjectRef{
+		refNamed(wafv1alpha1.KindRuleSet, "local", ""),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(in.CrowdSec) != 1 || len(in.CrowdSec[0].Lines) == 0 || len(in.CrowdSec[0].IDs) == 0 {
+		t.Fatalf("crowdsec %+v", in.CrowdSec)
+	}
+	col.Status.Conditions = nil
+	_, err = New(testClient(t, col, set)).Policy(context.Background(), "app", "edge", nil, []wafv1alpha1.ObjectRef{
+		refNamed(wafv1alpha1.KindRuleSet, "local", ""),
+	})
+	if reason(err) != ReasonNotReady {
+		t.Fatal(err)
+	}
+}
+
+func readyCrowd(namespace, name string) *wafv1alpha1.CrowdSecCollection {
+	col := &wafv1alpha1.CrowdSecCollection{
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace},
+		Spec: wafv1alpha1.CrowdSecCollectionSpec{
+			Name: "crowdsecurity/vpatch-test",
+			AppsecRules: []wafv1alpha1.AppSecRule{{
+				Name:        "crowdsecurity/vpatch-test",
+				Description: "test",
+				Rules: []wafv1alpha1.AppSecRuleItem{{
+					Zones: []string{"ARGS"},
+					Match: &wafv1alpha1.AppSecMatch{Type: "contains", Value: "sqlmap"},
+				}},
+			}},
+		},
+	}
+	apimeta.SetStatusCondition(&col.Status.Conditions, metav1.Condition{Type: "Ready", Status: metav1.ConditionTrue, Reason: "Compiled"})
+	return col
+}
+
 func readyRule(namespace, name string, id int) *seclangv1alpha1.SecRule {
 	rule := &seclangv1alpha1.SecRule{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace},
@@ -246,7 +293,7 @@ func ruleSet(namespace, name string, refs ...wafv1alpha1.ObjectRef) *wafv1alpha1
 func refNamed(kind, name, namespace string) wafv1alpha1.ObjectRef {
 	group := seclangv1alpha1.GroupName
 	switch kind {
-	case wafv1alpha1.KindRuleSet, wafv1alpha1.KindInclude, wafv1alpha1.KindCRS, wafv1alpha1.KindExclusion:
+	case wafv1alpha1.KindRuleSet, wafv1alpha1.KindInclude, wafv1alpha1.KindCRS, wafv1alpha1.KindExclusion, wafv1alpha1.KindCrowdSecCollection:
 		group = wafv1alpha1.GroupName
 	}
 	return wafv1alpha1.ObjectRef{Group: group, Kind: kind, Name: name, Namespace: namespace}

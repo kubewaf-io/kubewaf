@@ -39,6 +39,11 @@ type WAFPolicyInput struct {
 	RuleSetRules    []seclangv1alpha1.SecRule
 	RuleSetActions  []seclangv1alpha1.SecAction
 	RuleSetIncludes []IncludeInput
+	// CrowdSec comes from same-namespace customRules.
+	CrowdSec []CrowdSecInput
+	// RuleSetCrowdSec comes from ruleSetRefs and is emitted with the other
+	// RuleSet lines, after the pseudo-header exclusion.
+	RuleSetCrowdSec []CrowdSecInput
 	// Exclusions come from ruleSetRefs and same-namespace customRules.
 	Exclusions []wafv1alpha1.Exclusion
 	// CRS is the winning CRS object. Nil uses paranoia 1 and the CRS defaults.
@@ -104,6 +109,7 @@ func BuildWAFPolicy(in WAFPolicyInput) (Bundle, error) {
 		Rules:       in.Rules,
 		Actions:     actions,
 		Includes:    includes,
+		CrowdSec:    in.CrowdSec,
 		SummaryKind: "WAFPolicy",
 		TrustSetup:  true,
 		Early:       early,
@@ -148,6 +154,14 @@ func ruleSetLines(in WAFPolicyInput) ([]string, error) {
 			return nil, err
 		}
 		lines = append(lines, text)
+	}
+	for _, cs := range in.RuleSetCrowdSec {
+		for _, line := range cs.Lines {
+			if strings.TrimSpace(line) == "" {
+				continue
+			}
+			lines = append(lines, line)
+		}
 	}
 	return lines, nil
 }

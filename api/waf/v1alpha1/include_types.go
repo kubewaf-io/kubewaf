@@ -94,7 +94,7 @@ type IncludeList struct {
 
 // RuleSelector picks objects in one namespace.
 type RuleSelector struct {
-	// +kubebuilder:validation:Enum=SecRule;SecAction;Include;Exclusion
+	// +kubebuilder:validation:Enum=SecRule;SecAction;Include;Exclusion;CrowdSecCollection
 	Kind string `json:"kind"`
 	// Name and Selector are mutually exclusive. One is required.
 	// +optional

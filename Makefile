@@ -125,7 +125,7 @@ define wait-crd-established
 	done
 endef
 
-KUBEWAF_CRDS ?= secrules.seclang.kubewaf.io secactions.seclang.kubewaf.io includes.waf.kubewaf.io rulesets.waf.kubewaf.io crs.waf.kubewaf.io exclusions.waf.kubewaf.io wafpolicies.waf.kubewaf.io
+KUBEWAF_CRDS ?= secrules.seclang.kubewaf.io secactions.seclang.kubewaf.io includes.waf.kubewaf.io rulesets.waf.kubewaf.io crs.waf.kubewaf.io exclusions.waf.kubewaf.io crowdseccollections.waf.kubewaf.io wafpolicies.waf.kubewaf.io
 
 .PHONY: lint
 lint: golangci-lint ## Run golangci-lint linter

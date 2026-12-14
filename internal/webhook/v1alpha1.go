@@ -20,10 +20,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	seclangv1alpha1 "github.com/kubewaf-io/kubewaf/api/seclang/v1alpha1"
 	wafv1alpha1 "github.com/kubewaf-io/kubewaf/api/waf/v1alpha1"
 	"github.com/kubewaf-io/kubewaf/internal/compile"
+	"github.com/kubewaf-io/kubewaf/internal/crowdsec"
 	"github.com/kubewaf-io/kubewaf/internal/resolve"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -55,6 +57,10 @@ func SetupV1Alpha1(mgr ctrl.Manager) error {
 	}
 	if err := ctrl.NewWebhookManagedBy(mgr, &wafv1alpha1.CRS{}).
 		WithValidator(&CRSV1Alpha1{}).Complete(); err != nil {
+		return err
+	}
+	if err := ctrl.NewWebhookManagedBy(mgr, &wafv1alpha1.CrowdSecCollection{}).
+		WithValidator(&CrowdSecCollectionV1Alpha1{}).Complete(); err != nil {
 		return err
 	}
 	return ctrl.NewWebhookManagedBy(mgr, &wafv1alpha1.WAFPolicy{}).
@@ -192,6 +198,39 @@ func (v *CRSV1Alpha1) ValidateUpdate(_ context.Context, _, obj *wafv1alpha1.CRS)
 }
 func (v *CRSV1Alpha1) ValidateDelete(_ context.Context, _ *wafv1alpha1.CRS) (admission.Warnings, error) {
 	return nil, nil
+}
+
+// +kubebuilder:webhook:path=/validate-waf-kubewaf-io-v1alpha1-crowdseccollection,mutating=false,failurePolicy=fail,sideEffects=None,groups=waf.kubewaf.io,resources=crowdseccollections,verbs=create;update,versions=v1alpha1,name=v1a1crowdseccollection.kubewaf.io,admissionReviewVersions=v1
+
+type CrowdSecCollectionV1Alpha1 struct{}
+
+var _ admission.Validator[*wafv1alpha1.CrowdSecCollection] = &CrowdSecCollectionV1Alpha1{}
+
+func (v *CrowdSecCollectionV1Alpha1) ValidateCreate(_ context.Context, obj *wafv1alpha1.CrowdSecCollection) (admission.Warnings, error) {
+	return nil, admitCrowdSec(obj)
+}
+func (v *CrowdSecCollectionV1Alpha1) ValidateUpdate(_ context.Context, _, obj *wafv1alpha1.CrowdSecCollection) (admission.Warnings, error) {
+	return nil, admitCrowdSec(obj)
+}
+func (v *CrowdSecCollectionV1Alpha1) ValidateDelete(_ context.Context, _ *wafv1alpha1.CrowdSecCollection) (admission.Warnings, error) {
+	return nil, nil
+}
+
+func admitCrowdSec(obj *wafv1alpha1.CrowdSecCollection) error {
+	text, _, err := crowdsec.Translate(obj.Spec)
+	if err != nil {
+		return invalidGroup("waf.kubewaf.io", "CrowdSecCollection", obj.Name, field.NewPath("spec"), err)
+	}
+	if strings.TrimSpace(text) == "" {
+		return nil
+	}
+	if err := compile.Parse(text); err != nil {
+		return invalidGroup("waf.kubewaf.io", "CrowdSecCollection", obj.Name, field.NewPath("spec"), err)
+	}
+	if err := compile.CheckBundle(compile.Bundle{After: text}); err != nil {
+		return invalidGroup("waf.kubewaf.io", "CrowdSecCollection", obj.Name, field.NewPath("spec"), err)
+	}
+	return nil
 }
 
 func admitCRS(obj *wafv1alpha1.CRS) error {
