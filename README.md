@@ -16,7 +16,7 @@ Docs: [https://kubewaf.io/docs/overview](https://kubewaf.io/docs/overview).
 - **CRS** (`crsc`) sets paranoia and the other CRS setup values. A RuleSet names it. With no CRS object, paranoia is 1.
 - **Exclusion** (`excl`) removes or retargets CRS rules.
 - **Include** (`inc`) adds a SecLang file.
-- **CrowdSecCollection** (`csc`) is CrowdSec hub AppSec YAML compiled to SecLang. A RuleSet names it. See [docs/crowdsec.md](docs/crowdsec.md).
+- **CrowdSecCollection** (`csc`) is CrowdSec hub AppSec YAML compiled to SecLang. A RuleSet names it. The packaged rules are [kubewaf-io/crowdsec-rules](https://github.com/kubewaf-io/crowdsec-rules). See [docs/crowdsec.md](docs/crowdsec.md).
 
 `SecRule` (`sr`) and `SecAction` (`sa`) are `seclang.kubewaf.io/v1alpha1`.
 

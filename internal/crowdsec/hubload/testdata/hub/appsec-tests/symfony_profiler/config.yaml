@@ -1,3 +1,0 @@
-appsec-rules:
-- ./appsec-rules/crowdsecurity/vpatch-symfony-profiler.yaml
-nuclei_template: symfony_profiler.yaml

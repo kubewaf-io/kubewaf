@@ -1,0 +1,78 @@
+# Inline CrowdSecCollection in this namespace, plus a seclang_rules collection
+# in waf-shared. The shared RuleSet starts as Same, so default is refused.
+# The e2e script then sets Selector on kubernetes.io/metadata.name In [default].
+apiVersion: waf.kubewaf.io/v1alpha1
+kind: CrowdSecCollection
+metadata:
+  name: crowdsec-inline
+  namespace: default
+spec:
+  name: kubewaf/crowdsec-inline
+  appsec-rules:
+    - name: kubewaf/crowdsec-inline
+      description: inline path
+      rules:
+        - zones: [URI]
+          transform: [lowercase]
+          match:
+            type: endsWith
+            value: /crowdsec-admin
+---
+apiVersion: waf.kubewaf.io/v1alpha1
+kind: RuleSet
+metadata:
+  name: crowdsec-local
+  namespace: default
+spec:
+  ruleRefs:
+    - group: waf.kubewaf.io
+      kind: CrowdSecCollection
+      name: crowdsec-inline
+---
+apiVersion: waf.kubewaf.io/v1alpha1
+kind: CrowdSecCollection
+metadata:
+  name: crowdsec-native
+  namespace: waf-shared
+spec:
+  name: kubewaf/crowdsec-native
+  allowedNamespaces:
+    from: Same
+  appsec-rules:
+    - name: kubewaf/crowdsec-native
+      description: native seclang
+      seclang_rules:
+        - SecRule REQUEST_HEADERS:User-Agent "@rx (?i)kwcrowd" "id:100801,phase:1,deny,status:403,msg:'crowdsec native'"
+---
+apiVersion: waf.kubewaf.io/v1alpha1
+kind: RuleSet
+metadata:
+  name: crowdsec-shared
+  namespace: waf-shared
+spec:
+  allowedNamespaces:
+    from: Same
+  ruleRefs:
+    - group: waf.kubewaf.io
+      kind: CrowdSecCollection
+      name: crowdsec-native
+---
+apiVersion: waf.kubewaf.io/v1alpha1
+kind: WAFPolicy
+metadata:
+  name: crowdsec
+  namespace: default
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: eg
+  mode: Blocking
+  ruleSetRefs:
+    - group: waf.kubewaf.io
+      kind: RuleSet
+      name: crowdsec-local
+    - group: waf.kubewaf.io
+      kind: RuleSet
+      name: crowdsec-shared
+      namespace: waf-shared
