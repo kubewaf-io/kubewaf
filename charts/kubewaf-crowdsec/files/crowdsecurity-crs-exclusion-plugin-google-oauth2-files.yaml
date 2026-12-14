@@ -1,0 +1,20 @@
+apiVersion: waf.kubewaf.io/v1alpha1
+kind: RuleSet
+metadata:
+  name: crowdsecurity-crs-exclusion-plugin-google-oauth2-files
+spec:
+  allowedNamespaces:
+    from: Same
+  ruleRefs:
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-google-oauth2-9505099
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-google-oauth2-9505110
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-google-oauth2-9505120
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-google-oauth2-9505130

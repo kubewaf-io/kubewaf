@@ -1,0 +1,11 @@
+apiVersion: waf.kubewaf.io/v1alpha1
+kind: RuleSet
+metadata:
+  name: crowdsecurity-crs-exclusion-plugin-phpmyadmin-files-2
+spec:
+  allowedNamespaces:
+    from: Same
+  ruleRefs:
+  - group: seclang.kubewaf.io
+    kind: SecAction
+    name: crowdsecurity-crs-exclusion-plugin-phpmyadmin-9513020

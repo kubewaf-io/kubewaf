@@ -23,6 +23,9 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	wafv1alpha1 "github.com/kubewaf-io/kubewaf/api/waf/v1alpha1"
+	"github.com/kubewaf-io/kubewaf/internal/cscconvert"
 )
 
 func TestChartMatchesConverter(t *testing.T) {
@@ -36,8 +39,33 @@ func TestChartMatchesConverter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != len(cases) {
-		t.Fatalf("chart files %d rules %d; run make crowdsec-chart", len(entries), len(cases))
+	out, err := cscconvert.Convert([]string{rulesDir()}, cscconvert.Options{
+		AllowedNamespaces: wafv1alpha1.AllowedNamespaces{From: wafv1alpha1.NamespacesFromSame},
+		DataDir:           dataDir(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]struct{}{}
+	for _, col := range out.Collections {
+		want[col.Name+".yaml"] = struct{}{}
+	}
+	for _, rule := range out.Rules {
+		want[rule.Name+".yaml"] = struct{}{}
+	}
+	for _, action := range out.Actions {
+		want[action.Name+".yaml"] = struct{}{}
+	}
+	for _, set := range out.RuleSets {
+		want[set.Name+".yaml"] = struct{}{}
+	}
+	if len(entries) != len(want) {
+		t.Fatalf("chart files %d converter %d; run make crowdsec-chart", len(entries), len(want))
+	}
+	for _, ent := range entries {
+		if _, ok := want[ent.Name()]; !ok {
+			t.Fatalf("chart has %s which the converter did not emit", ent.Name())
+		}
 	}
 	skip, err := os.ReadFile(filepath.Join(chart, "charts", "kubewaf-crowdsec", "skip.txt"))
 	if err != nil {
@@ -110,17 +138,17 @@ func sameMap(got, want map[string]string) bool {
 // expectedHubSkips is the explicit list. A new failure or a cured file fails the test.
 var expectedHubSkips = map[string]string{
 	"base-config.yaml":                        "translated SecLang does not deny",
-	"crs-4.31.yaml":                           "seclang_files_rules names files this operator does not load",
-	"crs-exclusion-plugin-cpanel.yaml":        "data files only, no SecLang to match",
-	"crs-exclusion-plugin-dokuwiki.yaml":      "data files only, no SecLang to match",
-	"crs-exclusion-plugin-drupal.yaml":        "data files only, no SecLang to match",
-	"crs-exclusion-plugin-google-oauth2.yaml": "data files only, no SecLang to match",
-	"crs-exclusion-plugin-nextcloud.yaml":     "data files only, no SecLang to match",
-	"crs-exclusion-plugin-phpbb.yaml":         "data files only, no SecLang to match",
-	"crs-exclusion-plugin-phpmyadmin.yaml":    "data files only, no SecLang to match",
-	"crs-exclusion-plugin-wordpress.yaml":     "data files only, no SecLang to match",
-	"crs-exclusion-plugin-xenforo.yaml":       "data files only, no SecLang to match",
-	"crs.yaml":                                "seclang_files_rules names files this operator does not load",
+	"crs-4.31.yaml":                           "duplicates the CRS baseline kubeWAF ships; pass --include-crs to convert it",
+	"crs-exclusion-plugin-cpanel.yaml":        "translated SecLang does not deny",
+	"crs-exclusion-plugin-dokuwiki.yaml":      "translated SecLang does not deny",
+	"crs-exclusion-plugin-drupal.yaml":        "translated SecLang does not deny",
+	"crs-exclusion-plugin-google-oauth2.yaml": "translated SecLang does not deny",
+	"crs-exclusion-plugin-nextcloud.yaml":     "translated SecLang does not deny",
+	"crs-exclusion-plugin-phpbb.yaml":         "translated SecLang does not deny",
+	"crs-exclusion-plugin-phpmyadmin.yaml":    "translated SecLang does not deny",
+	"crs-exclusion-plugin-wordpress.yaml":     "translated SecLang does not deny",
+	"crs-exclusion-plugin-xenforo.yaml":       "translated SecLang does not deny",
+	"crs.yaml":                                "duplicates the CRS baseline kubeWAF ships; pass --include-crs to convert it",
 	"generic-freemarker-ssti.yaml":            "SecLang does not parse",
 	"vpatch-CVE-2014-5181.yaml":               "translated SecLang contains a disallowed operator or action",
 	"vpatch-CVE-2018-1000861.yaml":            "no request matches this rule under Coraza",

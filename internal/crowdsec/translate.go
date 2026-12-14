@@ -57,16 +57,12 @@ func Translate(spec wafv1alpha1.CrowdSecCollectionSpec) (string, []uint32, error
 	return Default.Translate(spec)
 }
 
-// Translate renders seclang_rules and rules[] . seclang_files_rules is refused:
-// those paths are files under the CrowdSec data directory.
+// Translate renders seclang_rules and rules[].
 func (Library) Translate(spec wafv1alpha1.CrowdSecCollectionSpec) (string, []uint32, error) {
 	var lines []string
 	var ids []uint32
 	for i := range spec.AppsecRules {
 		doc := spec.AppsecRules[i]
-		if len(doc.SecLangFilesRules) > 0 {
-			return "", nil, fmt.Errorf("appsec rule %s: seclang_files_rules names files in the CrowdSec data directory, which this operator does not load", doc.Name)
-		}
 		if err := cleanText(doc.Name, doc.Description); err != nil {
 			return "", nil, fmt.Errorf("appsec rule %s: %w", doc.Name, err)
 		}
@@ -161,6 +157,9 @@ func checkIDs(ids []uint32) error {
 	}
 	return nil
 }
+
+// ReservedID reports a SecLang id kubeWAF writes itself.
+func ReservedID(id uint32) bool { return reserved(id) }
 
 func reserved(id uint32) bool {
 	if id >= reservedHelperMin && id <= reservedHelperMax {

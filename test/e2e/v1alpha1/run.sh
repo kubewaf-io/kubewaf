@@ -360,25 +360,36 @@ log "CrowdSec hub collections"
 helm upgrade --install kubewaf-crowdsec "$ROOT/charts/kubewaf-crowdsec" \
   --namespace default --wait --timeout 10m
 (cd "$ROOT" && go run ./test/e2e/v1alpha1/crowdsecgen -out "$ROOT/bin/crowdsec")
-kubectl apply -f "$ROOT/bin/crowdsec/attach.yaml"
 if ! kubectl wait --for=condition=Ready crowdseccollection --all -n default --timeout=300s; then
   kubectl get crowdseccollection -n default --no-headers || true
   die "a CrowdSecCollection was not Ready"
 fi
-cs_ready=false
-for _ in $(seq 1 48); do
-  line="$(kubectl get wafpolicy crowdsec-hub -n default -o jsonpath='{range .status.conditions[*]}{.type}={.status}/{.reason} {.message}{" | "}{end}' 2>/dev/null || true)"
-  log "crowdsec $line"
-  if [[ "$line" == *"RulesResolved=True/"* && " $line" == *" Ready=True/"* ]]; then
-    cs_ready=true
-    break
-  fi
-  sleep 5
-done
-[[ "$cs_ready" == "true" ]] || die "crowdsec-hub RulesResolved or Ready was not True"
 cs_fail=""
-while IFS=$'\t' read -r cs_file cs_method cs_path cs_hdrs cs_body cs_clear; do
+cs_policy=""
+cs_clean=""
+while IFS=$'\t' read -r cs_next cs_file cs_method cs_path cs_hdrs cs_body cs_clear; do
   [[ -z "$cs_file" ]] && continue
+  if [[ "$cs_next" != "$cs_policy" ]]; then
+    if [[ -n "$cs_policy" ]]; then
+      cs_clean="$(probe -H 'User-Agent: kubewaf')"
+      log "crowdsec $cs_policy clean=$cs_clean"
+      [[ "$cs_clean" == "200" ]] || die "crowdsec clean request want 200, got $cs_clean"
+      kubectl delete wafpolicy,ruleset "$cs_policy" -n default --wait=true
+    fi
+    cs_policy="$cs_next"
+    kubectl apply -f "$ROOT/bin/crowdsec/policies/${cs_policy}.yaml"
+    cs_ready=false
+    for _ in $(seq 1 48); do
+      line="$(kubectl get wafpolicy "$cs_policy" -n default -o jsonpath='{range .status.conditions[*]}{.type}={.status}/{.reason} {.message}{" | "}{end}' 2>/dev/null || true)"
+      log "crowdsec $cs_policy $line"
+      if [[ "$line" == *"RulesResolved=True/"* && " $line" == *" Ready=True/"* ]]; then
+        cs_ready=true
+        break
+      fi
+      sleep 5
+    done
+    [[ "$cs_ready" == "true" ]] || die "$cs_policy RulesResolved or Ready was not True"
+  fi
   args=(-g -sS -o /dev/null -w '%{http_code}' --max-time 20 -H 'Host: www.example.com' -X "$cs_method")
   if [[ "$cs_clear" == "true" ]]; then
     args+=(-H 'User-Agent:')
@@ -406,10 +417,13 @@ while IFS=$'\t' read -r cs_file cs_method cs_path cs_hdrs cs_body cs_clear; do
   fi
 done < "$ROOT/bin/crowdsec/probes.tsv"
 [[ -z "$cs_fail" ]] || die "crowdsec probe $cs_fail"
-CS_CLEAN="$(probe -H 'User-Agent: kubewaf')"
-log "crowdsec clean=$CS_CLEAN"
-[[ "$CS_CLEAN" == "200" ]] || die "crowdsec clean request want 200, got $CS_CLEAN"
-kubectl delete wafpolicy crowdsec-hub -n default --wait=true
+if [[ -n "$cs_policy" ]]; then
+  cs_clean="$(probe -H 'User-Agent: kubewaf')"
+  log "crowdsec $cs_policy clean=$cs_clean"
+  [[ "$cs_clean" == "200" ]] || die "crowdsec clean request want 200, got $cs_clean"
+  kubectl delete wafpolicy,ruleset "$cs_policy" -n default --wait=true
+fi
+CS_CLEAN="${cs_clean:-000}"
 
 if [[ "${E2E_CRS:-false}" == "true" ]]; then
   log "nightly CRS includes"

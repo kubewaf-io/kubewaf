@@ -1,0 +1,29 @@
+apiVersion: waf.kubewaf.io/v1alpha1
+kind: RuleSet
+metadata:
+  name: crowdsecurity-crs-exclusion-plugin-dokuwiki-files
+spec:
+  allowedNamespaces:
+    from: Same
+  ruleRefs:
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-dokuwiki-9509099
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-dokuwiki-9509110
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-dokuwiki-9509130
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-dokuwiki-9509300
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-dokuwiki-9509310
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-dokuwiki-9509370
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-dokuwiki-9509380

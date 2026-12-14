@@ -70,7 +70,7 @@ func TestTranslatePHPUnitRule(t *testing.T) {
 	}
 }
 
-func TestTranslateRejectsReservedAndFileRules(t *testing.T) {
+func TestTranslateRejectsReservedID(t *testing.T) {
 	_, _, err := Translate(wafv1alpha1.CrowdSecCollectionSpec{
 		AppsecRules: []wafv1alpha1.AppSecRule{{
 			Name:         "local/native",
@@ -78,15 +78,6 @@ func TestTranslateRejectsReservedAndFileRules(t *testing.T) {
 		}},
 	})
 	if err == nil || !strings.Contains(err.Error(), "reserved") {
-		t.Fatal(err)
-	}
-	_, _, err = Translate(wafv1alpha1.CrowdSecCollectionSpec{
-		AppsecRules: []wafv1alpha1.AppSecRule{{
-			Name:              "local/files",
-			SecLangFilesRules: []string{"crs-setup.conf"},
-		}},
-	})
-	if err == nil || !strings.Contains(err.Error(), "seclang_files_rules") {
 		t.Fatal(err)
 	}
 }

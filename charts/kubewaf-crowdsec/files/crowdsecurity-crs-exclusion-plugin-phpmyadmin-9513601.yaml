@@ -1,0 +1,23 @@
+apiVersion: seclang.kubewaf.io/v1alpha1
+kind: SecAction
+metadata:
+  labels:
+    kubewaf.io/crowdsec: crowdsecurity-crs-exclusion-plugin-phpmyadmin
+  name: crowdsecurity-crs-exclusion-plugin-phpmyadmin-9513601
+spec:
+  actions:
+    disruptive:
+      type: pass
+    flow:
+    - type: skipAfter
+      value: END-PHPMYADMIN-RULE-EXCLUSIONS-PLUGIN-V51-URL-FORMAT
+    nonDisruptive:
+    - type: nolog
+  metadata:
+    id: 9513601
+    phase: 2
+    version: phpmyadmin-rule-exclusions-plugin/1.1.0
+  order: 100
+  placement: BeforeCRS
+  transformations:
+  - none

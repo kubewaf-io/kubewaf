@@ -1,6 +1,6 @@
 apiVersion: v2
 name: kubewaf-crowdsec
-description: CrowdSec hub AppSec rules as CrowdSecCollection objects for kubeWAF.
+description: CrowdSec hub AppSec rules as CrowdSecCollection and SecRule objects for kubeWAF.
 type: application
 version: 0.2.0-beta.2
 appVersion: "0.2.0-beta.2"

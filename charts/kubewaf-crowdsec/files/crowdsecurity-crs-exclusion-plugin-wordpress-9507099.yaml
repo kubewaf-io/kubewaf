@@ -1,0 +1,26 @@
+apiVersion: seclang.kubewaf.io/v1alpha1
+kind: SecRule
+metadata:
+  labels:
+    kubewaf.io/crowdsec: crowdsecurity-crs-exclusion-plugin-wordpress
+  name: crowdsecurity-crs-exclusion-plugin-wordpress-9507099
+spec:
+  chain:
+  - actions:
+      disruptive:
+        type: pass
+      nonDisruptive:
+      - type: nolog
+      - type: ctl
+        value: ruleRemoveById=9507100-9507999
+    operator:
+      name: eq
+      value: "0"
+    targets:
+    - name: TX
+      selector: wordpress-rule-exclusions-plugin_enabled
+  metadata:
+    id: 9507099
+    phase: 1
+  order: 100
+  placement: BeforeCRS

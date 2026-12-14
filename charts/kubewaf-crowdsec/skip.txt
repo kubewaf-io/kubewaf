@@ -1,6 +1,6 @@
 # hub f94a27a76ee230cadce04a294a6f048fa0910b54. Collections that fail admission or match a plain GET /.
-crowdsecurity-crs-4-31 seclang_files_rules names files this operator does not load
-crowdsecurity-crs seclang_files_rules names files this operator does not load
+crowdsecurity-crs-4-31 duplicates the CRS baseline kubeWAF ships; pass --include-crs to convert it
+crowdsecurity-crs duplicates the CRS baseline kubeWAF ships; pass --include-crs to convert it
 crowdsecurity-generic-freemarker-ssti SecLang does not parse
 crowdsecurity-vpatch-cve-2014-5181 translated SecLang contains a disallowed operator or action
 crowdsecurity-vpatch-cve-2022-22965 SecLang does not parse

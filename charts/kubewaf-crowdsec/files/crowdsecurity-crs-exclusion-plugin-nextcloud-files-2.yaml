@@ -1,0 +1,125 @@
+apiVersion: waf.kubewaf.io/v1alpha1
+kind: RuleSet
+metadata:
+  name: crowdsecurity-crs-exclusion-plugin-nextcloud-files-2
+spec:
+  allowedNamespaces:
+    from: Same
+  ruleRefs:
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-nextcloud-9508618
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-nextcloud-9508640
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-nextcloud-9508641
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-nextcloud-9508642
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-nextcloud-9508643
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-nextcloud-9508644
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-nextcloud-9508645
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-nextcloud-9508647
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-nextcloud-9508648
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-nextcloud-9508649
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-nextcloud-9508651
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-nextcloud-9508652
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-nextcloud-9508653
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-nextcloud-9508655
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-nextcloud-9508670
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-nextcloud-9508702
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-nextcloud-9508703
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-nextcloud-9508720
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-nextcloud-9508723
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-nextcloud-9508753
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-nextcloud-9508759
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-nextcloud-9508760
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-nextcloud-9508761
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-nextcloud-9508800
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-nextcloud-9508830
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-nextcloud-9508880
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-nextcloud-9508951
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-nextcloud-9508952
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-nextcloud-9508953
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-nextcloud-9508957
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-nextcloud-9508970
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-nextcloud-9508971
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-nextcloud-9508974
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-nextcloud-9508976
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-nextcloud-9508978
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-nextcloud-9508979
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-nextcloud-9508981
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-nextcloud-9508988
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-nextcloud-9508992

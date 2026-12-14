@@ -178,21 +178,9 @@ type AppSecRule struct {
 	// +kubebuilder:validation:items:MaxLength=8192
 	SecLangRules []string `json:"seclang_rules,omitempty"`
 
-	// SecLangFilesRules names files in the CrowdSec data directory. A non-empty list is not Ready.
-	// +optional
-	// +kubebuilder:validation:MaxItems=64
-	// +kubebuilder:validation:items:MinLength=1
-	// +kubebuilder:validation:items:MaxLength=512
-	SecLangFilesRules []string `json:"seclang_files_rules,omitempty"`
-
 	// Labels are the AppSec rule labels.
 	// +optional
 	Labels *AppSecLabels `json:"labels,omitempty"`
-
-	// Data lists external files. source_url is not fetched.
-	// +optional
-	// +kubebuilder:validation:MaxItems=32
-	Data []AppSecData `json:"data,omitempty"`
 }
 
 // AppSecRuleItem is one rules[] entry. Nested and/or are schemaless so the same shape can nest.
@@ -297,44 +285,6 @@ type AppSecLabels struct {
 	// +kubebuilder:validation:MaxItems=32
 	// +kubebuilder:validation:items:MaxLength=512
 	References []string `json:"references,omitempty"`
-}
-
-// AppSecData is one data file entry. Fields match enrichment.DataProvider.
-// source_url is not downloaded.
-type AppSecData struct {
-	// SourceURL is where cscli would fetch the file.
-	// +optional
-	// +kubebuilder:validation:MaxLength=2048
-	SourceURL string `json:"source_url,omitempty"`
-
-	// DestFile is the data-directory filename (yaml dest_file).
-	// +kubebuilder:validation:MinLength=1
-	// +kubebuilder:validation:MaxLength=256
-	DestFile string `json:"dest_file"`
-
-	// Type is how CrowdSec reads the file.
-	// +optional
-	// +kubebuilder:validation:Enum=modsec;regex;string;bots
-	Type string `json:"type,omitempty"`
-
-	// Cache is the regexp cache flag.
-	// +optional
-	Cache *bool `json:"cache,omitempty"`
-
-	// Strategy is the cache strategy.
-	// +optional
-	// +kubebuilder:validation:MaxLength=64
-	Strategy string `json:"strategy,omitempty"`
-
-	// Size is the cache size.
-	// +optional
-	// +kubebuilder:validation:Minimum=0
-	Size *int32 `json:"size,omitempty"`
-
-	// TTL is a Go duration string, for example 1h.
-	// +optional
-	// +kubebuilder:validation:MaxLength=32
-	TTL string `json:"ttl,omitempty"`
 }
 
 // CrowdSecCollectionStatus is the translated SecLang and Ready.

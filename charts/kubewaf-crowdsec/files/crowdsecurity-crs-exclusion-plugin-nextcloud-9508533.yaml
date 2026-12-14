@@ -1,0 +1,45 @@
+apiVersion: seclang.kubewaf.io/v1alpha1
+kind: SecRule
+metadata:
+  labels:
+    kubewaf.io/crowdsec: crowdsecurity-crs-exclusion-plugin-nextcloud
+  name: crowdsecurity-crs-exclusion-plugin-nextcloud-9508533
+spec:
+  chain:
+  - actions:
+      disruptive:
+        type: pass
+      nonDisruptive:
+      - type: nolog
+    operator:
+      name: rx
+      value: /apps/richdocuments/direct/[^/]+$
+    targets:
+    - name: REQUEST_FILENAME
+    transformations:
+    - none
+  - operator:
+      name: streq
+      value: GET
+    targets:
+    - name: REQUEST_METHOD
+    transformations:
+    - none
+  - actions:
+      nonDisruptive:
+      - type: ctl
+        value: ruleRemoveById=953100
+    operator:
+      name: contains
+      value: failed to open the requested file.
+    targets:
+    - name: RESPONSE_BODY
+    transformations:
+    - none
+    - lowercase
+  metadata:
+    id: 9508533
+    phase: 4
+    version: nextcloud-rule-exclusions-plugin/1.8.1
+  order: 100
+  placement: BeforeCRS

@@ -1,0 +1,54 @@
+apiVersion: seclang.kubewaf.io/v1alpha1
+kind: SecRule
+metadata:
+  labels:
+    kubewaf.io/crowdsec: crowdsecurity-crs-exclusion-plugin-google-oauth2
+  name: crowdsecurity-crs-exclusion-plugin-google-oauth2-9505110
+spec:
+  chain:
+  - actions:
+      disruptive:
+        type: pass
+      nonDisruptive:
+      - type: nolog
+    operator:
+      name: eq
+      value: "1"
+    targets:
+    - count: true
+      name: ARGS_GET
+      selector: scope
+    transformations:
+    - none
+  - operator:
+      name: streq
+      value: GET
+    targets:
+    - name: REQUEST_METHOD
+  - operator:
+      name: eq
+      value: "1"
+    targets:
+    - count: true
+      name: ARGS_GET
+      selector: code
+  - actions:
+      nonDisruptive:
+      - type: setvar
+        value: tx.google-oauth2-plugin_callback_detected=1
+    operator:
+      name: rx
+      value: '^(?:email|profile|openid)(?: email| profile| openid| https://www.googleapis.com/auth/(?:userinfo.email|userinfo.profile|userinfo.openid|drive.metadata.readonly|drive.file|drive.readonly))+$'
+    targets:
+    - name: ARGS_GET
+      selector: scope
+    transformations:
+    - none
+    - urlDecodeUni
+    - lowercase
+  metadata:
+    id: 9505110
+    phase: 2
+    version: google-oauth2-plugin/1.0.0
+  order: 100
+  placement: BeforeCRS

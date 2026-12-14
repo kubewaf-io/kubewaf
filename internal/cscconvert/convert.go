@@ -28,6 +28,7 @@ import (
 	"strconv"
 	"strings"
 
+	seclangv1alpha1 "github.com/kubewaf-io/kubewaf/api/seclang/v1alpha1"
 	wafv1alpha1 "github.com/kubewaf-io/kubewaf/api/waf/v1alpha1"
 	goyaml "go.yaml.in/yaml/v3"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -42,74 +43,117 @@ type Options struct {
 	Name              string
 	Labels            map[string]string
 	AllowedNamespaces wafv1alpha1.AllowedNamespaces
+	// DataDir is a hub-data checkout. dest_file is read from here before any fetch.
+	DataDir string
+	// IncludeCRS converts crowdsecurity/crs and crowdsecurity/crs-4.31.
+	// Those documents duplicate the CRS baseline kubeWAF already ships.
+	IncludeCRS bool
+}
+
+// Output is the manifests for one conversion.
+type Output struct {
+	Collections []wafv1alpha1.CrowdSecCollection
+	Rules       []seclangv1alpha1.SecRule
+	Actions     []seclangv1alpha1.SecAction
+	RuleSets    []wafv1alpha1.RuleSet
+	Warnings    []string
+	Sources     []Source
 }
 
 // Convert reads CrowdSec YAML from files, directories, or stdin ("-") and
 // returns manifests in DNS-name order. A directory is walked for .yaml/.yml.
 // AppSec rule files become one collection each. A collection file keeps its
 // hub fields and inlines appsec-rules documents loaded in the same run.
-func Convert(paths []string, opt Options) ([]wafv1alpha1.CrowdSecCollection, error) {
+func Convert(paths []string, opt Options) (Output, error) {
 	docs, err := readAll(paths)
 	if err != nil {
-		return nil, err
+		return Output{}, err
 	}
-	rules := map[string]wafv1alpha1.AppSecRule{}
+	type held struct {
+		rule     wafv1alpha1.AppSecRule
+		data     []hubFile
+		patterns []string
+		origin   string
+	}
+	rules := map[string]held{}
+	ruleIndex := map[string]wafv1alpha1.AppSecRule{}
 	var colDocs []doc
-	for _, doc := range docs {
-		switch classify(doc.raw) {
+	for _, item := range docs {
+		switch classify(item.raw) {
 		case kindRule:
-			rule, err := decodeRule(doc.raw)
+			rule, err := decodeRule(item.raw)
 			if err != nil {
-				return nil, fmt.Errorf("%s: %w", doc.origin, err)
+				return Output{}, fmt.Errorf("%s: %w", item.origin, err)
 			}
 			if rule.Name == "" {
-				return nil, fmt.Errorf("%s: appsec rule name is empty", doc.origin)
+				return Output{}, fmt.Errorf("%s: appsec rule name is empty", item.origin)
 			}
-			rules[rule.Name] = rule
+			data, patterns := sideCar(item.raw)
+			rules[rule.Name] = held{rule: rule, data: data, patterns: patterns, origin: item.origin}
+			ruleIndex[rule.Name] = rule
 		case kindCollection:
-			colDocs = append(colDocs, doc)
+			colDocs = append(colDocs, item)
 		default:
-			return nil, fmt.Errorf("%s: not a CrowdSec collection or appsec rule", doc.origin)
+			return Output{}, fmt.Errorf("%s: not a CrowdSec collection or appsec rule", item.origin)
 		}
 	}
-	var cols []wafv1alpha1.CrowdSecCollection
+	var out Output
+	cache := newFetchCache()
+	seen := map[string]int{}
 	names := make([]string, 0, len(rules))
 	for name := range rules {
 		names = append(names, name)
 	}
 	sort.Strings(names)
 	for _, name := range names {
-		cols = append(cols, collectionFromRule(rules[name], opt))
-	}
-	for _, doc := range colDocs {
-		col, err := collectionFromHub(doc.raw, rules)
+		h := rules[name]
+		part, err := materializeRule(h.rule, h.data, h.patterns, h.origin, opt, cache, seen)
 		if err != nil {
-			return nil, fmt.Errorf("%s: %w", doc.origin, err)
+			return Output{}, err
 		}
-		cols = append(cols, col...)
+		out.add(part)
+	}
+	for _, item := range colDocs {
+		cols, err := collectionFromHub(item.raw, ruleIndex)
+		if err != nil {
+			return Output{}, fmt.Errorf("%s: %w", item.origin, err)
+		}
+		for i := range cols {
+			cols[i].Name = unique(cols[i].Name, seen)
+			applyMeta(&cols[i], opt)
+			out.Collections = append(out.Collections, cols[i])
+		}
 	}
 	if opt.Name != "" {
-		if len(cols) != 1 {
-			return nil, fmt.Errorf("--name applies to a single object, got %d", len(cols))
+		n := len(out.Collections) + len(out.Rules) + len(out.Actions) + len(out.RuleSets)
+		if n != 1 {
+			return Output{}, fmt.Errorf("--name applies to a single object, got %d", n)
 		}
-		cols[0].Name = DNSName(opt.Name)
+		if len(out.Collections) == 1 {
+			out.Collections[0].Name = DNSName(opt.Name)
+		}
 	}
-	seen := map[string]int{}
-	for i := range cols {
-		base := cols[i].Name
-		if base == "" {
-			base = DNSName(cols[i].Spec.Name)
-		}
-		cols[i].Name = unique(base, seen)
-		applyMeta(&cols[i], opt)
+	sort.Slice(out.Collections, func(i, j int) bool { return out.Collections[i].Name < out.Collections[j].Name })
+	sort.Slice(out.Rules, func(i, j int) bool { return out.Rules[i].Name < out.Rules[j].Name })
+	sort.Slice(out.Actions, func(i, j int) bool { return out.Actions[i].Name < out.Actions[j].Name })
+	sort.Slice(out.RuleSets, func(i, j int) bool { return out.RuleSets[i].Name < out.RuleSets[j].Name })
+	return out, nil
+}
+
+func (o *Output) add(part piece) {
+	if part.col != nil {
+		o.Collections = append(o.Collections, *part.col)
 	}
-	sort.Slice(cols, func(i, j int) bool {
-		if cols[i].Name == cols[j].Name {
-			return cols[i].Spec.Name < cols[j].Spec.Name
-		}
-		return cols[i].Name < cols[j].Name
-	})
-	return cols, nil
+	o.Rules = append(o.Rules, part.rules...)
+	o.Actions = append(o.Actions, part.actions...)
+	o.RuleSets = append(o.RuleSets, part.sets...)
+	o.Sources = append(o.Sources, part.source)
+	for _, note := range part.source.Notes {
+		o.Warnings = append(o.Warnings, part.source.Name+": "+note)
+	}
+	if part.source.Skip != "" {
+		o.Warnings = append(o.Warnings, part.source.Name+": "+part.source.Skip)
+	}
 }
 
 // Marshal writes objects as YAML documents separated by ---.
@@ -129,7 +173,101 @@ func Marshal(cols []wafv1alpha1.CrowdSecCollection) ([]byte, error) {
 }
 
 func marshalOne(col wafv1alpha1.CrowdSecCollection) ([]byte, error) {
-	raw, err := json.Marshal(col)
+	return marshalObject(col)
+}
+
+// MarshalAll writes every object as YAML documents separated by ---.
+func (o Output) MarshalAll() ([]byte, error) {
+	var buf bytes.Buffer
+	write := func(obj any) error {
+		raw, err := marshalObject(obj)
+		if err != nil {
+			return err
+		}
+		if buf.Len() > 0 {
+			buf.WriteString("---\n")
+		}
+		buf.Write(raw)
+		return nil
+	}
+	for i := range o.Collections {
+		if err := write(o.Collections[i]); err != nil {
+			return nil, err
+		}
+	}
+	for i := range o.RuleSets {
+		if err := write(o.RuleSets[i]); err != nil {
+			return nil, err
+		}
+	}
+	for i := range o.Rules {
+		if err := write(o.Rules[i]); err != nil {
+			return nil, err
+		}
+	}
+	for i := range o.Actions {
+		if err := write(o.Actions[i]); err != nil {
+			return nil, err
+		}
+	}
+	return buf.Bytes(), nil
+}
+
+// WriteFiles writes one <metadata.name>.yaml per object and removes stale yaml files.
+func (o Output) WriteFiles(dir string) error {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	keep := map[string]struct{}{}
+	save := func(name string, obj any) error {
+		raw, err := marshalObject(obj)
+		if err != nil {
+			return err
+		}
+		file := name + ".yaml"
+		keep[file] = struct{}{}
+		return os.WriteFile(filepath.Join(dir, file), raw, 0o644)
+	}
+	for i := range o.Collections {
+		if err := save(o.Collections[i].Name, o.Collections[i]); err != nil {
+			return err
+		}
+	}
+	for i := range o.RuleSets {
+		if err := save(o.RuleSets[i].Name, o.RuleSets[i]); err != nil {
+			return err
+		}
+	}
+	for i := range o.Rules {
+		if err := save(o.Rules[i].Name, o.Rules[i]); err != nil {
+			return err
+		}
+	}
+	for i := range o.Actions {
+		if err := save(o.Actions[i].Name, o.Actions[i]); err != nil {
+			return err
+		}
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	for _, ent := range entries {
+		if !strings.HasSuffix(ent.Name(), ".yaml") {
+			continue
+		}
+		if _, ok := keep[ent.Name()]; ok {
+			continue
+		}
+		if err := os.Remove(filepath.Join(dir, ent.Name())); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func marshalObject(obj any) ([]byte, error) {
+	raw, err := json.Marshal(obj)
 	if err != nil {
 		return nil, err
 	}
@@ -148,7 +286,7 @@ func marshalOne(col wafv1alpha1.CrowdSecCollection) ([]byte, error) {
 	return out, nil
 }
 
-// WriteDir writes one <metadata.name>.yaml per object.
+// WriteDir writes one <metadata.name>.yaml per collection and removes stale yaml files.
 func WriteDir(dir string, cols []wafv1alpha1.CrowdSecCollection) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err

@@ -14,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-// Command csc-convert writes CrowdSecCollection manifests from CrowdSec hub YAML.
+// Command csc-convert writes CrowdSecCollection and SecRule manifests from CrowdSec hub YAML.
 package main
 
 import (
@@ -35,11 +35,13 @@ func main() {
 	output := flag.String("output", "", "file or directory; stdout when empty or -")
 	flag.StringVar(output, "o", "", "file or directory; stdout when empty or -")
 	allowed := flag.String("allowed-namespaces", "", "Same, All, or Selector")
+	dataDir := flag.String("data-dir", "", "local hub-data checkout; dest_file is read here before source_url is fetched")
+	includeCRS := flag.Bool("include-crs", false, "also convert crowdsecurity/crs and crowdsecurity/crs-4.31")
 	var labels, selectors stringList
 	flag.Var(&labels, "label", "metadata label key=value (repeatable)")
 	flag.Var(&selectors, "namespace-selector", "matchLabels key=value; only with Selector")
 	flag.Parse()
-	opt := cscconvert.Options{Namespace: *namespace, Name: *name}
+	opt := cscconvert.Options{Namespace: *namespace, Name: *name, DataDir: *dataDir, IncludeCRS: *includeCRS}
 	var err error
 	if opt.Labels, err = pairs(labels); err != nil {
 		log.Fatal(err)
@@ -54,18 +56,21 @@ func main() {
 	if len(paths) == 0 {
 		paths = []string{"-"}
 	}
-	cols, err := cscconvert.Convert(paths, opt)
+	out, err := cscconvert.Convert(paths, opt)
 	if err != nil {
 		log.Fatal(err)
 	}
-	if err := emit(*output, cols); err != nil {
+	for _, warning := range out.Warnings {
+		fmt.Fprintf(os.Stderr, "warning: %s\n", warning)
+	}
+	if err := emit(*output, out); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func emit(output string, cols []wafv1alpha1.CrowdSecCollection) error {
+func emit(output string, out cscconvert.Output) error {
 	if output == "" || output == "-" {
-		raw, err := cscconvert.Marshal(cols)
+		raw, err := out.MarshalAll()
 		if err != nil {
 			return err
 		}
@@ -74,13 +79,13 @@ func emit(output string, cols []wafv1alpha1.CrowdSecCollection) error {
 	}
 	lower := strings.ToLower(output)
 	if strings.HasSuffix(lower, ".yaml") || strings.HasSuffix(lower, ".yml") {
-		raw, err := cscconvert.Marshal(cols)
+		raw, err := out.MarshalAll()
 		if err != nil {
 			return err
 		}
 		return os.WriteFile(output, raw, 0o644)
 	}
-	return cscconvert.WriteDir(output, cols)
+	return out.WriteFiles(output)
 }
 
 func access(from string, selectors stringList) (wafv1alpha1.AllowedNamespaces, error) {

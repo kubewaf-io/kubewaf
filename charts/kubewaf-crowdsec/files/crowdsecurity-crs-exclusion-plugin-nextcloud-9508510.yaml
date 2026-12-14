@@ -1,0 +1,63 @@
+apiVersion: seclang.kubewaf.io/v1alpha1
+kind: SecRule
+metadata:
+  labels:
+    kubewaf.io/crowdsec: crowdsecurity-crs-exclusion-plugin-nextcloud
+  name: crowdsecurity-crs-exclusion-plugin-nextcloud-9508510
+spec:
+  chain:
+  - actions:
+      disruptive:
+        type: pass
+      nonDisruptive:
+      - type: nolog
+      - type: ctl
+        value: ruleRemoveTargetById=920273;ARGS:requesttoken
+      - type: ctl
+        value: ruleRemoveTargetById=932236;ARGS:requesttoken
+      - type: ctl
+        value: ruleRemoveTargetById=941100;ARGS:requesttoken
+      - type: ctl
+        value: ruleRemoveTargetById=941120;ARGS:requesttoken
+      - type: ctl
+        value: ruleRemoveTargetById=942390;ARGS:requesttoken
+      - type: ctl
+        value: ruleRemoveTargetById=942432;ARGS:requesttoken
+      - type: ctl
+        value: ruleRemoveTargetById=942450;ARGS:requesttoken
+      - type: ctl
+        value: ruleRemoveTargetById=920273;ARGS:timezone
+      - type: ctl
+        value: ruleRemoveTargetById=942450;REQUEST_COOKIES
+      - type: ctl
+        value: ruleRemoveTargetById=932236;REQUEST_COOKIES:nc_session_id
+      - type: ctl
+        value: ruleRemoveTargetById=942450;REQUEST_COOKIES:nc_session_id
+      - type: ctl
+        value: ruleRemoveTargetById=932236;REQUEST_COOKIES:nc_token
+      - type: ctl
+        value: ruleRemoveTargetById=942450;REQUEST_COOKIES:nc_token
+      - type: ctl
+        value: ruleRemoveTargetById=932236;REQUEST_COOKIES:oc_sessionPassphrase
+      - type: ctl
+        value: ruleRemoveTargetById=942210;REQUEST_COOKIES:oc_sessionPassphrase
+      - type: ctl
+        value: ruleRemoveTargetById=942420;REQUEST_COOKIES:oc_sessionPassphrase
+      - type: ctl
+        value: ruleRemoveTargetById=942450;REQUEST_COOKIES:oc_sessionPassphrase
+      - type: ctl
+        value: ruleRemoveTargetById=941120;REQUEST_HEADERS:requesttoken
+      - type: ctl
+        value: ruleRemoveTargetById=920274;REQUEST_HEADERS:x-recognize-api-key
+    operator:
+      name: unconditionalMatch
+    targets:
+    - name: REQUEST_FILENAME
+    transformations:
+    - none
+  metadata:
+    id: 9508510
+    phase: 1
+    version: nextcloud-rule-exclusions-plugin/1.8.1
+  order: 100
+  placement: BeforeCRS

@@ -46,11 +46,7 @@ func main() {
 	if err := os.MkdirAll(*out, 0o755); err != nil {
 		log.Fatal(err)
 	}
-	attach, err := hubload.AttachYAML(cases)
-	if err != nil {
-		log.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(*out, "attach.yaml"), attach, 0o644); err != nil {
+	if err := hubload.WritePolicyFiles(filepath.Join(*out, "policies"), cases); err != nil {
 		log.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(*out, "probes.tsv"), []byte(hubload.Probes(cases)), 0o644); err != nil {

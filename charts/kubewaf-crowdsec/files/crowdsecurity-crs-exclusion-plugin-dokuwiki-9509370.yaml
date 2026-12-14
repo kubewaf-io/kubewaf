@@ -1,0 +1,69 @@
+apiVersion: seclang.kubewaf.io/v1alpha1
+kind: SecRule
+metadata:
+  labels:
+    kubewaf.io/crowdsec: crowdsecurity-crs-exclusion-plugin-dokuwiki
+  name: crowdsecurity-crs-exclusion-plugin-dokuwiki-9509370
+spec:
+  chain:
+  - actions:
+      disruptive:
+        type: pass
+      nonDisruptive:
+      - type: nolog
+      - type: noauditlog
+    operator:
+      name: endsWith
+      value: /doku.php
+    targets:
+    - name: REQUEST_FILENAME
+    transformations:
+    - none
+  - operator:
+      name: streq
+      value: config
+    targets:
+    - name: ARGS
+      selector: page
+    transformations:
+    - none
+  - operator:
+      name: eq
+      value: "1"
+    targets:
+    - count: true
+      name: ARGS
+      selector: page
+    transformations:
+    - none
+  - operator:
+      name: streq
+      value: POST
+    targets:
+    - name: REQUEST_METHOD
+    transformations:
+    - none
+  - actions:
+      nonDisruptive:
+      - type: ctl
+        value: ruleRemoveTargetById=920230;ARGS:config[dformat]
+      - type: ctl
+        value: ruleRemoveTargetById=942200;ARGS:config[tagline]
+      - type: ctl
+        value: ruleRemoveTargetById=942430;ARGS:config[hidepages]
+      - type: ctl
+        value: ruleRemoveTargetById=942430-942440;ARGS:config[signature]
+    operator:
+      name: rx
+      value: ^[%a-zA-Z0-9_-]+
+    targets:
+    - name: REQUEST_COOKIES
+      selector: /S?DW[a-f0-9]+/
+    transformations:
+    - none
+  metadata:
+    id: 9509370
+    phase: 2
+    version: dokuwiki-rule-exclusions-plugin/1.0.0
+  order: 100
+  placement: BeforeCRS
