@@ -66,6 +66,13 @@ const (
 type Error struct {
 	Reason  string
 	Message string
+	// Namespace, Kind, and Name identify the object when the failure is about one.
+	// FromNamespace is the referrer namespace. Admission uses these so a missing
+	// object in another namespace is not reported differently from a denial.
+	Namespace     string
+	Kind          string
+	Name          string
+	FromNamespace string
 }
 
 func (e *Error) Error() string { return e.Message }
@@ -266,7 +273,7 @@ func (s *state) expandOne(ctx context.Context, r *Resolver, from Referrer, kind,
 		}
 		content, err := includeContent(ctx, r.Client, namespace, *obj)
 		if err != nil {
-			return &Error{Reason: ReasonNotFound, Message: err.Error()}
+			return &Error{Reason: ReasonNotFound, Namespace: namespace, Message: err.Error()}
 		}
 		s.in.Includes = append(s.in.Includes, compile.IncludeInput{Include: *obj, Content: content})
 		return nil
@@ -389,6 +396,9 @@ func targetNamespace(from Referrer, ref wafv1alpha1.ObjectRef) (string, error) {
 // have no allowedNamespaces field, so they use Same.
 func (r *Resolver) open(ctx context.Context, from Referrer, kind, namespace, name string, obj client.Object) error {
 	if err := get(ctx, r.Client, kind, namespace, name, obj); err != nil {
+		if re, ok := err.(*Error); ok && re.Reason == ReasonNotFound {
+			re.FromNamespace = from.Namespace
+		}
 		return err
 	}
 	return r.permit(ctx, from, kind, namespace, name, policyOf(obj))
@@ -531,7 +541,10 @@ func get(ctx context.Context, c client.Client, kind, namespace, name string, obj
 		if namespace != "" {
 			where = namespace + "/" + name
 		}
-		return &Error{Reason: ReasonNotFound, Message: fmt.Sprintf("%s %s not found", kind, where)}
+		return &Error{
+			Reason: ReasonNotFound, Namespace: namespace, Kind: kind, Name: name,
+			Message: fmt.Sprintf("%s %s not found", kind, where),
+		}
 	}
 	return err
 }

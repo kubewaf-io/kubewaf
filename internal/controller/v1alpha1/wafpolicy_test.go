@@ -179,6 +179,38 @@ func TestWAFPolicyRuleSetRefs(t *testing.T) {
 	if cond == nil || cond.Reason != reasonNotFound {
 		t.Fatalf("missing ref %+v", cond)
 	}
+
+	appeared := preset.DeepCopy()
+	appeared.Name = "from-absent"
+	appeared.ResourceVersion = ""
+	appeared.UID = ""
+	appeared.Spec.Metadata.ID = 910102
+	status := appeared.Status
+	if err := c.Create(ctx, appeared); err != nil {
+		t.Fatal(err)
+	}
+	appeared.Status = status
+	if err := c.Status().Update(ctx, appeared); err != nil {
+		t.Fatal(err)
+	}
+	absent := set.DeepCopy()
+	absent.Name = "absent"
+	absent.ResourceVersion = ""
+	absent.UID = ""
+	absent.Spec.RuleRefs[0].Name = "from-absent"
+	if err := c.Create(ctx, absent); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Reconcile(ctx, req("missing")); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Get(ctx, types.NamespacedName{Namespace: "default", Name: "missing"}, got); err != nil {
+		t.Fatal(err)
+	}
+	cond = meta.FindStatusCondition(got.Status.Conditions, conditionRulesResolved)
+	if cond == nil || cond.Status != metav1.ConditionTrue || cond.Reason != reasonReady {
+		t.Fatalf("ruleset appeared %+v", cond)
+	}
 }
 
 func TestWAFPolicyCRSPrecedence(t *testing.T) {

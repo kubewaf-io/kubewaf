@@ -148,6 +148,10 @@ func TestCrossNamespaceAllowedNamespaces(t *testing.T) {
 	if reason(hidden) != ReasonNotFound || !contains(hidden.Error(), "does-not-exist") {
 		t.Fatal(hidden)
 	}
+	var hiddenErr *Error
+	if !errors.As(hidden, &hiddenErr) || hiddenErr.Namespace != "security-team" || hiddenErr.Kind != wafv1alpha1.KindRuleSet || hiddenErr.Name != "does-not-exist" || hiddenErr.FromNamespace != "feature-team" {
+		t.Fatalf("not found target: %#v", hiddenErr)
+	}
 	opened := set.DeepCopy()
 	opened.Spec.AllowedNamespaces.From = wafv1alpha1.NamespacesFromAll
 	in, err := New(testClient(t, rule, opened)).Policy(context.Background(), missing.ns, missing.name, missing.rules, missing.refs)
