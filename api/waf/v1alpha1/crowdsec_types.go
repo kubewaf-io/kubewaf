@@ -282,9 +282,9 @@ type AppSecLabels struct {
 	// +kubebuilder:validation:Minimum=0
 	// +kubebuilder:validation:Maximum=5
 	Confidence *int32 `json:"confidence,omitempty"`
+	// Spoofable is a hub integer. Values are not limited to 0 and 1.
 	// +optional
 	// +kubebuilder:validation:Minimum=0
-	// +kubebuilder:validation:Maximum=1
 	Spoofable *int32 `json:"spoofable,omitempty"`
 	// +optional
 	// +kubebuilder:validation:MaxLength=512
