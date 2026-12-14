@@ -134,9 +134,8 @@ func TestWAFPolicyRuleSetRefs(t *testing.T) {
 	sameNS.Namespace = "waf-security"
 	sameNS.Spec.RuleSetRefs[0].Namespace = ""
 	sameNS.Spec.RuleSetRefs[0].Name = "absent"
-	_, err := v.ValidateCreate(t.Context(), sameNS)
-	if err == nil || !strings.Contains(err.Error(), resolve.ReasonNotFound) {
-		t.Fatalf("missing ref: %v", err)
+	if _, err := v.ValidateCreate(t.Context(), sameNS); err != nil {
+		t.Fatalf("missing same-namespace RuleSet: %v", err)
 	}
 	opened := set.DeepCopy()
 	opened.Spec.AllowedNamespaces.From = wafv1alpha1.NamespacesFromAll
@@ -169,9 +168,173 @@ func TestWAFPolicyRuleSetRefs(t *testing.T) {
 	tie := both.DeepCopy()
 	tie.Name = "tie"
 	v.Client = webhookClient(t, rule, withTwo, crs, second)
-	_, err = v.ValidateCreate(t.Context(), tie)
+	_, err := v.ValidateCreate(t.Context(), tie)
 	if err == nil || !strings.Contains(err.Error(), resolve.ReasonCRSConflict) {
 		t.Fatalf("two CRS objects at one level: %v", err)
+	}
+}
+
+func TestWAFPolicyAdmitsMissingSameNamespaceObjects(t *testing.T) {
+	const ns = "app"
+	policy := func(set string) *wafv1alpha1.WAFPolicy {
+		return &wafv1alpha1.WAFPolicy{
+			ObjectMeta: metav1.ObjectMeta{Name: "edge", Namespace: ns},
+			Spec: wafv1alpha1.WAFPolicySpec{RuleSetRefs: []wafv1alpha1.ObjectRef{{
+				Group: wafv1alpha1.GroupName, Kind: wafv1alpha1.KindRuleSet, Name: set,
+			}}},
+		}
+	}
+	setNaming := func(ref wafv1alpha1.ObjectRef) *wafv1alpha1.RuleSet {
+		return &wafv1alpha1.RuleSet{
+			ObjectMeta: metav1.ObjectMeta{Name: "local", Namespace: ns},
+			Spec:       wafv1alpha1.RuleSetSpec{RuleRefs: []wafv1alpha1.ObjectRef{ref}},
+		}
+	}
+	admit := func(t *testing.T, c client.Client) {
+		t.Helper()
+		if _, err := (&WAFPolicyV1Alpha1{Client: c}).ValidateCreate(t.Context(), policy("local")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := (&WAFPolicyV1Alpha1{Client: webhookClient(t)}).ValidateCreate(t.Context(), policy("absent")); err != nil {
+		t.Fatalf("missing RuleSet: %v", err)
+	}
+	for _, ref := range []wafv1alpha1.ObjectRef{
+		{Group: wafv1alpha1.GroupName, Kind: wafv1alpha1.KindRuleSet, Name: "child"},
+		{Group: seclangv1alpha1.GroupName, Kind: seclangv1alpha1.KindSecRule, Name: "block"},
+		{Group: seclangv1alpha1.GroupName, Kind: seclangv1alpha1.KindSecAction, Name: "score"},
+		{Group: wafv1alpha1.GroupName, Kind: wafv1alpha1.KindInclude, Name: "extra"},
+		{Group: wafv1alpha1.GroupName, Kind: wafv1alpha1.KindCRS, Name: "crs"},
+		{Group: wafv1alpha1.GroupName, Kind: wafv1alpha1.KindExclusion, Name: "drop"},
+		{Group: wafv1alpha1.GroupName, Kind: wafv1alpha1.KindCrowdSecCollection, Name: "vpatch"},
+	} {
+		t.Run(ref.Kind, func(t *testing.T) {
+			admit(t, webhookClient(t, setNaming(ref)))
+		})
+	}
+
+	notReady := readyWebhookRule(ns, "block", 1)
+	notReady.Status.Conditions = nil
+	admit(t, webhookClient(t, notReady, setNaming(wafv1alpha1.ObjectRef{
+		Group: seclangv1alpha1.GroupName, Kind: seclangv1alpha1.KindSecRule, Name: "block",
+	})))
+
+	inc := &wafv1alpha1.Include{
+		ObjectMeta: metav1.ObjectMeta{Name: "extra", Namespace: ns},
+		Spec:       wafv1alpha1.IncludeSpec{ConfigMapRef: &wafv1alpha1.ConfigMapKeyRef{Name: "rules", Key: "extra.conf"}},
+	}
+	apimeta.SetStatusCondition(&inc.Status.Conditions, metav1.Condition{Type: "Ready", Status: metav1.ConditionTrue, Reason: "Compiled"})
+	admit(t, webhookClient(t, inc, setNaming(wafv1alpha1.ObjectRef{
+		Group: wafv1alpha1.GroupName, Kind: wafv1alpha1.KindInclude, Name: "extra",
+	})))
+
+	rule := readyWebhookRule(ns, "block", 7)
+	dup := setNaming(wafv1alpha1.ObjectRef{Group: seclangv1alpha1.GroupName, Kind: seclangv1alpha1.KindSecRule, Name: "block"})
+	dup.Spec.RuleRefs = append(dup.Spec.RuleRefs, dup.Spec.RuleRefs[0])
+	_, err := (&WAFPolicyV1Alpha1{Client: webhookClient(t, rule, dup)}).ValidateCreate(t.Context(), policy("local"))
+	if err == nil || !strings.Contains(err.Error(), resolve.ReasonDuplicate) {
+		t.Fatalf("duplicate object: %v", err)
+	}
+	left := readyWebhookRule(ns, "left", 7)
+	right := readyWebhookRule(ns, "right", 7)
+	ids := &wafv1alpha1.RuleSet{
+		ObjectMeta: metav1.ObjectMeta{Name: "local", Namespace: ns},
+		Spec: wafv1alpha1.RuleSetSpec{RuleRefs: []wafv1alpha1.ObjectRef{
+			{Group: seclangv1alpha1.GroupName, Kind: seclangv1alpha1.KindSecRule, Name: "left"},
+			{Group: seclangv1alpha1.GroupName, Kind: seclangv1alpha1.KindSecRule, Name: "right"},
+		}},
+	}
+	_, err = (&WAFPolicyV1Alpha1{Client: webhookClient(t, left, right, ids)}).ValidateCreate(t.Context(), policy("local"))
+	if err == nil || !strings.Contains(err.Error(), resolve.ReasonDuplicateID) {
+		t.Fatalf("duplicate id: %v", err)
+	}
+	loop := &wafv1alpha1.RuleSet{
+		ObjectMeta: metav1.ObjectMeta{Name: "local", Namespace: ns},
+		Spec: wafv1alpha1.RuleSetSpec{RuleRefs: []wafv1alpha1.ObjectRef{{
+			Group: wafv1alpha1.GroupName, Kind: wafv1alpha1.KindRuleSet, Name: "local",
+		}}},
+	}
+	_, err = (&WAFPolicyV1Alpha1{Client: webhookClient(t, loop)}).ValidateCreate(t.Context(), policy("local"))
+	if err == nil || !strings.Contains(err.Error(), resolve.ReasonCycle) {
+		t.Fatalf("cycle: %v", err)
+	}
+}
+
+func TestCrossNamespaceAdmissionDoesNotRevealExistence(t *testing.T) {
+	const marker = "present-marker"
+	remote := &wafv1alpha1.RuleSet{
+		ObjectMeta: metav1.ObjectMeta{
+			Name: "shared", Namespace: "other",
+			Annotations: map[string]string{"kubewaf.io/existence": marker},
+		},
+	}
+	policy := &wafv1alpha1.WAFPolicy{
+		ObjectMeta: metav1.ObjectMeta{Name: "edge", Namespace: "app"},
+		Spec: wafv1alpha1.WAFPolicySpec{RuleSetRefs: []wafv1alpha1.ObjectRef{{
+			Group: wafv1alpha1.GroupName, Kind: wafv1alpha1.KindRuleSet, Name: "shared", Namespace: "other",
+		}}},
+	}
+	v := &WAFPolicyV1Alpha1{Client: webhookClient(t, remote)}
+	if _, err := v.ValidateCreate(t.Context(), policy); err != nil {
+		t.Fatalf("denied cross-namespace ref: %v", err)
+	}
+	absent := policy.DeepCopy()
+	absent.Spec.RuleSetRefs[0].Name = "does-not-exist"
+	if _, err := v.ValidateCreate(t.Context(), absent); err != nil {
+		t.Fatalf("missing cross-namespace ref: %v", err)
+	}
+
+	local := &wafv1alpha1.RuleSet{
+		ObjectMeta: metav1.ObjectMeta{Name: "local", Namespace: "app"},
+		Spec: wafv1alpha1.RuleSetSpec{RuleRefs: []wafv1alpha1.ObjectRef{{
+			Group: wafv1alpha1.GroupName, Kind: wafv1alpha1.KindRuleSet, Name: "shared", Namespace: "other",
+		}}},
+	}
+	nested := &wafv1alpha1.WAFPolicy{
+		ObjectMeta: metav1.ObjectMeta{Name: "edge", Namespace: "app"},
+		Spec: wafv1alpha1.WAFPolicySpec{RuleSetRefs: []wafv1alpha1.ObjectRef{{
+			Group: wafv1alpha1.GroupName, Kind: wafv1alpha1.KindRuleSet, Name: "local",
+		}}},
+	}
+	_, missingErr := (&WAFPolicyV1Alpha1{Client: webhookClient(t, local)}).ValidateCreate(t.Context(), nested)
+	_, deniedErr := (&WAFPolicyV1Alpha1{Client: webhookClient(t, local, remote)}).ValidateCreate(t.Context(), nested)
+	if missingErr == nil || deniedErr == nil || missingErr.Error() != deniedErr.Error() {
+		t.Fatalf("nested RuleSet missing %v denied %v", missingErr, deniedErr)
+	}
+	if strings.Contains(missingErr.Error(), marker) || strings.Contains(missingErr.Error(), "not found") || !strings.Contains(missingErr.Error(), resolve.ReasonRefNotPermitted) {
+		t.Fatal(missingErr)
+	}
+
+	localRule := local.DeepCopy()
+	localRule.Spec.RuleRefs = []wafv1alpha1.ObjectRef{{
+		Group: seclangv1alpha1.GroupName, Kind: seclangv1alpha1.KindSecRule, Name: "block", Namespace: "other",
+	}}
+	rule := readyWebhookRule("other", "block", 9)
+	rule.Annotations = map[string]string{"kubewaf.io/existence": marker}
+	_, missingRule := (&WAFPolicyV1Alpha1{Client: webhookClient(t, localRule)}).ValidateCreate(t.Context(), nested)
+	_, deniedRule := (&WAFPolicyV1Alpha1{Client: webhookClient(t, localRule, rule)}).ValidateCreate(t.Context(), nested)
+	if missingRule == nil || deniedRule == nil || missingRule.Error() != deniedRule.Error() {
+		t.Fatalf("nested SecRule missing %v denied %v", missingRule, deniedRule)
+	}
+	if strings.Contains(missingRule.Error(), marker) || strings.Contains(missingRule.Error(), "not found") {
+		t.Fatal(missingRule)
+	}
+
+	inc := &wafv1alpha1.Include{
+		ObjectMeta: metav1.ObjectMeta{Name: "extra", Namespace: "other"},
+		Spec: wafv1alpha1.IncludeSpec{
+			AllowedNamespaces: wafv1alpha1.AllowedNamespaces{From: wafv1alpha1.NamespacesFromAll},
+			ConfigMapRef:      &wafv1alpha1.ConfigMapKeyRef{Name: "rules", Key: "extra.conf"},
+		},
+	}
+	apimeta.SetStatusCondition(&inc.Status.Conditions, metav1.Condition{Type: "Ready", Status: metav1.ConditionTrue, Reason: "Compiled"})
+	localInc := local.DeepCopy()
+	localInc.Spec.RuleRefs = []wafv1alpha1.ObjectRef{{
+		Group: wafv1alpha1.GroupName, Kind: wafv1alpha1.KindInclude, Name: "extra", Namespace: "other",
+	}}
+	_, incErr := (&WAFPolicyV1Alpha1{Client: webhookClient(t, localInc, inc)}).ValidateCreate(t.Context(), nested)
+	if incErr == nil || !strings.Contains(incErr.Error(), resolve.ReasonNotFound) || strings.Contains(incErr.Error(), resolve.ReasonRefNotPermitted) {
+		t.Fatalf("include configmap: %v", incErr)
 	}
 }
 

@@ -301,12 +301,42 @@ func (v *WAFPolicyV1Alpha1) admitRuleSetRefs(ctx context.Context, obj *wafv1alph
 	if !errors.As(err, &re) {
 		return invalidGroup("waf.kubewaf.io", "WAFPolicy", obj.Name, field.NewPath("spec").Child("ruleSetRefs"), err)
 	}
-	// NotReady is a controller condition. Admission still allows the object so
-	// a RuleSet can be applied in the same batch as the WAFPolicy.
-	if re.Reason == resolve.ReasonNotReady || re.Reason == resolve.ReasonSelectorEmpty {
+	// NotReady, SelectorEmpty, and same-namespace NotFound are controller
+	// conditions. Admission allows them so a RuleSet can be in the same apply
+	// as the WAFPolicy. Flux server-side dry-runs every object before it
+	// stores any of them, and a missing same-namespace RuleSet is NotFound
+	// during that dry-run. Rejecting it wedges the whole Kustomization,
+	// including the RuleSet. Nested SecRule, SecAction, Include, CRS,
+	// Exclusion, CrowdSecCollection, and RuleSet names in this namespace are
+	// the same condition. The controller sets RulesResolved and requeues the
+	// policy when the object appears. Duplicate ids, cycles, and a CRS tie
+	// are still rejected.
+	// A cross-namespace NotFound stays a denial, with the same admission error
+	// as RefNotPermitted. Success for one and an error for the other would
+	// show whether that object exists.
+	path := field.NewPath("spec").Child("ruleSetRefs")
+	if re.Reason == resolve.ReasonNotReady || re.Reason == resolve.ReasonSelectorEmpty || sameNamespaceNotFound(obj.Namespace, re) {
 		return nil
 	}
-	return invalidValue("waf.kubewaf.io", "WAFPolicy", obj.Name, field.NewPath("spec").Child("ruleSetRefs"), re.Reason, err)
+	if hidden, ok := crossNamespaceNotFound(obj.Namespace, re); ok {
+		return invalidValue("waf.kubewaf.io", "WAFPolicy", obj.Name, path, resolve.ReasonRefNotPermitted, hidden)
+	}
+	return invalidValue("waf.kubewaf.io", "WAFPolicy", obj.Name, path, re.Reason, err)
+}
+
+func sameNamespaceNotFound(policyNamespace string, re *resolve.Error) bool {
+	return re.Reason == resolve.ReasonNotFound && policyNamespace != "" && re.Namespace == policyNamespace
+}
+
+func crossNamespaceNotFound(policyNamespace string, re *resolve.Error) (error, bool) {
+	if re.Reason != resolve.ReasonNotFound || re.Kind == "" || re.Namespace == "" || re.Namespace == policyNamespace {
+		return nil, false
+	}
+	from := re.FromNamespace
+	if from == "" {
+		from = policyNamespace
+	}
+	return fmt.Errorf("%s %s/%s is not permitted from namespace %s", re.Kind, re.Namespace, re.Name, from), true
 }
 
 func invalid(kind, name string, path *field.Path, err error) error {
