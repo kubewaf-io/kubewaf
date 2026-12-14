@@ -83,6 +83,15 @@ labels:
 	if cols[0].Namespace != "edge" || cols[0].Labels["app"] != "kubewaf" {
 		t.Fatalf("meta %+v", cols[0].ObjectMeta)
 	}
+	if cols[0].Labels["crowdsec.kubewaf.io/service"] != "http" || cols[0].Labels["crowdsec.kubewaf.io/confidence"] != "3" {
+		t.Fatalf("derived labels %+v", cols[0].Labels)
+	}
+	if cols[1].Labels["crowdsec.kubewaf.io/type"] != "exploit" || cols[1].Labels["crowdsec.kubewaf.io/spoofable"] != "0" {
+		t.Fatalf("rule labels %+v", cols[1].Labels)
+	}
+	if cols[1].Annotations != nil {
+		t.Fatalf("annotations %+v", cols[1].Annotations)
+	}
 	if cols[0].Spec.AllowedNamespaces.From != wafv1alpha1.NamespacesFromAll {
 		t.Fatal(cols[0].Spec.AllowedNamespaces)
 	}

@@ -364,6 +364,10 @@ func unique(base string, seen map[string]int) string {
 func applyMeta(col *wafv1alpha1.CrowdSecCollection, opt Options) {
 	col.TypeMeta = metav1.TypeMeta{APIVersion: wafv1alpha1.GroupVersion.String(), Kind: "CrowdSecCollection"}
 	col.Namespace = opt.Namespace
+	labels, annotations := ruleMeta(col.Spec.AppsecRules)
+	col.Labels = labels
+	col.Annotations = annotations
+	// Explicit --label flags replace a derived label with the same key.
 	if len(opt.Labels) > 0 {
 		if col.Labels == nil {
 			col.Labels = map[string]string{}
