@@ -5,11 +5,19 @@ All notable changes to kubeWAF are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.2.0-beta.2] - unreleased
+## [0.3.0-beta.1] - unreleased
 
 ### Added
 
-`CrowdSecCollection` (`waf.kubewaf.io/v1alpha1`) inlines a CrowdSec v1.8.3 hub collection and its AppSec rule documents. `rules[]` is translated to SecLang with `github.com/crowdsecurity/crowdsec/pkg/appsec/appsec_rule`. A RuleSet or a same-namespace `customRules` entry can name it. Cross-namespace use is `spec.allowedNamespaces`.
+`CrowdSecCollection` (`waf.kubewaf.io/v1alpha1`) holds CrowdSec hub AppSec YAML. `rules[]` and inline `seclang_rules` are compiled to SecLang with CrowdSec v1.8.3 `pkg/appsec/appsec_rule`. The operator does not fetch files. A RuleSet or a same-namespace `customRules` entry can name it. Cross-namespace use is `spec.allowedNamespaces` (`Same`, `All`, or `Selector`).
+
+`cmd/csc-convert` writes those manifests from hub YAML. `type: modsec` files and `seclang_files_rules` become `SecRule` objects, and a RuleSet references them. The packaged rules are in [kubewaf-io/crowdsec-rules](https://github.com/kubewaf-io/crowdsec-rules).
+
+### Changed
+
+The sample composer image tag is `0.17.0`. The operator module dependency on Envoy Gateway is v1.10.1. Docs call the 0-100 score a quality score. `status.score`, `POST /v1/score`, and `kubewaf_wafpolicy_score` are unchanged.
+
+## [0.2.0-beta.2] - unreleased
 
 ### Breaking
 
