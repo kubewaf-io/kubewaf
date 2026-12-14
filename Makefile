@@ -356,6 +356,12 @@ helm-controller-version:
 helm-docs: helm-doc
 	$(HELM_DOCS) --chart-search-root ./charts
 
+.PHONY: crowdsec-chart
+crowdsec-chart: ## Regenerate charts/kubewaf-crowdsec from the vendored hub rules.
+	go run ./cmd/csc-convert --allowed-namespaces Same --output charts/kubewaf-crowdsec/files \
+		internal/crowdsec/hubload/testdata/hub/appsec-rules/crowdsecurity
+	go run ./test/e2e/v1alpha1/crowdsecgen -skip charts/kubewaf-crowdsec/skip.txt
+
 .PHONY: helm-lint
 helm-lint: ct
 	@$(CT) lint --config .github/configs/ct.yaml --validate-yaml=false --all --debug

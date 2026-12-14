@@ -1,0 +1,37 @@
+apiVersion: waf.kubewaf.io/v1alpha1
+kind: CrowdSecCollection
+metadata:
+  name: crowdsecurity-generic-wordpress-uploads-listing
+spec:
+  allowedNamespaces:
+    from: Same
+  appsec-rules:
+  - description: Protect Wordpress uploads directory from listing files
+    labels:
+      behavior: http:scan
+      classification:
+      - attack.T1595
+      - attack.T1190
+      confidence: 2
+      label: WordPress Uploads - Directory Listing
+      service: http
+      spoofable: 0
+      type: scan
+    name: crowdsecurity/generic-wordpress-uploads-listing
+    rules:
+    - and:
+      - match:
+          type: equals
+          value: GET
+        zones:
+        - METHOD
+      - match:
+          type: regex
+          value: ^/wp-content/uploads/(.*/)?$
+        transform:
+        - urldecode
+        - lowercase
+        zones:
+        - URI
+  description: Protect Wordpress uploads directory from listing files
+  name: crowdsecurity/generic-wordpress-uploads-listing

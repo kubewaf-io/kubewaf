@@ -11,6 +11,8 @@ ignore:
   - node_modules/
   - "**/node_modules/"
   - test/e2e/ftw/.crs-cache/
+  # Vendored CrowdSec hub YAML. Do not restyle upstream files.
+  - internal/crowdsec/hubload/testdata/
 rules:
   truthy:
     level: warning

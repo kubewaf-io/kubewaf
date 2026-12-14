@@ -1,0 +1,17 @@
+apiVersion: waf.kubewaf.io/v1alpha1
+kind: CrowdSecCollection
+metadata:
+  name: crowdsecurity-crs-exclusion-plugin-wordpress
+spec:
+  allowedNamespaces:
+    from: Same
+  appsec-rules:
+  - data:
+    - dest_file: crs-plugins/wordpress/wordpress-rule-exclusions-before.conf
+      source_url: https://hub-data.crowdsec.net/appsec/crs-plugins/wordpress-rule-exclusions-plugin/wordpress-rule-exclusions-before.conf
+      type: modsec
+    - dest_file: crs-plugins/wordpress/wordpress-rule-exclusions-config.conf
+      source_url: https://hub-data.crowdsec.net/appsec/crs-plugins/wordpress-rule-exclusions-plugin/wordpress-rule-exclusions-config.conf
+      type: modsec
+    name: crowdsecurity/crs-exclusion-plugin-wordpress
+  name: crowdsecurity/crs-exclusion-plugin-wordpress

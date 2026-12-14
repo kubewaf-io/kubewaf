@@ -36,6 +36,8 @@ jobs:
         include:
           - name: kubewaf
             path: charts/kubewaf
+          - name: kubewaf-crowdsec
+            path: charts/kubewaf-crowdsec
     steps:
       - name: Normalize chart version
         id: ver

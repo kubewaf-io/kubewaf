@@ -21,21 +21,10 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
-// CrowdSecCollection is one CrowdSec hub collection plus the AppSec rule
-// documents it compiles. Field names match CrowdSec v1.8.3
-// (commit 8a7a177463d6e2a4505eed6e83a624c68319edd7).
-// Collection keys follow collections/*.yaml and
-// https://github.com/crowdsecurity/crowdsec-yaml-schemas/blob/main/collection_schema.yaml
-// (name, description, author, tags, parsers, scenarios, postoverflows,
-// collections, contexts, appsec-configs, appsec-rules, labels).
-// Each appsec-rules item is an appsec-rules/*.yaml document
-// (pkg/appsec/appsec_rules_collection.go AppsecCollectionConfig and
-// pkg/appsec/appsec_rule.CustomRule), not the hub name string a collection
-// file lists. The operator inlines the document so it can translate rules[]
-// to SecLang. parsers, scenarios, postoverflows, collections, contexts, and
-// appsec-configs are stored and are not installed as CrowdSec hub items.
-// A RuleSet names this object. Another namespace may reference it when
-// spec.allowedNamespaces permits that namespace.
+// CrowdSecCollection is CrowdSec hub YAML compiled to SecLang.
+// Field names match CrowdSec v1.8.3 (8a7a177463d6e2a4505eed6e83a624c68319edd7).
+// appsec-rules items are rule documents, not hub name strings.
+// A RuleSet names this object. allowedNamespaces controls other namespaces.
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
 // +kubebuilder:resource:path=crowdseccollections,scope=Namespaced,shortName=csc,categories=waf;security
@@ -147,9 +136,6 @@ type CrowdSecCollectionSpec struct {
 }
 
 // AppSecRule is one appsec-rules/*.yaml document.
-// Fields match AppsecCollectionConfig in pkg/appsec/appsec_rules_collection.go
-// and the rule file schema at
-// https://github.com/crowdsecurity/crowdsec-yaml-schemas/blob/main/appsec_rules_schema.yaml.
 type AppSecRule struct {
 	// Name is the AppSec rule name, for example crowdsecurity/vpatch-CVE-2017-9841.
 	// +kubebuilder:validation:MinLength=1
@@ -192,9 +178,7 @@ type AppSecRule struct {
 	// +kubebuilder:validation:items:MaxLength=8192
 	SecLangRules []string `json:"seclang_rules,omitempty"`
 
-	// SecLangFilesRules names SecLang files in the CrowdSec data directory
-	// (seclang_files_rules). This operator does not load that directory.
-	// A non-empty list fails translation.
+	// SecLangFilesRules names files in the CrowdSec data directory. A non-empty list is not Ready.
 	// +optional
 	// +kubebuilder:validation:MaxItems=64
 	// +kubebuilder:validation:items:MinLength=1
@@ -211,13 +195,7 @@ type AppSecRule struct {
 	Data []AppSecData `json:"data,omitempty"`
 }
 
-// AppSecRuleItem is one rules[] entry: a leaf, an and-list, an or-list, or a mix.
-// Nested and/or use the same fields. The CRD schema stores nested and/or as
-// objects because Kubernetes structural schemas cannot name this type inside itself.
-// The translator still reads zones, variables, transform, match, and, and or at every level.
-// Enum values are the zones, transforms, match types, and body types
-// pkg/appsec/appsec_rule.Convert accepts, plus ARGS_POST, REQUEST_COOKIES_NAMES,
-// and htmlEntitydecode from the published rule schema.
+// AppSecRuleItem is one rules[] entry. Nested and/or are schemaless so the same shape can nest.
 type AppSecRuleItem struct {
 	// Name is CustomRule.name. The v1.8.3 translator does not treat it as a variable shorthand.
 	// +optional

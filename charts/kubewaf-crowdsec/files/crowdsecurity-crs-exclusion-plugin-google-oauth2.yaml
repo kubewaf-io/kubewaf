@@ -1,0 +1,17 @@
+apiVersion: waf.kubewaf.io/v1alpha1
+kind: CrowdSecCollection
+metadata:
+  name: crowdsecurity-crs-exclusion-plugin-google-oauth2
+spec:
+  allowedNamespaces:
+    from: Same
+  appsec-rules:
+  - data:
+    - dest_file: crs-plugins/google-oauth2/google-oauth2-before.conf
+      source_url: https://hub-data.crowdsec.net/appsec/crs-plugins/google-oauth2-plugin/google-oauth2-before.conf
+      type: modsec
+    - dest_file: crs-plugins/google-oauth2/google-oauth2-config.conf
+      source_url: https://hub-data.crowdsec.net/appsec/crs-plugins/google-oauth2-plugin/google-oauth2-config.conf
+      type: modsec
+    name: crowdsecurity/crs-exclusion-plugin-google-oauth2
+  name: crowdsecurity/crs-exclusion-plugin-google-oauth2

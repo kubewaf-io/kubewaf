@@ -1,0 +1,17 @@
+apiVersion: waf.kubewaf.io/v1alpha1
+kind: CrowdSecCollection
+metadata:
+  name: crowdsecurity-crs-exclusion-plugin-cpanel
+spec:
+  allowedNamespaces:
+    from: Same
+  appsec-rules:
+  - data:
+    - dest_file: crs-plugins/cpanel/cpanel-rule-exclusions-before.conf
+      source_url: https://hub-data.crowdsec.net/appsec/crs-plugins/cpanel-rule-exclusions-plugin/cpanel-rule-exclusions-before.conf
+      type: modsec
+    - dest_file: crs-plugins/cpanel/cpanel-rule-exclusions-config.conf
+      source_url: https://hub-data.crowdsec.net/appsec/crs-plugins/cpanel-rule-exclusions-plugin/cpanel-rule-exclusions-config.conf
+      type: modsec
+    name: crowdsecurity/crs-exclusion-plugin-cpanel
+  name: crowdsecurity/crs-exclusion-plugin-cpanel

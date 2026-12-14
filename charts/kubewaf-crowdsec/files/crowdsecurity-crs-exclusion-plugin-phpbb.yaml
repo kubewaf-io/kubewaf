@@ -1,0 +1,17 @@
+apiVersion: waf.kubewaf.io/v1alpha1
+kind: CrowdSecCollection
+metadata:
+  name: crowdsecurity-crs-exclusion-plugin-phpbb
+spec:
+  allowedNamespaces:
+    from: Same
+  appsec-rules:
+  - data:
+    - dest_file: crs-plugins/phpbb/phpbb-rule-exclusions-before.conf
+      source_url: https://hub-data.crowdsec.net/appsec/crs-plugins/phpbb-rule-exclusions-plugin/phpbb-rule-exclusions-before.conf
+      type: modsec
+    - dest_file: crs-plugins/phpbb/phpbb-rule-exclusions-config.conf
+      source_url: https://hub-data.crowdsec.net/appsec/crs-plugins/phpbb-rule-exclusions-plugin/phpbb-rule-exclusions-config.conf
+      type: modsec
+    name: crowdsecurity/crs-exclusion-plugin-phpbb
+  name: crowdsecurity/crs-exclusion-plugin-phpbb
