@@ -48,6 +48,8 @@ func addKnownTypes(scheme *runtime.Scheme) error {
 		&CRSList{},
 		&Exclusion{},
 		&ExclusionList{},
+		&CrowdSecCollection{},
+		&CrowdSecCollectionList{},
 	)
 	metav1.AddToGroupVersion(scheme, GroupVersion)
 	return nil

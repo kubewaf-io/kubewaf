@@ -125,6 +125,10 @@ func main() {
 		setupLog.Error(err, "Exclusion")
 		os.Exit(1)
 	}
+	if err := (&v1alpha1.CrowdSecCollectionReconciler{Client: mgr.GetClient()}).SetupWithManager(mgr); err != nil {
+		setupLog.Error(err, "CrowdSecCollection")
+		os.Exit(1)
+	}
 	if err := (&v1alpha1.WAFPolicyReconciler{
 		Client: mgr.GetClient(), Scheme: mgr.GetScheme(), Registry: reg,
 		ProxyNamespace: proxyNamespace,

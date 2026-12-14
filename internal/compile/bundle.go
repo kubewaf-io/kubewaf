@@ -42,6 +42,16 @@ type IncludeInput struct {
 	Content string
 }
 
+// CrowdSecInput is one CrowdSecCollection whose SecLang the caller already translated.
+type CrowdSecInput struct {
+	Namespace string
+	Name      string
+	Order     int32
+	Placement seclangv1alpha1.Placement
+	Lines     []string
+	IDs       []uint32
+}
+
 // DataInput is one data file body. Content is set when the caller resolved a ConfigMap.
 type DataInput struct {
 	File    wafv1alpha1.DataFile
@@ -69,6 +79,7 @@ type Input struct {
 	Rules    []seclangv1alpha1.SecRule
 	Actions  []seclangv1alpha1.SecAction
 	Includes []IncludeInput
+	CrowdSec []CrowdSecInput
 	Data     []DataInput
 	// SummaryKind is the policy kind written into the block summary. Empty means WAFPolicy.
 	SummaryKind string
@@ -296,6 +307,16 @@ func collectPieces(in Input, dataPaths map[string]string) ([]piece, error) {
 		}
 		lead := inc.Include.Spec.VirtualPath == "@owasp_crs/*.conf"
 		pieces = append(pieces, piece{inc.Include.Spec.Order, inc.Include.Name, "include", place(inc.Include.Spec.Placement), text, lead})
+	}
+	for _, cs := range in.CrowdSec {
+		text := strings.Join(cs.Lines, "\n")
+		if strings.TrimSpace(text) == "" {
+			continue
+		}
+		if err := rejectDisallowed(text); err != nil {
+			return nil, fmt.Errorf("CrowdSecCollection %s: %w", cs.Name, err)
+		}
+		pieces = append(pieces, piece{cs.Order, cs.Name, "crowdsec", place(cs.Placement), text, false})
 	}
 	return pieces, nil
 }

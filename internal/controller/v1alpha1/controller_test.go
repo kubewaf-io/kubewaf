@@ -35,6 +35,53 @@ import (
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
 )
 
+func TestCrowdSecCollectionReconcile(t *testing.T) {
+	col := &wafv1alpha1.CrowdSecCollection{
+		ObjectMeta: metav1.ObjectMeta{Name: "vpatch", Namespace: "default"},
+		Spec: wafv1alpha1.CrowdSecCollectionSpec{
+			Name: "crowdsecurity/vpatch-test",
+			AppsecRules: []wafv1alpha1.AppSecRule{{
+				Name:        "crowdsecurity/vpatch-test",
+				Description: "test",
+				Rules: []wafv1alpha1.AppSecRuleItem{{
+					Zones: []string{"URI"},
+					Match: &wafv1alpha1.AppSecMatch{Type: "endsWith", Value: "/eval-stdin.php"},
+				}},
+			}},
+		},
+	}
+	c := testClient(t, col)
+	r := &CrowdSecCollectionReconciler{Client: c}
+	if _, err := r.Reconcile(context.Background(), req("vpatch")); err != nil {
+		t.Fatal(err)
+	}
+	got := &wafv1alpha1.CrowdSecCollection{}
+	if err := c.Get(context.Background(), types.NamespacedName{Namespace: "default", Name: "vpatch"}, got); err != nil {
+		t.Fatal(err)
+	}
+	if !meta.IsStatusConditionTrue(got.Status.Conditions, conditionReady) || got.Status.SecLang == "" || len(got.Status.RuleIDs) == 0 {
+		t.Fatalf("status %+v", got.Status)
+	}
+	for _, id := range got.Status.RuleIDs {
+		if id >= 980091 && id <= 980119 {
+			t.Fatalf("reserved id %d", id)
+		}
+	}
+	got.Spec.AppsecRules[0].SecLangFilesRules = []string{"crs-setup.conf"}
+	if err := c.Update(context.Background(), got); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Reconcile(context.Background(), req("vpatch")); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Get(context.Background(), types.NamespacedName{Namespace: "default", Name: "vpatch"}, got); err != nil {
+		t.Fatal(err)
+	}
+	if meta.IsStatusConditionTrue(got.Status.Conditions, conditionReady) || got.Status.SecLang != "" {
+		t.Fatalf("file rules stayed ready %+v", got.Status)
+	}
+}
+
 func TestSecRuleSetsSecLang(t *testing.T) {
 	rule := readyRule()
 	rule.Status = seclangv1alpha1.SecLangStatus{}
@@ -170,7 +217,7 @@ func testClient(t *testing.T, objs ...client.Object) client.Client {
 		t.Fatal(err)
 	}
 	return fake.NewClientBuilder().WithScheme(s).
-		WithStatusSubresource(&seclangv1alpha1.SecRule{}, &seclangv1alpha1.SecAction{}, &wafv1alpha1.Include{}, &wafv1alpha1.WAFPolicy{}, &wafv1alpha1.Exclusion{}, &egv1a1.EnvoyExtensionPolicy{}, &egv1a1.BackendTrafficPolicy{}).
+		WithStatusSubresource(&seclangv1alpha1.SecRule{}, &seclangv1alpha1.SecAction{}, &wafv1alpha1.Include{}, &wafv1alpha1.WAFPolicy{}, &wafv1alpha1.Exclusion{}, &wafv1alpha1.CrowdSecCollection{}, &egv1a1.EnvoyExtensionPolicy{}, &egv1a1.BackendTrafficPolicy{}).
 		WithObjects(objs...).
 		Build()
 }

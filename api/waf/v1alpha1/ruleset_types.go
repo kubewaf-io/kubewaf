@@ -22,10 +22,11 @@ const (
 	// GroupName is the API group for WAFPolicy and the objects it attaches.
 	GroupName = "waf.kubewaf.io"
 
-	KindRuleSet   = "RuleSet"
-	KindInclude   = "Include"
-	KindCRS       = "CRS"
-	KindExclusion = "Exclusion"
+	KindRuleSet            = "RuleSet"
+	KindInclude            = "Include"
+	KindCRS                = "CRS"
+	KindExclusion          = "Exclusion"
+	KindCrowdSecCollection = "CrowdSecCollection"
 )
 
 // ObjectRef is one ordered entry in RuleSet.spec.ruleRefs or WAFPolicy.spec.ruleSetRefs.
@@ -38,7 +39,7 @@ type ObjectRef struct {
 	// +kubebuilder:validation:Enum=seclang.kubewaf.io;waf.kubewaf.io
 	Group string `json:"group"`
 
-	// +kubebuilder:validation:Enum=RuleSet;SecRule;SecAction;Include;CRS;Exclusion
+	// +kubebuilder:validation:Enum=RuleSet;SecRule;SecAction;Include;CRS;Exclusion;CrowdSecCollection
 	Kind string `json:"kind"`
 
 	// Name and Selector are mutually exclusive.
@@ -65,14 +66,14 @@ type ObjectRef struct {
 // java-frontend set that includes java. Each hop is resolved on its own.
 // Another namespace may reference this RuleSet only when spec.allowedNamespaces
 // permits that namespace. SecRule and SecAction names stay in the referrer's
-// namespace. A CRS, Include, or Exclusion in another namespace is permitted
-// by that object's own allowedNamespaces.
+// namespace. A CRS, Include, Exclusion, or CrowdSecCollection in another
+// namespace is permitted by that object's own allowedNamespaces.
 // +kubebuilder:object:root=true
 // +kubebuilder:resource:path=rulesets,scope=Namespaced,shortName=rs,categories=waf;security
 // +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`
 // +kubebuilder:validation:XValidation:rule="self.spec.ruleRefs.all(r, (has(r.name) && size(r.name) > 0 && !has(r.selector)) || ((!has(r.name) || size(r.name) == 0) && has(r.selector)))",message="each ruleRef sets name or selector, not both"
 // +kubebuilder:validation:XValidation:rule="self.spec.ruleRefs.all(r, !has(r.selector) || !has(r.namespace) || size(r.namespace) == 0)",message="a selector stays in this namespace"
-// +kubebuilder:validation:XValidation:rule="self.spec.ruleRefs.all(r, (r.kind in ['SecRule','SecAction'] && r.group == 'seclang.kubewaf.io') || (r.kind in ['RuleSet','Include','CRS','Exclusion'] && r.group == 'waf.kubewaf.io'))",message="group must match the kind"
+// +kubebuilder:validation:XValidation:rule="self.spec.ruleRefs.all(r, (r.kind in ['SecRule','SecAction'] && r.group == 'seclang.kubewaf.io') || (r.kind in ['RuleSet','Include','CRS','Exclusion','CrowdSecCollection'] && r.group == 'waf.kubewaf.io'))",message="group must match the kind"
 type RuleSet struct {
 	metav1.TypeMeta   `json:",inline"`
 	metav1.ObjectMeta `json:"metadata,omitempty"`

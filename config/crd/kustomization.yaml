@@ -8,6 +8,7 @@ resources:
 - v1alpha1/waf.kubewaf.io_rulesets.yaml
 - v1alpha1/waf.kubewaf.io_crs.yaml
 - v1alpha1/waf.kubewaf.io_exclusions.yaml
+- v1alpha1/waf.kubewaf.io_crowdseccollections.yaml
 - v1alpha1/waf.kubewaf.io_wafpolicies.yaml
 
 # patches:

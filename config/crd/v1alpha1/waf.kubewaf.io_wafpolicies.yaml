@@ -65,7 +65,7 @@ spec:
             properties:
               customRules:
                 description: |-
-                  CustomRules selects SecRule, SecAction, Include, and Exclusion objects in this namespace.
+                  CustomRules selects SecRule, SecAction, Include, Exclusion, and CrowdSecCollection objects in this namespace.
                   They are appended after the CRS include.
                 items:
                   description: RuleSelector picks objects in one namespace.
@@ -76,6 +76,7 @@ spec:
                       - SecAction
                       - Include
                       - Exclusion
+                      - CrowdSecCollection
                       type: string
                     name:
                       description: Name and Selector are mutually exclusive. One is
@@ -269,6 +270,7 @@ spec:
                       - Include
                       - CRS
                       - Exclusion
+                      - CrowdSecCollection
                       type: string
                     name:
                       description: Name and Selector are mutually exclusive.

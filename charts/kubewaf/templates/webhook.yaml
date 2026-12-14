@@ -45,6 +45,7 @@ webhooks:
       (dict "name" "v1a1include.kubewaf.io" "path" "/validate-waf-kubewaf-io-v1alpha1-include" "resource" "includes" "group" "waf.kubewaf.io")
       (dict "name" "v1a1exclusion.kubewaf.io" "path" "/validate-waf-kubewaf-io-v1alpha1-exclusion" "resource" "exclusions" "group" "waf.kubewaf.io")
       (dict "name" "v1a1crs.kubewaf.io" "path" "/validate-waf-kubewaf-io-v1alpha1-crs" "resource" "crs" "group" "waf.kubewaf.io")
+      (dict "name" "v1a1crowdseccollection.kubewaf.io" "path" "/validate-waf-kubewaf-io-v1alpha1-crowdseccollection" "resource" "crowdseccollections" "group" "waf.kubewaf.io")
       (dict "name" "v1a1wafpolicy.kubewaf.io" "path" "/validate-waf-kubewaf-io-v1alpha1-wafpolicy" "resource" "wafpolicies" "group" "waf.kubewaf.io") }}
   - name: {{ $hook.name }}
     admissionReviewVersions: ["v1"]

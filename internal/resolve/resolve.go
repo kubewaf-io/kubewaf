@@ -17,17 +17,18 @@ limitations under the License.
 // Package resolve expands WAFPolicy rules and RuleSet references.
 // A cross-namespace name is allowed only when wafv1alpha1.Permit says the
 // target's allowedNamespaces permits the referrer's namespace. RuleSet, CRS,
-// Include, and Exclusion carry that field. SecRule and SecAction do not: a
-// cross-namespace name of those kinds is refused. Each hop is checked on its
-// own, so a WAFPolicy grant does not authorize a nested RuleSet to pull a CRS
-// from a third namespace. The target is read in order to apply its policy. A
-// missing target is NotFound. A target that exists and does not permit the
-// namespace is RefNotPermitted.
+// Include, Exclusion, and CrowdSecCollection carry that field. SecRule and
+// SecAction do not: a cross-namespace name of those kinds is refused. Each hop
+// is checked on its own, so a WAFPolicy grant does not authorize a nested
+// RuleSet to pull a CRS from a third namespace. The target is read in order to
+// apply its policy. A missing target is NotFound. A target that exists and
+// does not permit the namespace is RefNotPermitted.
 package resolve
 
 import (
 	"context"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 
@@ -35,6 +36,7 @@ import (
 
 	seclangv1alpha1 "github.com/kubewaf-io/kubewaf/api/seclang/v1alpha1"
 	"github.com/kubewaf-io/kubewaf/internal/compile"
+	"github.com/kubewaf-io/kubewaf/internal/crowdsec"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
@@ -169,6 +171,7 @@ type state struct {
 	stack      []string
 	seen       map[string]struct{}
 	seenID     map[int]string
+	seenCrowd  map[uint32]string
 	count      int
 	in         compile.Input
 	sets       []SetInfo
@@ -283,6 +286,31 @@ func (s *state) expandOne(ctx context.Context, r *Resolver, from Referrer, kind,
 		}
 		s.exclusions = append(s.exclusions, *obj)
 		return nil
+	case wafv1alpha1.KindCrowdSecCollection:
+		obj := &wafv1alpha1.CrowdSecCollection{}
+		if err := r.open(ctx, from, wafv1alpha1.KindCrowdSecCollection, namespace, name, obj); err != nil {
+			return err
+		}
+		if !ready(obj.Status.Conditions) {
+			return &Error{Reason: ReasonNotReady, Message: fmt.Sprintf("CrowdSecCollection %s/%s is not Ready", namespace, name)}
+		}
+		text, ids, err := crowdsec.Translate(obj.Spec)
+		if err != nil {
+			return &Error{Reason: ReasonInvalidRef, Message: fmt.Sprintf("CrowdSecCollection %s/%s: %s", namespace, name, err.Error())}
+		}
+		who := namespace + "/" + name
+		if err := s.claimCrowdIDs(ids, who); err != nil {
+			return err
+		}
+		s.in.CrowdSec = append(s.in.CrowdSec, compile.CrowdSecInput{
+			Namespace: namespace,
+			Name:      name,
+			Order:     obj.Spec.Order,
+			Placement: obj.Spec.Placement,
+			Lines:     splitLines(text),
+			IDs:       ids,
+		})
+		return nil
 	case wafv1alpha1.KindRuleSet:
 		if depth >= maxDepth {
 			return &Error{Reason: ReasonDepthExceeded, Message: fmt.Sprintf("RuleSet nesting is deeper than %d", maxDepth)}
@@ -310,7 +338,7 @@ func groupForKind(kind string) (string, bool) {
 	switch kind {
 	case seclangv1alpha1.KindSecRule, seclangv1alpha1.KindSecAction:
 		return seclangv1alpha1.GroupName, true
-	case wafv1alpha1.KindRuleSet, wafv1alpha1.KindInclude, wafv1alpha1.KindCRS, wafv1alpha1.KindExclusion:
+	case wafv1alpha1.KindRuleSet, wafv1alpha1.KindInclude, wafv1alpha1.KindCRS, wafv1alpha1.KindExclusion, wafv1alpha1.KindCrowdSecCollection:
 		return wafv1alpha1.GroupName, true
 	default:
 		return "", false
@@ -324,7 +352,7 @@ func validateRef(from Referrer, ref wafv1alpha1.ObjectRef, setOnly bool) error {
 	}
 	switch ref.Kind {
 	case wafv1alpha1.KindRuleSet:
-	case seclangv1alpha1.KindSecRule, seclangv1alpha1.KindSecAction, wafv1alpha1.KindInclude, wafv1alpha1.KindCRS, wafv1alpha1.KindExclusion:
+	case seclangv1alpha1.KindSecRule, seclangv1alpha1.KindSecAction, wafv1alpha1.KindInclude, wafv1alpha1.KindCRS, wafv1alpha1.KindExclusion, wafv1alpha1.KindCrowdSecCollection:
 		if setOnly {
 			return invalid("ruleSetRefs kind %s is not a RuleSet", ref.Kind)
 		}
@@ -375,6 +403,8 @@ func policyOf(obj client.Object) wafv1alpha1.AllowedNamespaces {
 	case *wafv1alpha1.Include:
 		return o.Spec.AllowedNamespaces
 	case *wafv1alpha1.Exclusion:
+		return o.Spec.AllowedNamespaces
+	case *wafv1alpha1.CrowdSecCollection:
 		return o.Spec.AllowedNamespaces
 	default:
 		return wafv1alpha1.AllowedNamespaces{}
@@ -474,6 +504,16 @@ func (r *Resolver) listNames(ctx context.Context, kind, namespace string, select
 				names = append(names, item.Name)
 			}
 		}
+	case wafv1alpha1.KindCrowdSecCollection:
+		var list wafv1alpha1.CrowdSecCollectionList
+		if err := r.Client.List(ctx, &list, client.InNamespace(namespace)); err != nil {
+			return nil, err
+		}
+		for _, item := range list.Items {
+			if selector.Matches(labels.Set(item.Labels)) {
+				names = append(names, item.Name)
+			}
+		}
 	default:
 		return nil, invalid("kind %s cannot be selected", kind)
 	}
@@ -498,6 +538,41 @@ func get(ctx context.Context, c client.Client, kind, namespace, name string, obj
 
 func ready(conds []metav1.Condition) bool {
 	return apimeta.IsStatusConditionTrue(conds, "Ready")
+}
+
+func splitLines(text string) []string {
+	if strings.TrimSpace(text) == "" {
+		return nil
+	}
+	var lines []string
+	for _, line := range strings.Split(text, "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		lines = append(lines, line)
+	}
+	return lines
+}
+
+func (s *state) claimCrowdIDs(ids []uint32, who string) error {
+	if s.seenCrowd == nil {
+		s.seenCrowd = map[uint32]string{}
+	}
+	for _, id := range ids {
+		if prev, ok := s.seenCrowd[id]; ok {
+			return &Error{Reason: ReasonDuplicateID, Message: fmt.Sprintf("id %d is used by %s and %s", id, prev, who)}
+		}
+		s.seenCrowd[id] = who
+		if id > math.MaxInt32 {
+			continue
+		}
+		n := int(id)
+		if prev, ok := s.seenID[n]; ok {
+			return &Error{Reason: ReasonDuplicateID, Message: fmt.Sprintf("id %d is used by %s and %s", id, prev, who)}
+		}
+		s.seenID[n] = who
+	}
+	return nil
 }
 
 func includeContent(ctx context.Context, c client.Client, namespace string, inc wafv1alpha1.Include) (string, error) {

@@ -292,6 +292,36 @@ func TestDuplicateExclusionIsEmittedOnce(t *testing.T) {
 	}
 }
 
+func TestCrowdSecCollectionPlacement(t *testing.T) {
+	custom := `SecRule REQUEST_FILENAME "@endsWith /util/php/eval-stdin.php" "id:424242,phase:2,deny,log,msg:'phpunit',tag:'crowdsec-test'"`
+	shared := `SecRule ARGS_GET "@contains sqlmap" "id:424243,phase:2,deny,log,msg:'sqlmap',tag:'crowdsec-test'"`
+	bundle, err := BuildWAFPolicy(WAFPolicyInput{
+		Namespace: "default", Name: "edge",
+		Spec: wafv1alpha1.WAFPolicySpec{Mode: "Blocking"},
+		CrowdSec: []CrowdSecInput{{
+			Namespace: "default", Name: "vpatch", Order: 1000, Lines: []string{custom},
+		}},
+		RuleSetCrowdSec: []CrowdSecInput{{
+			Namespace: "shared", Name: "vpatch", Lines: []string{shared},
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	after := bundle.After
+	owasp := strings.Index(after, "Include @owasp_crs/*.conf")
+	customAt := strings.Index(after, "id:424242")
+	pseudo := strings.Index(after, pseudoHeaderExclusion)
+	sharedAt := strings.Index(after, "id:424243")
+	summary := strings.Index(after, "id:980100")
+	if owasp < 0 || customAt < owasp || pseudo < customAt || sharedAt < pseudo || summary < sharedAt {
+		t.Fatalf("after order\n%s", after)
+	}
+	if err := ParseWAFPolicy(bundle); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestParseWAFPolicySeesADuplicateRuleID(t *testing.T) {
 	err := ParseWAFPolicy(Bundle{
 		Before: "SecRule ARGS \"@rx a\" \"id:1,phase:1,pass,nolog\"\n",

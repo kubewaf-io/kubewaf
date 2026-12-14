@@ -75,7 +75,7 @@ type WAFPolicySpec struct {
 	// +kubebuilder:default=false
 	ResponseBodyAccess *bool `json:"responseBodyAccess,omitempty"`
 
-	// CustomRules selects SecRule, SecAction, Include, and Exclusion objects in this namespace.
+	// CustomRules selects SecRule, SecAction, Include, Exclusion, and CrowdSecCollection objects in this namespace.
 	// They are appended after the CRS include.
 	// +optional
 	// +kubebuilder:validation:MaxItems=64

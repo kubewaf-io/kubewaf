@@ -11,11 +11,12 @@ Docs: [https://kubewaf.io/docs/overview](https://kubewaf.io/docs/overview).
 
 `waf.kubewaf.io/v1alpha1`:
 
-- **WAFPolicy** (`wafp`). `mode` is `Blocking` (default) or `DetectionOnly`. `inspection` is `RequestOnly` (default) or `Full`. Request body access defaults to on, and response body access defaults to off. Every policy includes the embedded OWASP CRS. `ruleSetRefs` name `RuleSet` objects. `customRules` select `SecRule`, `SecAction`, `Include`, and `Exclusion` objects in the policy namespace. An HTTPRoute policy replaces a Gateway policy for that route. `status.score` is a 0–100 value and a grade (`A`, `B`, `C`, `D`, or `F`). `status.findings` explains the score. An optional `rateLimit` writes a local Envoy Gateway `BackendTrafficPolicy`.
+- **WAFPolicy** (`wafp`). `mode` is `Blocking` (default) or `DetectionOnly`. `inspection` is `RequestOnly` (default) or `Full`. Request body access defaults to on, and response body access defaults to off. Every policy includes the embedded OWASP CRS. `ruleSetRefs` name `RuleSet` objects. `customRules` select `SecRule`, `SecAction`, `Include`, `Exclusion`, and `CrowdSecCollection` objects in the policy namespace. An HTTPRoute policy replaces a Gateway policy for that route. `status.score` is a 0–100 value and a grade (`A`, `B`, `C`, `D`, or `F`). `status.findings` explains the score. An optional `rateLimit` writes a local Envoy Gateway `BackendTrafficPolicy`.
 - **RuleSet** (`rs`) is an ordered list of references.
 - **CRS** (`crsc`) sets paranoia and the other CRS setup values. A RuleSet names it. With no CRS object, paranoia is 1.
 - **Exclusion** (`excl`) removes or retargets CRS rules.
 - **Include** (`inc`) adds a SecLang file.
+- **CrowdSecCollection** (`csc`) inlines a CrowdSec hub collection and its AppSec rules. `rules[]` is translated to SecLang with CrowdSec v1.8.3 `pkg/appsec/appsec_rule`. A RuleSet names it. `allowedNamespaces` is `Same`, `All`, or `Selector`.
 
 `SecRule` (`sr`) and `SecAction` (`sa`) are `seclang.kubewaf.io/v1alpha1`.
 
@@ -51,7 +52,7 @@ spec:
 - [Overview](https://kubewaf.io/docs/overview)
 - [Getting started](https://kubewaf.io/docs/overview/getting-started)
 - Install: [Envoy Gateway](https://kubewaf.io/docs/install/envoy-gateway), [Helm](https://kubewaf.io/docs/install/helm), [Upgrades](https://kubewaf.io/docs/install/upgrades)
-- Configure: [WAFPolicy](https://kubewaf.io/docs/configure/wafpolicy), [RuleSets](https://kubewaf.io/docs/configure/rulesets), [CRS](https://kubewaf.io/docs/configure/crs), [Exclusions](https://kubewaf.io/docs/configure/exclusions), [Custom rules](https://kubewaf.io/docs/configure/custom-rules)
+- Configure: [WAFPolicy](https://kubewaf.io/docs/configure/wafpolicy), [RuleSets](https://kubewaf.io/docs/configure/rulesets), [CRS](https://kubewaf.io/docs/configure/crs), [Exclusions](https://kubewaf.io/docs/configure/exclusions), [CrowdSec collections](docs/crowdsec.md), [Custom rules](https://kubewaf.io/docs/configure/custom-rules)
 - Operate: [Score](https://kubewaf.io/docs/operate/score), [Minimum score](https://kubewaf.io/docs/operate/minimum-score), [Observability](https://kubewaf.io/docs/operate/observability)
 - Reference: [CRDs](https://kubewaf.io/docs/reference), [Score API](https://kubewaf.io/docs/reference/score-api)
 
