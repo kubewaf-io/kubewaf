@@ -89,7 +89,7 @@ func TestEnumConstantsRoundTrip(t *testing.T) {
 		if err != nil {
 			t.Fatalf("operator %s: %v", name, err)
 		}
-		check(filepath.Join("enum", "operator", name+".seclang"), text)
+		check(operatorGolden(name), text)
 	}
 	for _, name := range consts["Transformation"] {
 		rule := baseRule()
@@ -321,6 +321,18 @@ func ctlSample(prefix string) string {
 		return "3"
 	default:
 		return "On"
+	}
+}
+
+// operatorGolden keeps the strEq and strMatch goldens out of the same
+// directory as streq and strmatch. Those pairs are one name under Unicode
+// case-folding, so the module zip rejects them.
+func operatorGolden(name string) string {
+	switch name {
+	case "strEq", "strMatch":
+		return filepath.Join("enum", "operator", "alias", name+".seclang")
+	default:
+		return filepath.Join("enum", "operator", name+".seclang")
 	}
 }
 
