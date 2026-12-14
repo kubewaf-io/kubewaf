@@ -236,8 +236,9 @@ spec:
                           maxLength: 128
                           type: string
                         spoofable:
+                          description: Spoofable is a hub integer. Values are not
+                            limited to 0 and 1.
                           format: int32
-                          maximum: 1
                           minimum: 0
                           type: integer
                         type:
