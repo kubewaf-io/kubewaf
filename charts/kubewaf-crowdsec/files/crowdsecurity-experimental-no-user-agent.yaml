@@ -1,0 +1,38 @@
+apiVersion: waf.kubewaf.io/v1alpha1
+kind: CrowdSecCollection
+metadata:
+  name: crowdsecurity-experimental-no-user-agent
+spec:
+  allowedNamespaces:
+    from: Same
+  appsec-rules:
+  - description: Protect against no user agent
+    labels:
+      behavior: http:likely-bot
+      classification:
+      - attack.T1595
+      - attack.T1190
+      confidence: 0
+      label: Missing User-Agent Header
+      service: http
+      spoofable: 0
+      type: exploit
+    name: crowdsecurity/experimental-no-user-agent
+    rules:
+    - and:
+      - match:
+          type: regex
+          value: ^GET|POST|PUT|DELETE|PATCH$
+        zones:
+        - METHOD
+      - match:
+          type: equals
+          value: "0"
+        transform:
+        - count
+        variables:
+        - User-Agent
+        zones:
+        - HEADERS
+  description: Protect against no user agent
+  name: crowdsecurity/experimental-no-user-agent

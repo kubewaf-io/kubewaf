@@ -33,21 +33,10 @@ spec:
     schema:
       openAPIV3Schema:
         description: |-
-          CrowdSecCollection is one CrowdSec hub collection plus the AppSec rule
-          documents it compiles. Field names match CrowdSec v1.8.3
-          (commit 8a7a177463d6e2a4505eed6e83a624c68319edd7).
-          Collection keys follow collections/*.yaml and
-          https://github.com/crowdsecurity/crowdsec-yaml-schemas/blob/main/collection_schema.yaml
-          (name, description, author, tags, parsers, scenarios, postoverflows,
-          collections, contexts, appsec-configs, appsec-rules, labels).
-          Each appsec-rules item is an appsec-rules/*.yaml document
-          (pkg/appsec/appsec_rules_collection.go AppsecCollectionConfig and
-          pkg/appsec/appsec_rule.CustomRule), not the hub name string a collection
-          file lists. The operator inlines the document so it can translate rules[]
-          to SecLang. parsers, scenarios, postoverflows, collections, contexts, and
-          appsec-configs are stored and are not installed as CrowdSec hub items.
-          A RuleSet names this object. Another namespace may reference it when
-          spec.allowedNamespaces permits that namespace.
+          CrowdSecCollection is CrowdSec hub YAML compiled to SecLang.
+          Field names match CrowdSec v1.8.3 (8a7a177463d6e2a4505eed6e83a624c68319edd7).
+          appsec-rules items are rule documents, not hub name strings.
+          A RuleSet names this object. allowedNamespaces controls other namespaces.
         properties:
           apiVersion:
             description: |-
@@ -153,11 +142,7 @@ spec:
               appsec-rules:
                 description: AppsecRules are inlined appsec-rules/*.yaml documents.
                 items:
-                  description: |-
-                    AppSecRule is one appsec-rules/*.yaml document.
-                    Fields match AppsecCollectionConfig in pkg/appsec/appsec_rules_collection.go
-                    and the rule file schema at
-                    https://github.com/crowdsecurity/crowdsec-yaml-schemas/blob/main/appsec_rules_schema.yaml.
+                  description: AppSecRule is one appsec-rules/*.yaml document.
                   properties:
                     data:
                       description: Data lists external files. source_url is not fetched.
@@ -267,14 +252,8 @@ spec:
                     rules:
                       description: Rules are the YAML conditions translated to SecLang.
                       items:
-                        description: |-
-                          AppSecRuleItem is one rules[] entry: a leaf, an and-list, an or-list, or a mix.
-                          Nested and/or use the same fields. The CRD schema stores nested and/or as
-                          objects because Kubernetes structural schemas cannot name this type inside itself.
-                          The translator still reads zones, variables, transform, match, and, and or at every level.
-                          Enum values are the zones, transforms, match types, and body types
-                          pkg/appsec/appsec_rule.Convert accepts, plus ARGS_POST, REQUEST_COOKIES_NAMES,
-                          and htmlEntitydecode from the published rule schema.
+                        description: AppSecRuleItem is one rules[] entry. Nested and/or
+                          are schemaless so the same shape can nest.
                         properties:
                           and:
                             description: And requires every child to match. Stored
@@ -427,10 +406,8 @@ spec:
                       maxItems: 64
                       type: array
                     seclang_files_rules:
-                      description: |-
-                        SecLangFilesRules names SecLang files in the CrowdSec data directory
-                        (seclang_files_rules). This operator does not load that directory.
-                        A non-empty list fails translation.
+                      description: SecLangFilesRules names files in the CrowdSec data
+                        directory. A non-empty list is not Ready.
                       items:
                         maxLength: 512
                         minLength: 1

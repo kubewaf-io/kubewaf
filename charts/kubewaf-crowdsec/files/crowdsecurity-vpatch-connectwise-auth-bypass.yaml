@@ -1,0 +1,31 @@
+apiVersion: waf.kubewaf.io/v1alpha1
+kind: CrowdSecCollection
+metadata:
+  name: crowdsecurity-vpatch-connectwise-auth-bypass
+spec:
+  allowedNamespaces:
+    from: Same
+  appsec-rules:
+  - description: Detect exploitation of auth bypass in ConnectWise ScreenConnect
+    labels:
+      behavior: http:exploit
+      classification:
+      - attack.T1595
+      - attack.T1190
+      - cve.CVE-2024-1709
+      confidence: 3
+      label: ConnectWise ScreenConnect - Authentication Bypass
+      service: http
+      spoofable: 0
+      type: exploit
+    name: crowdsecurity/vpatch-connectwise-auth-bypass
+    rules:
+    - match:
+        type: endsWith
+        value: /setupwizard.aspx/
+      transform:
+      - lowercase
+      zones:
+      - URI
+  description: Detect exploitation of auth bypass in ConnectWise ScreenConnect
+  name: crowdsecurity/vpatch-connectwise-auth-bypass

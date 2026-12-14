@@ -1,0 +1,20 @@
+apiVersion: waf.kubewaf.io/v1alpha1
+kind: CrowdSecCollection
+metadata:
+  name: crowdsecurity-crs-exclusion-plugin-phpmyadmin
+spec:
+  allowedNamespaces:
+    from: Same
+  appsec-rules:
+  - data:
+    - dest_file: crs-plugins/phpmyadmin/phpmyadmin-rule-exclusions-before.conf
+      source_url: https://hub-data.crowdsec.net/appsec/crs-plugins/phpmyadmin-rule-exclusions-plugin/phpmyadmin-rule-exclusions-before.conf
+      type: modsec
+    - dest_file: crs-plugins/phpmyadmin/phpmyadmin-rule-exclusions-config.conf
+      source_url: https://hub-data.crowdsec.net/appsec/crs-plugins/phpmyadmin-rule-exclusions-plugin/phpmyadmin-rule-exclusions-config.conf
+      type: modsec
+    - dest_file: crs-plugins/phpmyadmin/phpmyadmin-rule-exclusions-after.conf
+      source_url: https://hub-data.crowdsec.net/appsec/crs-plugins/phpmyadmin-rule-exclusions-plugin/phpmyadmin-rule-exclusions-after.conf
+      type: modsec
+    name: crowdsecurity/crs-exclusion-plugin-phpmyadmin
+  name: crowdsecurity/crs-exclusion-plugin-phpmyadmin
