@@ -38,14 +38,17 @@ func TestRuleMeta(t *testing.T) {
 			name:  "flowise rule",
 			rules: []wafv1alpha1.AppSecRule{{Name: "crowdsecurity/vpatch-CVE-2025-59528", Labels: flowise}},
 			labels: map[string]string{
-				"crowdsec.kubewaf.io/attack":     "T1190",
-				"crowdsec.kubewaf.io/behavior":   "http_exploit",
-				"crowdsec.kubewaf.io/confidence": "3",
-				"crowdsec.kubewaf.io/cve":        "CVE-2025-59528",
-				"crowdsec.kubewaf.io/cwe":        "CWE-94",
-				"crowdsec.kubewaf.io/service":    "http",
-				"crowdsec.kubewaf.io/spoofable":  "0",
-				"crowdsec.kubewaf.io/type":       "exploit",
+				"crowdsec.kubewaf.io/attack":         "T1190",
+				"crowdsec.kubewaf.io/attack-t1190":   "true",
+				"crowdsec.kubewaf.io/behavior":       "http_exploit",
+				"crowdsec.kubewaf.io/confidence":     "3",
+				"crowdsec.kubewaf.io/cve":            "CVE-2025-59528",
+				"crowdsec.kubewaf.io/cve-2025-59528": "true",
+				"crowdsec.kubewaf.io/cwe":            "CWE-94",
+				"crowdsec.kubewaf.io/cwe-94":         "true",
+				"crowdsec.kubewaf.io/service":        "http",
+				"crowdsec.kubewaf.io/spoofable":      "0",
+				"crowdsec.kubewaf.io/type":           "exploit",
 			},
 			annotations: map[string]string{
 				"crowdsec.kubewaf.io/label": "Flowise - RCE",
@@ -58,14 +61,17 @@ func TestRuleMeta(t *testing.T) {
 				{Labels: flowiseLabels()},
 			},
 			labels: map[string]string{
-				"crowdsec.kubewaf.io/attack":     "T1190",
-				"crowdsec.kubewaf.io/behavior":   "http_exploit",
-				"crowdsec.kubewaf.io/confidence": "3",
-				"crowdsec.kubewaf.io/cve":        "CVE-2025-59528",
-				"crowdsec.kubewaf.io/cwe":        "CWE-94",
-				"crowdsec.kubewaf.io/service":    "http",
-				"crowdsec.kubewaf.io/spoofable":  "0",
-				"crowdsec.kubewaf.io/type":       "exploit",
+				"crowdsec.kubewaf.io/attack":         "T1190",
+				"crowdsec.kubewaf.io/attack-t1190":   "true",
+				"crowdsec.kubewaf.io/behavior":       "http_exploit",
+				"crowdsec.kubewaf.io/confidence":     "3",
+				"crowdsec.kubewaf.io/cve":            "CVE-2025-59528",
+				"crowdsec.kubewaf.io/cve-2025-59528": "true",
+				"crowdsec.kubewaf.io/cwe":            "CWE-94",
+				"crowdsec.kubewaf.io/cwe-94":         "true",
+				"crowdsec.kubewaf.io/service":        "http",
+				"crowdsec.kubewaf.io/spoofable":      "0",
+				"crowdsec.kubewaf.io/type":           "exploit",
 			},
 			annotations: map[string]string{
 				"crowdsec.kubewaf.io/label": "Flowise - RCE",
@@ -84,9 +90,10 @@ func TestRuleMeta(t *testing.T) {
 				}},
 			},
 			labels: map[string]string{
-				"crowdsec.kubewaf.io/attack":  "T1190",
-				"crowdsec.kubewaf.io/service": "http",
-				"crowdsec.kubewaf.io/type":    "exploit",
+				"crowdsec.kubewaf.io/attack":       "T1190",
+				"crowdsec.kubewaf.io/attack-t1190": "true",
+				"crowdsec.kubewaf.io/service":      "http",
+				"crowdsec.kubewaf.io/type":         "exploit",
 			},
 			annotations: map[string]string{
 				"crowdsec.kubewaf.io/classification": "attack.T1190,cve.CVE-1,cve.CVE-2",
@@ -120,10 +127,14 @@ func TestRuleMeta(t *testing.T) {
 				Classification: []string{"cve.CVE-2024-0012", "attack.T1595", "attack.T1190", "cwe.CWE-306"},
 			}}},
 			labels: map[string]string{
-				"crowdsec.kubewaf.io/cve":     "CVE-2024-0012",
-				"crowdsec.kubewaf.io/cwe":     "CWE-306",
-				"crowdsec.kubewaf.io/service": "http",
-				"crowdsec.kubewaf.io/type":    "exploit",
+				"crowdsec.kubewaf.io/attack-t1190":  "true",
+				"crowdsec.kubewaf.io/attack-t1595":  "true",
+				"crowdsec.kubewaf.io/cve":           "CVE-2024-0012",
+				"crowdsec.kubewaf.io/cve-2024-0012": "true",
+				"crowdsec.kubewaf.io/cwe":           "CWE-306",
+				"crowdsec.kubewaf.io/cwe-306":       "true",
+				"crowdsec.kubewaf.io/service":       "http",
+				"crowdsec.kubewaf.io/type":          "exploit",
 			},
 			annotations: map[string]string{
 				"crowdsec.kubewaf.io/classification": "attack.T1190,attack.T1595,cve.CVE-2024-0012,cwe.CWE-306",
@@ -136,8 +147,9 @@ func TestRuleMeta(t *testing.T) {
 				Classification: []string{"cve.CVE-1", "capec.CAPEC-100"},
 			}}},
 			labels: map[string]string{
-				"crowdsec.kubewaf.io/cve":  "CVE-1",
-				"crowdsec.kubewaf.io/type": "exploit",
+				"crowdsec.kubewaf.io/cve":   "CVE-1",
+				"crowdsec.kubewaf.io/cve-1": "true",
+				"crowdsec.kubewaf.io/type":  "exploit",
 			},
 			annotations: map[string]string{
 				"crowdsec.kubewaf.io/classification": "capec.CAPEC-100,cve.CVE-1",
@@ -153,6 +165,31 @@ func TestRuleMeta(t *testing.T) {
 			labels: map[string]string{
 				"crowdsec.kubewaf.io/service": "http",
 				"crowdsec.kubewaf.io/type":    "exploit",
+			},
+		},
+		{
+			name: "malformed CWE.22 is CWE-22",
+			rules: []wafv1alpha1.AppSecRule{{Labels: &wafv1alpha1.AppSecLabels{
+				Classification: []string{"CWE.22", "cve.CVE-2024-4577"},
+			}}},
+			labels: map[string]string{
+				"crowdsec.kubewaf.io/cve":           "CVE-2024-4577",
+				"crowdsec.kubewaf.io/cve-2024-4577": "true",
+				"crowdsec.kubewaf.io/cwe":           "CWE-22",
+				"crowdsec.kubewaf.io/cwe-22":        "true",
+			},
+		},
+		{
+			name: "presence label is omitted when rules disagree",
+			rules: []wafv1alpha1.AppSecRule{
+				{Labels: &wafv1alpha1.AppSecLabels{Classification: []string{"cwe.CWE-22", "cwe.CWE-94"}}},
+				{Labels: &wafv1alpha1.AppSecLabels{Classification: []string{"cwe.CWE-22"}}},
+			},
+			labels: map[string]string{
+				"crowdsec.kubewaf.io/cwe-22": "true",
+			},
+			annotations: map[string]string{
+				"crowdsec.kubewaf.io/classification": "cwe.CWE-22,cwe.CWE-94",
 			},
 		},
 		{
@@ -238,6 +275,7 @@ labels:
 		"app":                          "kubewaf",
 		"crowdsec.kubewaf.io/type":     "forced",
 		"crowdsec.kubewaf.io/behavior": "kept",
+		"crowdsec.kubewaf.io/cwe-94":   "kept",
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -247,13 +285,16 @@ labels:
 	}
 	labels := got.Collections[0].Labels
 	want := map[string]string{
-		"app":                          "kubewaf",
-		"crowdsec.kubewaf.io/attack":   "T1190",
-		"crowdsec.kubewaf.io/behavior": "kept",
-		"crowdsec.kubewaf.io/cve":      "CVE-2025-59528",
-		"crowdsec.kubewaf.io/cwe":      "CWE-94",
-		"crowdsec.kubewaf.io/service":  "http",
-		"crowdsec.kubewaf.io/type":     "forced",
+		"app":                                "kubewaf",
+		"crowdsec.kubewaf.io/attack":         "T1190",
+		"crowdsec.kubewaf.io/attack-t1190":   "true",
+		"crowdsec.kubewaf.io/behavior":       "kept",
+		"crowdsec.kubewaf.io/cve":            "CVE-2025-59528",
+		"crowdsec.kubewaf.io/cve-2025-59528": "true",
+		"crowdsec.kubewaf.io/cwe":            "CWE-94",
+		"crowdsec.kubewaf.io/cwe-94":         "kept",
+		"crowdsec.kubewaf.io/service":        "http",
+		"crowdsec.kubewaf.io/type":           "forced",
 	}
 	if !reflect.DeepEqual(labels, want) {
 		t.Fatalf("labels %#v", labels)
@@ -313,10 +354,11 @@ appsec-rules:
 	}
 	col := got.Collections[0]
 	want := map[string]string{
-		"crowdsec.kubewaf.io/behavior":   "http_exploit",
-		"crowdsec.kubewaf.io/confidence": "3",
-		"crowdsec.kubewaf.io/spoofable":  "0",
-		"crowdsec.kubewaf.io/type":       "exploit",
+		"crowdsec.kubewaf.io/attack-t1190": "true",
+		"crowdsec.kubewaf.io/behavior":     "http_exploit",
+		"crowdsec.kubewaf.io/confidence":   "3",
+		"crowdsec.kubewaf.io/spoofable":    "0",
+		"crowdsec.kubewaf.io/type":         "exploit",
 	}
 	if !reflect.DeepEqual(col.Labels, want) {
 		t.Fatalf("labels %#v", col.Labels)
@@ -357,6 +399,51 @@ func TestVPatchCVE202559528Golden(t *testing.T) {
 	}
 	if string(raw) != string(want) {
 		t.Fatalf("golden mismatch\n%s", raw)
+	}
+}
+
+func TestVPatchCVE20244577Metadata(t *testing.T) {
+	got, err := Convert([]string{"testdata/vpatch-CVE-2024-4577.yaml"}, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Collections) != 1 {
+		t.Fatalf("collections %d", len(got.Collections))
+	}
+	col := got.Collections[0]
+	if col.Name != "crowdsecurity-vpatch-cve-2024-4577" {
+		t.Fatal(col.Name)
+	}
+	want := map[string]string{
+		"crowdsec.kubewaf.io/attack-t1059":  "true",
+		"crowdsec.kubewaf.io/attack-t1190":  "true",
+		"crowdsec.kubewaf.io/attack-t1595":  "true",
+		"crowdsec.kubewaf.io/behavior":      "http_exploit",
+		"crowdsec.kubewaf.io/confidence":    "3",
+		"crowdsec.kubewaf.io/cve":           "CVE-2024-4577",
+		"crowdsec.kubewaf.io/cve-2024-4577": "true",
+		"crowdsec.kubewaf.io/cwe-707":       "true",
+		"crowdsec.kubewaf.io/cwe-74":        "true",
+		"crowdsec.kubewaf.io/cwe-88":        "true",
+		"crowdsec.kubewaf.io/service":       "http",
+		"crowdsec.kubewaf.io/spoofable":     "0",
+		"crowdsec.kubewaf.io/type":          "exploit",
+	}
+	if !reflect.DeepEqual(col.Labels, want) {
+		t.Fatalf("labels %#v", col.Labels)
+	}
+	if _, ok := col.Labels["crowdsec.kubewaf.io/attack"]; ok {
+		t.Fatal("multi-valued attack kept a single label")
+	}
+	if _, ok := col.Labels["crowdsec.kubewaf.io/cwe"]; ok {
+		t.Fatal("multi-valued cwe kept a single label")
+	}
+	if col.Annotations["crowdsec.kubewaf.io/label"] != "PHP CGI - Command Injection" {
+		t.Fatal(col.Annotations)
+	}
+	const wantClass = "attack.T1059,attack.T1190,attack.T1595,cve.CVE-2024-4577,cwe.CWE-707,cwe.CWE-74,cwe.CWE-88"
+	if col.Annotations["crowdsec.kubewaf.io/classification"] != wantClass {
+		t.Fatal(col.Annotations["crowdsec.kubewaf.io/classification"])
 	}
 }
 
