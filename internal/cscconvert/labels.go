@@ -185,7 +185,70 @@ func classificationLabels(rules []wafv1alpha1.AppSecRule) map[string]string {
 			labels[crowdsecMetaPrefix+prefix] = value
 		}
 	}
+	for key, value := range presenceLabels(perRule) {
+		labels[key] = value
+	}
 	return labels
+}
+
+// presenceLabels sets crowdsec.kubewaf.io/<prefix>-<id> to "true" for every
+// classification value shared by every rule. The name is lowercase. A leading
+// cve-, cwe-, or attack- on the id is removed so the key is cve-2024-4577,
+// not cve-cve-2024-4577. The name is at most 63 characters.
+func presenceLabels(perRule []map[string][]string) map[string]string {
+	if len(perRule) == 0 {
+		return nil
+	}
+	counts := map[string]int{}
+	for _, groups := range perRule {
+		seen := map[string]struct{}{}
+		for prefix, values := range groups {
+			for _, value := range values {
+				if value == "" {
+					continue
+				}
+				key, ok := presenceKey(prefix, value)
+				if !ok {
+					continue
+				}
+				if _, dup := seen[key]; dup {
+					continue
+				}
+				seen[key] = struct{}{}
+				counts[key]++
+			}
+		}
+	}
+	labels := map[string]string{}
+	for key, n := range counts {
+		if n == len(perRule) {
+			labels[key] = "true"
+		}
+	}
+	return labels
+}
+
+func presenceKey(prefix, value string) (string, bool) {
+	id := strings.ToLower(value)
+	for _, sep := range []string{"-", "_", "."} {
+		lead := prefix + sep
+		if strings.HasPrefix(id, lead) {
+			id = strings.TrimPrefix(id, lead)
+			break
+		}
+	}
+	if id == "" {
+		return "", false
+	}
+	name, ok := sanitizeLabelValue(prefix + "-" + id)
+	if !ok {
+		return "", false
+	}
+	full := crowdsecMetaPrefix + name
+	if len(validation.IsQualifiedName(full)) > 0 {
+		return "", false
+	}
+	return full, true
 }
 
 // classificationAnnotation is the sorted classification list when it does not
@@ -238,10 +301,10 @@ func classIndex(rules []wafv1alpha1.AppSecRule) (map[string]struct{}, []map[stri
 				clean, ok := sanitizeLabelValue(value)
 				if !ok {
 					fullyKnown = false
-					groups[prefix] = append(groups[prefix], "")
+					groups[prefix] = appendUnique(groups[prefix], "")
 					continue
 				}
-				groups[prefix] = append(groups[prefix], clean)
+				groups[prefix] = appendUnique(groups[prefix], clean)
 			}
 		}
 		perRule[i] = groups
@@ -250,16 +313,60 @@ func classIndex(rules []wafv1alpha1.AppSecRule) (map[string]struct{}, []map[stri
 }
 
 func splitClass(entry string) (string, string, bool) {
-	prefix, value, ok := strings.Cut(entry, ".")
-	if !ok || value == "" {
+	rawPrefix, value, ok := strings.Cut(entry, ".")
+	if !ok || strings.TrimSpace(value) == "" {
 		return "", "", false
 	}
+	prefix := strings.ToLower(strings.TrimSpace(rawPrefix))
+	value = strings.TrimSpace(value)
 	switch prefix {
-	case "attack", "cve", "cwe":
-		return prefix, value, true
+	case "cwe":
+		value = canonicalCWE(value)
+	case "attack", "cve":
 	default:
 		return "", "", false
 	}
+	if value == "" {
+		return "", "", false
+	}
+	return prefix, value, true
+}
+
+// canonicalCWE accepts cwe.CWE-22 and the hub form CWE.22.
+func canonicalCWE(value string) string {
+	lower := strings.ToLower(value)
+	if strings.HasPrefix(lower, "cwe-") || strings.HasPrefix(lower, "cwe_") || strings.HasPrefix(lower, "cwe.") {
+		rest := value[4:]
+		if rest == "" {
+			return ""
+		}
+		return "CWE-" + rest
+	}
+	if isDigits(value) {
+		return "CWE-" + value
+	}
+	return value
+}
+
+func isDigits(value string) bool {
+	if value == "" {
+		return false
+	}
+	for _, r := range value {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+func appendUnique(values []string, value string) []string {
+	for _, existing := range values {
+		if existing == value {
+			return values
+		}
+	}
+	return append(values, value)
 }
 
 func singleClass(perRule []map[string][]string, prefix string) (string, bool) {
