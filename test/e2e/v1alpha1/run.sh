@@ -356,74 +356,55 @@ done
 [[ "$CROSS_CLEAN" == "200" && "$CROSS_HIT" == "403" ]] || die "want cross clean 200 and kwshared 403, got $CROSS_CLEAN $CROSS_HIT"
 kubectl delete wafpolicy cross -n default --wait=true
 
-log "CrowdSec hub collections"
-helm upgrade --install kubewaf-crowdsec "$ROOT/charts/kubewaf-crowdsec" \
-  --namespace default --wait --timeout 10m
-(cd "$ROOT" && go run ./test/e2e/v1alpha1/crowdsecgen -out "$ROOT/bin/crowdsec")
-if ! kubectl wait --for=condition=Ready crowdseccollection --all -n default --timeout=300s; then
-  kubectl get crowdseccollection -n default --no-headers || true
-  die "a CrowdSecCollection was not Ready"
+log "CrowdSecCollection: inline rule, seclang_rules, cross-namespace RuleSet"
+kubectl apply -f "$ROOT/test/e2e/v1alpha1/crowdsec.yaml"
+if ! kubectl wait --for=condition=Ready crowdseccollection/crowdsec-inline -n default --timeout=120s; then
+  kubectl describe crowdseccollection crowdsec-inline -n default || true
+  die "crowdsec-inline was not Ready"
 fi
-cs_fail=""
-cs_policy=""
-cs_clean=""
-while IFS=$'\t' read -r cs_next cs_file cs_method cs_path cs_hdrs cs_body cs_clear; do
-  [[ -z "$cs_file" ]] && continue
-  if [[ "$cs_next" != "$cs_policy" ]]; then
-    if [[ -n "$cs_policy" ]]; then
-      cs_clean="$(probe -H 'User-Agent: kubewaf')"
-      log "crowdsec $cs_policy clean=$cs_clean"
-      [[ "$cs_clean" == "200" ]] || die "crowdsec clean request want 200, got $cs_clean"
-      kubectl delete wafpolicy,ruleset "$cs_policy" -n default --wait=true
-    fi
-    cs_policy="$cs_next"
-    kubectl apply -f "$ROOT/bin/crowdsec/policies/${cs_policy}.yaml"
-    cs_ready=false
-    for _ in $(seq 1 48); do
-      line="$(kubectl get wafpolicy "$cs_policy" -n default -o jsonpath='{range .status.conditions[*]}{.type}={.status}/{.reason} {.message}{" | "}{end}' 2>/dev/null || true)"
-      log "crowdsec $cs_policy $line"
-      if [[ "$line" == *"RulesResolved=True/"* && " $line" == *" Ready=True/"* ]]; then
-        cs_ready=true
-        break
-      fi
-      sleep 5
-    done
-    [[ "$cs_ready" == "true" ]] || die "$cs_policy RulesResolved or Ready was not True"
-  fi
-  args=(-g -sS -o /dev/null -w '%{http_code}' --max-time 20 -H 'Host: www.example.com' -X "$cs_method")
-  if [[ "$cs_clear" == "true" ]]; then
-    args+=(-H 'User-Agent:')
-  fi
-  if [[ -n "$cs_hdrs" ]]; then
-    hdr_text="$(printf '%s' "$cs_hdrs" | base64 -d)"
-    while IFS= read -r hdr_line; do
-      [[ -n "$hdr_line" ]] && args+=(-H "$hdr_line")
-    done <<< "$hdr_text"
-  fi
-  if [[ -n "$cs_body" ]]; then
-    printf '%s' "$cs_body" | base64 -d > "$ROOT/bin/crowdsec-body"
-    args+=(--data-binary @"$ROOT/bin/crowdsec-body")
-  fi
-  cs_code=""
-  for _ in $(seq 1 8); do
-    cs_code="$(curl "${args[@]}" "http://${NODE_IP}:${NODEPORT}${cs_path}" || true)"
-    [[ "$cs_code" == "403" ]] && break
-    sleep 2
-  done
-  log "crowdsec $cs_file $cs_code"
-  if [[ "$cs_code" != "403" ]]; then
-    cs_fail="$cs_file=$cs_code"
+if ! kubectl wait --for=condition=Ready crowdseccollection/crowdsec-native -n waf-shared --timeout=120s; then
+  kubectl describe crowdseccollection crowdsec-native -n waf-shared || true
+  die "crowdsec-native was not Ready"
+fi
+cs_denied=false
+for _ in $(seq 1 36); do
+  line="$(kubectl get wafpolicy crowdsec -n default -o jsonpath='{range .status.conditions[*]}{.type}={.status}/{.reason} {.message}{" | "}{end}' 2>/dev/null || true)"
+  log "crowdsec denied $line"
+  if [[ "$line" == *"RulesResolved=False/RefNotPermitted"* ]]; then
+    cs_denied=true
     break
   fi
-done < "$ROOT/bin/crowdsec/probes.tsv"
-[[ -z "$cs_fail" ]] || die "crowdsec probe $cs_fail"
-if [[ -n "$cs_policy" ]]; then
-  cs_clean="$(probe -H 'User-Agent: kubewaf')"
-  log "crowdsec $cs_policy clean=$cs_clean"
-  [[ "$cs_clean" == "200" ]] || die "crowdsec clean request want 200, got $cs_clean"
-  kubectl delete wafpolicy,ruleset "$cs_policy" -n default --wait=true
-fi
-CS_CLEAN="${cs_clean:-000}"
+  sleep 5
+done
+[[ "$cs_denied" == "true" ]] || die "cross-namespace CrowdSec RuleSet was not RefNotPermitted"
+selector='{"spec":{"allowedNamespaces":{"from":"Selector","selector":{"matchExpressions":[{"key":"kubernetes.io/metadata.name","operator":"In","values":["default"]}]}}}}'
+kubectl patch ruleset crowdsec-shared -n waf-shared --type=merge -p "$selector"
+kubectl patch crowdseccollection crowdsec-native -n waf-shared --type=merge -p "$selector"
+cs_ready=false
+for _ in $(seq 1 48); do
+  line="$(kubectl get wafpolicy crowdsec -n default -o jsonpath='{range .status.conditions[*]}{.type}={.status}/{.reason} {.message}{" | "}{end}' 2>/dev/null || true)"
+  log "crowdsec $line"
+  if [[ "$line" == *"RulesResolved=True/"* && " $line" == *" Ready=True/"* ]]; then
+    cs_ready=true
+    break
+  fi
+  sleep 5
+done
+[[ "$cs_ready" == "true" ]] || die "crowdsec RulesResolved or Ready was not True"
+CS_HIT=""
+CS_NATIVE=""
+CS_CLEAN=""
+for _ in $(seq 1 30); do
+  CS_HIT="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 -H 'Host: www.example.com' \
+    "http://${NODE_IP}:${NODEPORT}/crowdsec-admin" 2>/dev/null || true)"
+  CS_NATIVE="$(probe -H 'User-Agent: kwcrowd')"
+  CS_CLEAN="$(probe -H 'User-Agent: kubewaf')"
+  log "crowdsec path=$CS_HIT native=$CS_NATIVE clean=$CS_CLEAN"
+  [[ "$CS_HIT" == "403" && "$CS_NATIVE" == "403" && "$CS_CLEAN" == "200" ]] && break
+  sleep 5
+done
+[[ "$CS_HIT" == "403" && "$CS_NATIVE" == "403" && "$CS_CLEAN" == "200" ]] || die "crowdsec want path 403, kwcrowd 403, clean 200, got $CS_HIT $CS_NATIVE $CS_CLEAN"
+kubectl delete wafpolicy crowdsec -n default --wait=true
 
 if [[ "${E2E_CRS:-false}" == "true" ]]; then
   log "nightly CRS includes"
@@ -440,4 +421,4 @@ if [[ "${E2E_CRS:-false}" == "true" ]]; then
   [[ "$CRS" == "403" ]] || die "want CRS 403, got $CRS"
 fi
 
-log "PASS clean=$CLEAN sqlmap=$SQLMAP marker=$MARKER after_edit marker=$EDITED_MARKER other=$EDITED_OTHER after_delete=$AFTER_DELETE wafpolicy clean=$PROT_CLEAN sqlmap=$PROT_ATTACK after_delete=$PROT_AFTER cross clean=$CROSS_CLEAN shared=$CROSS_HIT"
+log "PASS clean=$CLEAN sqlmap=$SQLMAP marker=$MARKER after_edit marker=$EDITED_MARKER other=$EDITED_OTHER after_delete=$AFTER_DELETE wafpolicy clean=$PROT_CLEAN sqlmap=$PROT_ATTACK after_delete=$PROT_AFTER cross clean=$CROSS_CLEAN shared=$CROSS_HIT crowdsec path=$CS_HIT native=$CS_NATIVE clean=$CS_CLEAN"

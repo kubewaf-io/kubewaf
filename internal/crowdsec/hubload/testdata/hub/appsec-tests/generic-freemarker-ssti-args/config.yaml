@@ -1,3 +1,0 @@
-appsec-rules:
-- ./appsec-rules/crowdsecurity/generic-freemarker-ssti.yaml
-nuclei_template: generic-freemarker-ssti-args.yaml
