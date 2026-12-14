@@ -1,0 +1,54 @@
+apiVersion: seclang.kubewaf.io/v1alpha1
+kind: SecRule
+metadata:
+  labels:
+    kubewaf.io/crowdsec: crowdsecurity-crs-exclusion-plugin-xenforo
+  name: crowdsecurity-crs-exclusion-plugin-xenforo-9511600
+spec:
+  chain:
+  - actions:
+      disruptive:
+        type: pass
+      nonDisruptive:
+      - type: nolog
+    operator:
+      name: endsWith
+      value: /index.php
+    targets:
+    - name: REQUEST_FILENAME
+    transformations:
+    - none
+  - operator:
+      name: streq
+      value: GET
+    targets:
+    - name: REQUEST_METHOD
+    transformations:
+    - none
+  - operator:
+      name: eq
+      value: "1"
+    targets:
+    - count: true
+      name: ARGS_GET
+    transformations:
+    - none
+  - actions:
+      nonDisruptive:
+      - type: ctl
+        value: ruleRemoveTargetById=942100;ARGS_NAMES
+      - type: ctl
+        value: ruleRemoveTargetById=942230;ARGS_NAMES
+    operator:
+      name: rx
+      value: /index.php?threads/.*.d+/$
+    targets:
+    - name: REQUEST_URI
+    transformations:
+    - none
+  metadata:
+    id: 9511600
+    phase: 1
+    version: xenforo-rule-exclusions-plugin/1.0.0
+  order: 100
+  placement: BeforeCRS

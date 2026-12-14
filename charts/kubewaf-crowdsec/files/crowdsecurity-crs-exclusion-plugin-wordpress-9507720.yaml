@@ -1,0 +1,101 @@
+apiVersion: seclang.kubewaf.io/v1alpha1
+kind: SecRule
+metadata:
+  labels:
+    kubewaf.io/crowdsec: crowdsecurity-crs-exclusion-plugin-wordpress
+  name: crowdsecurity-crs-exclusion-plugin-wordpress-9507720
+spec:
+  chain:
+  - actions:
+      disruptive:
+        type: pass
+      nonDisruptive:
+      - type: nolog
+    operator:
+      name: endsWith
+      value: /wp-admin/nav-menus.php
+    targets:
+    - name: REQUEST_FILENAME
+    transformations:
+    - none
+  - operator:
+      name: rx
+      value: ^(?:update|edit)$
+    targets:
+    - name: ARGS
+      selector: action
+    transformations:
+    - none
+  - actions:
+      nonDisruptive:
+      - type: ctl
+        value: ruleRemoveTargetById=920273;ARGS
+      - type: ctl
+        value: ruleRemoveTargetById=931130;ARGS
+      - type: ctl
+        value: ruleRemoveTargetById=932150;ARGS
+      - type: ctl
+        value: ruleRemoveTargetById=932200;ARGS
+      - type: ctl
+        value: ruleRemoveTargetById=941130;ARGS
+      - type: ctl
+        value: ruleRemoveTargetById=942100;ARGS
+      - type: ctl
+        value: ruleRemoveTargetById=920273;ARGS_NAMES
+      - type: ctl
+        value: ruleRemoveTargetById=921220;ARGS_NAMES
+      - type: ctl
+        value: ruleRemoveTargetById=942432;ARGS_NAMES
+      - type: ctl
+        value: ruleRemoveTargetById=942460;ARGS:menu-name
+      - type: ctl
+        value: ruleRemoveTargetById=932240;ARGS:nav-menu-data
+      - type: ctl
+        value: ruleRemoveTargetById=941330;ARGS:nav-menu-data
+      - type: ctl
+        value: ruleRemoveTargetById=941340;ARGS:nav-menu-data
+      - type: ctl
+        value: ruleRemoveTargetById=942200;ARGS:nav-menu-data
+      - type: ctl
+        value: ruleRemoveTargetById=942260;ARGS:nav-menu-data
+      - type: ctl
+        value: ruleRemoveTargetById=942330;ARGS:nav-menu-data
+      - type: ctl
+        value: ruleRemoveTargetById=942340;ARGS:nav-menu-data
+      - type: ctl
+        value: ruleRemoveTargetById=942370;ARGS:nav-menu-data
+      - type: ctl
+        value: ruleRemoveTargetById=942430;ARGS:nav-menu-data
+      - type: ctl
+        value: ruleRemoveTargetById=942431;ARGS:nav-menu-data
+      - type: ctl
+        value: ruleRemoveTargetById=942432;ARGS:nav-menu-data
+      - type: ctl
+        value: ruleRemoveTargetById=942460;ARGS:nav-menu-data
+      - type: ctl
+        value: ruleRemoveTargetById=942490;ARGS:nav-menu-data
+      - type: ctl
+        value: ruleRemoveTargetById=942520;ARGS:nav-menu-data
+      - type: ctl
+        value: ruleRemoveTargetById=920272;REQUEST_BODY
+      - type: ctl
+        value: ruleRemoveTargetById=920273;REQUEST_BODY
+      - type: ctl
+        value: ruleRemoveTargetById=921180;TX:paramcounter_ARGS_NAMES:action
+      - type: ctl
+        value: ruleRemoveTargetById=921180;TX:paramcounter_ARGS_NAMES:menu
+    operator:
+      name: le
+      value: "2"
+    targets:
+    - count: true
+      name: ARGS
+      selector: action
+    transformations:
+    - none
+  metadata:
+    id: 9507720
+    phase: 2
+    version: wordpress-rule-exclusions-plugin/1.1.0
+  order: 100
+  placement: BeforeCRS

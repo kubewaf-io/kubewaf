@@ -1,0 +1,48 @@
+apiVersion: seclang.kubewaf.io/v1alpha1
+kind: SecRule
+metadata:
+  labels:
+    kubewaf.io/crowdsec: crowdsecurity-crs-exclusion-plugin-nextcloud
+  name: crowdsecurity-crs-exclusion-plugin-nextcloud-9508703
+spec:
+  chain:
+  - actions:
+      disruptive:
+        type: pass
+      nonDisruptive:
+      - type: nolog
+      - type: ctl
+        value: ruleRemoveTargetById=921151;ARGS_GET:devicePublicKey
+      - type: ctl
+        value: ruleRemoveTargetById=920272;ARGS:devicePublicKey
+      - type: ctl
+        value: ruleRemoveTargetById=920273;ARGS:devicePublicKey
+      - type: ctl
+        value: ruleRemoveTargetById=942430;ARGS:devicePublicKey
+      - type: ctl
+        value: ruleRemoveTargetById=942431;ARGS:devicePublicKey
+      - type: ctl
+        value: ruleRemoveTargetById=942432;ARGS:devicePublicKey
+      - type: ctl
+        value: ruleRemoveTargetById=942440;ARGS:devicePublicKey
+      - type: ctl
+        value: ruleRemoveTargetById=942460;ARGS:devicePublicKey
+      - type: ctl
+        value: ruleRemoveTargetById=920273;ARGS:proxyServer
+      - type: ctl
+        value: ruleRemoveTargetById=931130;ARGS:proxyServer
+      - type: ctl
+        value: ruleRemoveTargetById=920272;REQUEST_URI
+    operator:
+      name: rx
+      value: /ocs/v[0-9.]+.php/apps/notifications/api/v[0-9.]+/push$
+    targets:
+    - name: REQUEST_FILENAME
+    transformations:
+    - none
+  metadata:
+    id: 9508703
+    phase: 1
+    version: nextcloud-rule-exclusions-plugin/1.8.1
+  order: 100
+  placement: BeforeCRS

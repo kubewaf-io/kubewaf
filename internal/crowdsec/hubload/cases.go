@@ -19,8 +19,10 @@ package hubload
 import (
 	"fmt"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 
 	wafv1alpha1 "github.com/kubewaf-io/kubewaf/api/waf/v1alpha1"
@@ -33,7 +35,6 @@ import (
 const HubCommit = "f94a27a76ee230cadce04a294a6f048fa0910b54"
 
 const (
-	skipFiles      = "seclang_files_rules names files this operator does not load"
 	skipData       = "data files only, no SecLang to match"
 	skipNoDeny     = "translated SecLang does not deny"
 	skipPlain      = "matches a plain GET /"
@@ -59,50 +60,68 @@ type Case struct {
 
 // Load classifies every vendored hub appsec rule.
 func Load() ([]Case, error) {
-	cols, err := cscconvert.Convert([]string{rulesDir()}, cscconvert.Options{
+	out, err := cscconvert.Convert([]string{rulesDir()}, cscconvert.Options{
 		AllowedNamespaces: wafv1alpha1.AllowedNamespaces{From: wafv1alpha1.NamespacesFromSame},
+		DataDir:           dataDir(),
 	})
 	if err != nil {
 		return nil, err
+	}
+	byFile := map[string]wafv1alpha1.CrowdSecCollection{}
+	for i := range out.Collections {
+		col := out.Collections[i]
+		if len(col.Spec.AppsecRules) != 1 {
+			return nil, fmt.Errorf("%s: expected one appsec rule", col.Name)
+		}
+		byFile[fileFor(col.Spec.AppsecRules[0].Name)] = col
 	}
 	tests, err := indexTests()
 	if err != nil {
 		return nil, err
 	}
 	var cases []Case
-	for _, col := range cols {
-		if len(col.Spec.AppsecRules) != 1 {
-			return nil, fmt.Errorf("%s: expected one appsec rule", col.Name)
+	for _, src := range out.Sources {
+		col := byFile[src.File]
+		if col.Name == "" {
+			col.Name = src.DNS
 		}
-		file := fileFor(col.Spec.AppsecRules[0].Name)
-		c := Case{File: file, Collection: col, Install: true}
-		text, ids, reason := translate(col.Spec)
+		c := Case{File: src.File, Collection: col, Install: true}
+		text, ids, reason := "", []uint32(nil), ""
+		if col.Name != "" {
+			text, ids, reason = translate(col.Spec)
+		}
+		if src.SecLang != "" {
+			if text != "" {
+				text += "\n"
+			}
+			text += src.SecLang
+			ids = append(ids, ruleIDs(src.SecLang)...)
+		}
 		c.Text, c.IDs = text, ids
-		if reason != "" {
+		switch {
+		case src.Skip != "" && strings.TrimSpace(text) == "":
+			c.Skip = src.Skip
+			c.Install = false
+		case reason != "":
 			c.Skip = reason
 			c.Install = false
-			cases = append(cases, c)
-			continue
-		}
-		if strings.TrimSpace(text) == "" {
+		case strings.TrimSpace(text) == "":
 			c.Skip = skipData
-			cases = append(cases, c)
-			continue
-		}
-		if !denies(text) {
+			c.Install = false
+		case !denies(text):
 			c.Skip = skipNoDeny
-			cases = append(cases, c)
-			continue
-		}
-		if matches(text, plainGet()) {
+		case matches(text, plainGet()):
 			c.Skip = skipPlain
 			c.Install = false
-			cases = append(cases, c)
-			continue
-		}
-		c.Probe = firstProbe(text, col.Spec.AppsecRules[0], tests[file])
-		if c.Probe == nil {
-			c.Skip = skipNoProbe
+		default:
+			rule := wafv1alpha1.AppSecRule{Name: src.Name}
+			if len(col.Spec.AppsecRules) == 1 {
+				rule = col.Spec.AppsecRules[0]
+			}
+			c.Probe = firstProbe(text, rule, tests[src.File])
+			if c.Probe == nil {
+				c.Skip = skipNoProbe
+			}
 		}
 		cases = append(cases, c)
 	}
@@ -164,11 +183,25 @@ func translate(spec wafv1alpha1.CrowdSecCollectionSpec) (string, []uint32, strin
 	return text, ids, ""
 }
 
+func dataDir() string {
+	return filepath.Join(filepath.Dir(rulesDir()), "..", "..", "hub-data")
+}
+
+func ruleIDs(text string) []uint32 {
+	var ids []uint32
+	for _, m := range regexp.MustCompile(`\bid:(\d+)`).FindAllStringSubmatch(text, -1) {
+		n, err := strconv.ParseUint(m[1], 10, 32)
+		if err != nil {
+			continue
+		}
+		ids = append(ids, uint32(n))
+	}
+	return ids
+}
+
 func skipReason(err error) string {
 	msg := err.Error()
 	switch {
-	case strings.Contains(msg, "seclang_files_rules"):
-		return skipFiles
 	case strings.Contains(msg, "reserved"):
 		return skipReserved
 	case strings.Contains(msg, "disallowed"):

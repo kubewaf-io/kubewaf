@@ -1,0 +1,49 @@
+apiVersion: seclang.kubewaf.io/v1alpha1
+kind: SecRule
+metadata:
+  labels:
+    kubewaf.io/crowdsec: crowdsecurity-crs-exclusion-plugin-nextcloud
+  name: crowdsecurity-crs-exclusion-plugin-nextcloud-9508330
+spec:
+  chain:
+  - actions:
+      disruptive:
+        type: pass
+      nonDisruptive:
+      - type: nolog
+      - type: ctl
+        value: ruleRemoveTargetById=920272;REQUEST_BODY
+      - type: ctl
+        value: ruleRemoveTargetById=920273;REQUEST_BODY
+      - type: ctl
+        value: ruleRemoveTargetById=942430;XML
+      - type: ctl
+        value: ruleRemoveTargetById=942431;XML
+      - type: ctl
+        value: ruleRemoveTargetById=942432;XML
+      - type: ctl
+        value: ruleRemoveTargetById=942440;XML
+      - type: ctl
+        value: ruleRemoveTargetById=942430;XML:/*
+      - type: ctl
+        value: ruleRemoveTargetById=942431;XML:/*
+      - type: ctl
+        value: ruleRemoveTargetById=942432;XML:/*
+      - type: ctl
+        value: ruleRemoveTargetById=942440;XML:/*
+      - type: setvar
+        value: tx.allowed_request_content_type=%{tx.allowed_request_content_type}
+          |text/calendar|
+    operator:
+      name: rx
+      value: /remote.php/(?:cal)?dav/calendars/[^/]+/[^/]+(?:/|/[^/]+.ics)?$
+    targets:
+    - name: REQUEST_FILENAME
+    transformations:
+    - none
+  metadata:
+    id: 9508330
+    phase: 1
+    version: nextcloud-rule-exclusions-plugin/1.8.1
+  order: 100
+  placement: BeforeCRS

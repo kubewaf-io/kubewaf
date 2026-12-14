@@ -144,54 +144,6 @@ spec:
                 items:
                   description: AppSecRule is one appsec-rules/*.yaml document.
                   properties:
-                    data:
-                      description: Data lists external files. source_url is not fetched.
-                      items:
-                        description: |-
-                          AppSecData is one data file entry. Fields match enrichment.DataProvider.
-                          source_url is not downloaded.
-                        properties:
-                          cache:
-                            description: Cache is the regexp cache flag.
-                            type: boolean
-                          dest_file:
-                            description: DestFile is the data-directory filename (yaml
-                              dest_file).
-                            maxLength: 256
-                            minLength: 1
-                            type: string
-                          size:
-                            description: Size is the cache size.
-                            format: int32
-                            minimum: 0
-                            type: integer
-                          source_url:
-                            description: SourceURL is where cscli would fetch the
-                              file.
-                            maxLength: 2048
-                            type: string
-                          strategy:
-                            description: Strategy is the cache strategy.
-                            maxLength: 64
-                            type: string
-                          ttl:
-                            description: TTL is a Go duration string, for example
-                              1h.
-                            maxLength: 32
-                            type: string
-                          type:
-                            description: Type is how CrowdSec reads the file.
-                            enum:
-                            - modsec
-                            - regex
-                            - string
-                            - bots
-                            type: string
-                        required:
-                        - dest_file
-                        type: object
-                      maxItems: 32
-                      type: array
                     debug:
                       description: Debug is the AppSec rule debug flag.
                       type: boolean
@@ -404,15 +356,6 @@ spec:
                             maxItems: 16
                             type: array
                         type: object
-                      maxItems: 64
-                      type: array
-                    seclang_files_rules:
-                      description: SecLangFilesRules names files in the CrowdSec data
-                        directory. A non-empty list is not Ready.
-                      items:
-                        maxLength: 512
-                        minLength: 1
-                        type: string
                       maxItems: 64
                       type: array
                     seclang_rules:

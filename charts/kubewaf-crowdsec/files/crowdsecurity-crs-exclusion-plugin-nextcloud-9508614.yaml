@@ -1,0 +1,68 @@
+apiVersion: seclang.kubewaf.io/v1alpha1
+kind: SecRule
+metadata:
+  labels:
+    kubewaf.io/crowdsec: crowdsecurity-crs-exclusion-plugin-nextcloud
+  name: crowdsecurity-crs-exclusion-plugin-nextcloud-9508614
+spec:
+  chain:
+  - actions:
+      disruptive:
+        type: pass
+      nonDisruptive:
+      - type: nolog
+      - type: ctl
+        value: ruleRemoveTargetById=920273;ARGS:configValue
+      - type: ctl
+        value: ruleRemoveTargetById=932240;ARGS:configValue
+      - type: ctl
+        value: ruleRemoveTargetById=942200;ARGS:configValue
+      - type: ctl
+        value: ruleRemoveTargetById=942430;ARGS:configValue
+      - type: ctl
+        value: ruleRemoveTargetById=942431;ARGS:configValue
+      - type: ctl
+        value: ruleRemoveTargetById=942432;ARGS:configValue
+      - type: ctl
+        value: ruleRemoveTargetById=942340;ARGS:configValue
+      - type: ctl
+        value: ruleRemoveTargetById=942370;ARGS:configValue
+      - type: ctl
+        value: ruleRemoveTargetById=942460;ARGS:configValue
+      - type: ctl
+        value: ruleRemoveTargetById=942490;ARGS:configValue
+      - type: ctl
+        value: ruleRemoveTargetById=920273;ARGS:json.configValue
+      - type: ctl
+        value: ruleRemoveTargetById=932240;ARGS:json.configValue
+      - type: ctl
+        value: ruleRemoveTargetById=942200;ARGS:json.configValue
+      - type: ctl
+        value: ruleRemoveTargetById=942430;ARGS:json.configValue
+      - type: ctl
+        value: ruleRemoveTargetById=942431;ARGS:json.configValue
+      - type: ctl
+        value: ruleRemoveTargetById=942432;ARGS:json.configValue
+      - type: ctl
+        value: ruleRemoveTargetById=942340;ARGS:json.configValue
+      - type: ctl
+        value: ruleRemoveTargetById=942370;ARGS:json.configValue
+      - type: ctl
+        value: ruleRemoveTargetById=942460;ARGS:json.configValue
+      - type: ctl
+        value: ruleRemoveTargetById=942490;ARGS:json.configValue
+      - type: ctl
+        value: ruleRemoveTargetById=920273;REQUEST_BODY
+    operator:
+      name: rx
+      value: /ocs/v[0-9.]+.php/apps/provisioning_api/api/v[0-9.]+/config/users/core/apporder$
+    targets:
+    - name: REQUEST_FILENAME
+    transformations:
+    - none
+  metadata:
+    id: 9508614
+    phase: 1
+    version: nextcloud-rule-exclusions-plugin/1.8.1
+  order: 100
+  placement: BeforeCRS

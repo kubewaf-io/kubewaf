@@ -1,0 +1,31 @@
+apiVersion: seclang.kubewaf.io/v1alpha1
+kind: SecRule
+metadata:
+  labels:
+    kubewaf.io/crowdsec: crowdsecurity-crs-exclusion-plugin-dokuwiki
+  name: crowdsecurity-crs-exclusion-plugin-dokuwiki-9509310
+spec:
+  chain:
+  - actions:
+      disruptive:
+        type: pass
+      flow:
+      - type: skipAfter
+        value: END-DOKUWIKI-ADMIN
+      nonDisruptive:
+      - type: nolog
+    operator:
+      name: streq
+      negate: true
+      value: admin
+    targets:
+    - name: ARGS
+      selector: do
+    transformations:
+    - none
+  metadata:
+    id: 9509310
+    phase: 2
+    version: dokuwiki-rule-exclusions-plugin/1.0.0
+  order: 100
+  placement: BeforeCRS

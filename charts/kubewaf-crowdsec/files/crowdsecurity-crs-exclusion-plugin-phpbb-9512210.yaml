@@ -1,0 +1,55 @@
+apiVersion: seclang.kubewaf.io/v1alpha1
+kind: SecRule
+metadata:
+  labels:
+    kubewaf.io/crowdsec: crowdsecurity-crs-exclusion-plugin-phpbb
+  name: crowdsecurity-crs-exclusion-plugin-phpbb-9512210
+spec:
+  chain:
+  - actions:
+      disruptive:
+        type: pass
+      nonDisruptive:
+      - type: nolog
+    operator:
+      name: endsWith
+      value: /adm/index.php
+    targets:
+    - name: REQUEST_FILENAME
+    transformations:
+    - none
+  - operator:
+      name: streq
+      value: bbcodes
+    targets:
+    - name: ARGS
+      selector: mode
+    transformations:
+    - none
+  - actions:
+      nonDisruptive:
+      - type: ctl
+        value: ruleRemoveTargetById=941100;ARGS:bbcode_tpl
+      - type: ctl
+        value: ruleRemoveTargetById=941110;ARGS:bbcode_tpl
+      - type: ctl
+        value: ruleRemoveTargetById=941160;ARGS:bbcode_tpl
+      - type: ctl
+        value: ruleRemoveTargetById=941180;ARGS:bbcode_tpl
+      - type: ctl
+        value: ruleRemoveTargetById=942230;ARGS:bbcode_tpl
+    operator:
+      name: eq
+      value: "1"
+    targets:
+    - count: true
+      name: ARGS
+      selector: mode
+    transformations:
+    - none
+  metadata:
+    id: 9512210
+    phase: 2
+    version: phpbb-rule-exclusions-plugin/1.0.0
+  order: 100
+  placement: BeforeCRS

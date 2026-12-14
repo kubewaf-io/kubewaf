@@ -1,0 +1,26 @@
+apiVersion: seclang.kubewaf.io/v1alpha1
+kind: SecRule
+metadata:
+  labels:
+    kubewaf.io/crowdsec: crowdsecurity-crs-exclusion-plugin-phpmyadmin
+  name: crowdsecurity-crs-exclusion-plugin-phpmyadmin-9513099
+spec:
+  chain:
+  - actions:
+      disruptive:
+        type: pass
+      nonDisruptive:
+      - type: nolog
+      - type: ctl
+        value: ruleRemoveById=9513100-9513999
+    operator:
+      name: eq
+      value: "0"
+    targets:
+    - name: TX
+      selector: phpmyadmin-rule-exclusions-plugin_enabled
+  metadata:
+    id: 9513099
+    phase: 1
+  order: 100
+  placement: BeforeCRS

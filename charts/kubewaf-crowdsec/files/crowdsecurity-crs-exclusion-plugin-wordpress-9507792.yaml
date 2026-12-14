@@ -1,0 +1,37 @@
+apiVersion: seclang.kubewaf.io/v1alpha1
+kind: SecRule
+metadata:
+  labels:
+    kubewaf.io/crowdsec: crowdsecurity-crs-exclusion-plugin-wordpress
+  name: crowdsecurity-crs-exclusion-plugin-wordpress-9507792
+spec:
+  chain:
+  - actions:
+      disruptive:
+        type: pass
+      nonDisruptive:
+      - type: nolog
+    operator:
+      name: rx
+      value: /wp-admin/(?:plugin|theme)-editor.php$
+    targets:
+    - name: REQUEST_FILENAME
+    transformations:
+    - none
+  - actions:
+      nonDisruptive:
+      - type: ctl
+        value: ruleRemoveByTag=OWASP_CRS/DATA-LEAKAGES-PHP
+    operator:
+      name: streq
+      value: GET
+    targets:
+    - name: REQUEST_METHOD
+    transformations:
+    - none
+  metadata:
+    id: 9507792
+    phase: 1
+    version: wordpress-rule-exclusions-plugin/1.1.0
+  order: 100
+  placement: BeforeCRS

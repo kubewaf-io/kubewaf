@@ -359,6 +359,7 @@ helm-docs: helm-doc
 .PHONY: crowdsec-chart
 crowdsec-chart: ## Regenerate charts/kubewaf-crowdsec from the vendored hub rules.
 	go run ./cmd/csc-convert --allowed-namespaces Same --output charts/kubewaf-crowdsec/files \
+		--data-dir internal/crowdsec/hubload/testdata/hub-data \
 		internal/crowdsec/hubload/testdata/hub/appsec-rules/crowdsecurity
 	go run ./test/e2e/v1alpha1/crowdsecgen -skip charts/kubewaf-crowdsec/skip.txt
 

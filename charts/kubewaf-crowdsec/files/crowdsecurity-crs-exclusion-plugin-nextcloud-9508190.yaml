@@ -1,0 +1,30 @@
+apiVersion: seclang.kubewaf.io/v1alpha1
+kind: SecRule
+metadata:
+  labels:
+    kubewaf.io/crowdsec: crowdsecurity-crs-exclusion-plugin-nextcloud
+  name: crowdsecurity-crs-exclusion-plugin-nextcloud-9508190
+spec:
+  chain:
+  - actions:
+      disruptive:
+        type: pass
+      nonDisruptive:
+      - type: nolog
+      - type: setvar
+        value: tx.allowed_methods=%{tx.allowed_methods} |PUT| |PATCH| |CHECKOUT| |COPY|
+          |DELETE| |LOCK| |MERGE| |MKACTIVITY| |MKCALENDAR| |MKCOL| |MOVE| |PROPFIND|
+          |PROPPATCH| |SEARCH| |UNLOCK| |REPORT| |TRACE| |jsonp|
+    operator:
+      name: rx
+      value: /(?:remote.php|index.php/|public.php/|apps/|ocs/|.well-known/|settings/|avatar$)
+    targets:
+    - name: REQUEST_FILENAME
+    transformations:
+    - none
+  metadata:
+    id: 9508190
+    phase: 1
+    version: nextcloud-rule-exclusions-plugin/1.8.1
+  order: 100
+  placement: BeforeCRS

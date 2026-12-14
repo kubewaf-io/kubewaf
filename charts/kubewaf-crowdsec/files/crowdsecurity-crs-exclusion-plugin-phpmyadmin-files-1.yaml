@@ -1,0 +1,188 @@
+apiVersion: waf.kubewaf.io/v1alpha1
+kind: RuleSet
+metadata:
+  name: crowdsecurity-crs-exclusion-plugin-phpmyadmin-files-1
+spec:
+  allowedNamespaces:
+    from: Same
+  ruleRefs:
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-phpmyadmin-9513099
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-phpmyadmin-9513100
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-phpmyadmin-9513101
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-phpmyadmin-9513110
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-phpmyadmin-9513120
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-phpmyadmin-9513200
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-phpmyadmin-9513201
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-phpmyadmin-9513210
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-phpmyadmin-9513230
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-phpmyadmin-9513240
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-phpmyadmin-9513250
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-phpmyadmin-9513270
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-phpmyadmin-9513280
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-phpmyadmin-9513300
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-phpmyadmin-9513310
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-phpmyadmin-9513320
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-phpmyadmin-9513330
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-phpmyadmin-9513340
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-phpmyadmin-9513350
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-phpmyadmin-9513360
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-phpmyadmin-9513370
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-phpmyadmin-9513380
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-phpmyadmin-9513390
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-phpmyadmin-9513400
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-phpmyadmin-9513410
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-phpmyadmin-9513420
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-phpmyadmin-9513430
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-phpmyadmin-9513610
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-phpmyadmin-9513611
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-phpmyadmin-9513615
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-phpmyadmin-9513620
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-phpmyadmin-9513640
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-phpmyadmin-9513650
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-phpmyadmin-9513660
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-phpmyadmin-9513680
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-phpmyadmin-9513690
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-phpmyadmin-9513710
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-phpmyadmin-9513720
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-phpmyadmin-9513730
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-phpmyadmin-9513740
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-phpmyadmin-9513750
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-phpmyadmin-9513760
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-phpmyadmin-9513770
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-phpmyadmin-9513780
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-phpmyadmin-9513790
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-phpmyadmin-9513800
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-phpmyadmin-9513810
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-phpmyadmin-9513820
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-phpmyadmin-9513830
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-phpmyadmin-9513840
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-phpmyadmin-9513850
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-phpmyadmin-9513860
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-phpmyadmin-9513870
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-phpmyadmin-9513880
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-phpmyadmin-9513890
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-phpmyadmin-9513900
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-phpmyadmin-9513910
+  - group: seclang.kubewaf.io
+    kind: SecRule
+    name: crowdsecurity-crs-exclusion-plugin-phpmyadmin-9513920
+  - group: seclang.kubewaf.io
+    kind: SecAction
+    name: crowdsecurity-crs-exclusion-plugin-phpmyadmin-9513600
+  - group: seclang.kubewaf.io
+    kind: SecAction
+    name: crowdsecurity-crs-exclusion-plugin-phpmyadmin-9513601

@@ -1,0 +1,44 @@
+apiVersion: seclang.kubewaf.io/v1alpha1
+kind: SecRule
+metadata:
+  labels:
+    kubewaf.io/crowdsec: crowdsecurity-crs-exclusion-plugin-nextcloud
+  name: crowdsecurity-crs-exclusion-plugin-nextcloud-9508240
+spec:
+  chain:
+  - actions:
+      disruptive:
+        type: pass
+      nonDisruptive:
+      - type: nolog
+      - type: ctl
+        value: ruleRemoveTargetById=920273;ARGS:json.url
+      - type: ctl
+        value: ruleRemoveTargetById=931130;ARGS:json.url
+      - type: ctl
+        value: ruleRemoveTargetById=942432;ARGS:json.url
+      - type: ctl
+        value: ruleRemoveTargetById=920273;ARGS:url
+      - type: ctl
+        value: ruleRemoveTargetById=931130;ARGS:url
+      - type: ctl
+        value: ruleRemoveTargetById=942432;ARGS:url
+      - type: ctl
+        value: ruleRemoveTargetById=932350;ARGS_NAMES:id
+      - type: ctl
+        value: ruleRemoveTargetById=932350;ARGS_NAMES:json.id
+      - type: ctl
+        value: ruleRemoveTargetById=920273;REQUEST_BODY
+    operator:
+      name: rx
+      value: /ocs/v[0-9.].php/apps/external/api/v[0-9.]+/sites(?:/[0-9]+)?$
+    targets:
+    - name: REQUEST_FILENAME
+    transformations:
+    - none
+  metadata:
+    id: 9508240
+    phase: 1
+    version: nextcloud-rule-exclusions-plugin/1.8.1
+  order: 100
+  placement: BeforeCRS

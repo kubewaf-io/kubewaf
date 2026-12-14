@@ -1,0 +1,83 @@
+apiVersion: seclang.kubewaf.io/v1alpha1
+kind: SecRule
+metadata:
+  labels:
+    kubewaf.io/crowdsec: crowdsecurity-crs-exclusion-plugin-nextcloud
+  name: crowdsecurity-crs-exclusion-plugin-nextcloud-9508114
+spec:
+  chain:
+  - actions:
+      disruptive:
+        type: pass
+      nonDisruptive:
+      - type: nolog
+    operator:
+      name: rx
+      value: /(?:remote.php/(?:dav/bulk$|dav/files/|dav/uploads/(?:[^/]+/?){3}|webdav/|dav/webdav)|public.php/(?:dav/files|webdav/))
+    targets:
+    - name: REQUEST_FILENAME
+    transformations:
+    - none
+  - actions:
+      nonDisruptive:
+      - type: ctl
+        value: ruleRemoveById=920240
+      - type: ctl
+        value: ruleRemoveById=920340
+      - type: ctl
+        value: ruleRemoveById=920341
+      - type: ctl
+        value: ruleRemoveById=920420
+      - type: ctl
+        value: ruleRemoveById=920640
+      - type: ctl
+        value: ruleRemoveById=921422
+      - type: ctl
+        value: ruleRemoveById=9508193
+      - type: ctl
+        value: ruleRemoveTargetById=920274;REQUEST_HEADERS:upload-complete
+      - type: ctl
+        value: ruleRemoveTargetById=920260;REQUEST_BODY
+      - type: ctl
+        value: ruleRemoveTargetById=920272;REQUEST_BODY
+      - type: ctl
+        value: ruleRemoveTargetById=920273;REQUEST_BODY
+      - type: ctl
+        value: ruleRemoveTargetById=921110;REQUEST_BODY
+      - type: ctl
+        value: ruleRemoveTargetById=931110;REQUEST_BODY
+      - type: ctl
+        value: ruleRemoveTargetById=934210;REQUEST_BODY
+      - type: ctl
+        value: ruleRemoveTargetById=944100;REQUEST_BODY
+      - type: ctl
+        value: ruleRemoveTargetById=944110;REQUEST_BODY
+      - type: ctl
+        value: ruleRemoveTargetById=944120;REQUEST_BODY
+      - type: ctl
+        value: ruleRemoveTargetById=944130;REQUEST_BODY
+      - type: ctl
+        value: ruleRemoveTargetById=944200;REQUEST_BODY
+      - type: ctl
+        value: ruleRemoveTargetById=944210;REQUEST_BODY
+      - type: ctl
+        value: ruleRemoveTargetById=944240;REQUEST_BODY
+      - type: ctl
+        value: ruleRemoveTargetById=944250;REQUEST_BODY
+      - type: ctl
+        value: ruleRemoveTargetById=944260;REQUEST_BODY
+      - type: setvar
+        value: tx.enforce_bodyproc_urlencoded=0
+    operator:
+      name: pm
+      value: POST PUT
+    targets:
+    - name: REQUEST_METHOD
+    transformations:
+    - none
+  metadata:
+    id: 9508114
+    phase: 1
+    version: nextcloud-rule-exclusions-plugin/1.8.1
+  order: 100
+  placement: BeforeCRS

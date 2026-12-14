@@ -1,0 +1,26 @@
+apiVersion: seclang.kubewaf.io/v1alpha1
+kind: SecRule
+metadata:
+  labels:
+    kubewaf.io/crowdsec: crowdsecurity-crs-exclusion-plugin-drupal
+  name: crowdsecurity-crs-exclusion-plugin-drupal-9506122
+spec:
+  chain:
+  - actions:
+      disruptive:
+        type: pass
+      nonDisruptive:
+      - type: nolog
+      - type: ctl
+        value: ruleRemoveById=942430
+    operator:
+      name: contains
+      value: /admin/config/
+    targets:
+    - name: REQUEST_FILENAME
+  metadata:
+    id: 9506122
+    phase: 1
+    version: drupal-rule-exclusions-plugin/1.0.0
+  order: 100
+  placement: BeforeCRS

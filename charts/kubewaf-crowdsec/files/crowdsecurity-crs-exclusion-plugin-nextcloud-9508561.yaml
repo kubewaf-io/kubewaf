@@ -1,0 +1,46 @@
+apiVersion: seclang.kubewaf.io/v1alpha1
+kind: SecRule
+metadata:
+  labels:
+    kubewaf.io/crowdsec: crowdsecurity-crs-exclusion-plugin-nextcloud
+  name: crowdsecurity-crs-exclusion-plugin-nextcloud-9508561
+spec:
+  chain:
+  - actions:
+      disruptive:
+        type: pass
+      nonDisruptive:
+      - type: nolog
+    operator:
+      name: beginsWith
+      value: COOLWSD HTTP Agent
+    targets:
+    - name: REQUEST_HEADERS
+      selector: User-Agent
+    transformations:
+    - none
+  - actions:
+      nonDisruptive:
+      - type: ctl
+        value: ruleRemoveTargetById=920273;ARGS:json.recentColor
+      - type: ctl
+        value: ruleRemoveTargetById=942200;ARGS:json.recentColor
+      - type: ctl
+        value: ruleRemoveTargetById=942430;ARGS:json.recentColor
+      - type: ctl
+        value: ruleRemoveTargetById=942431;ARGS:json.recentColor
+      - type: ctl
+        value: ruleRemoveTargetById=942432;ARGS:json.recentColor
+    operator:
+      name: endsWith
+      value: /index.php/apps/richdocuments/wopi/settings/upload
+    targets:
+    - name: REQUEST_FILENAME
+    transformations:
+    - none
+  metadata:
+    id: 9508561
+    phase: 1
+    version: nextcloud-rule-exclusions-plugin/1.8.1
+  order: 100
+  placement: BeforeCRS

@@ -1,0 +1,26 @@
+apiVersion: seclang.kubewaf.io/v1alpha1
+kind: SecRule
+metadata:
+  labels:
+    kubewaf.io/crowdsec: crowdsecurity-crs-exclusion-plugin-phpbb
+  name: crowdsecurity-crs-exclusion-plugin-phpbb-9512099
+spec:
+  chain:
+  - actions:
+      disruptive:
+        type: pass
+      nonDisruptive:
+      - type: nolog
+      - type: ctl
+        value: ruleRemoveById=9512100-9512999
+    operator:
+      name: eq
+      value: "0"
+    targets:
+    - name: TX
+      selector: phpbb-rule-exclusions-plugin_enabled
+  metadata:
+    id: 9512099
+    phase: 1
+  order: 100
+  placement: BeforeCRS

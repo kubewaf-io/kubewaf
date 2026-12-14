@@ -20,6 +20,8 @@ import (
 	"bytes"
 	"encoding/base64"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 
 	wafv1alpha1 "github.com/kubewaf-io/kubewaf/api/waf/v1alpha1"
@@ -28,6 +30,8 @@ import (
 	"sigs.k8s.io/yaml"
 )
 
+// rulesetBatch stays under RuleSet's 64 refs and the resolver's 128-object walk.
+// One WAFPolicy names one RuleSet, so the walk is the RuleSet plus these collections.
 const rulesetBatch = 60
 
 // SkipFile lists collections that must not be applied, one "name reason" line.
@@ -43,18 +47,33 @@ func SkipFile(cases []Case) string {
 	return b.String()
 }
 
-// Probes is TSV: file, method, path, header b64, body b64, clear-ua.
+// Probes is TSV: policy, file, method, path, header b64, body b64, clear-ua.
 func Probes(cases []Case) string {
+	policy := policyFor(cases)
 	var b strings.Builder
 	for _, c := range cases {
-		if c.Probe == nil || c.Skip != "" {
+		if c.Probe == nil || c.Skip != "" || c.Collection.Name == "" {
 			continue
 		}
-		fmt.Fprintf(&b, "%s\t%s\t%s\t%s\t%s\t%t\n",
-			c.File, c.Probe.Method, c.Probe.Path, encodeHeaders(c.Probe),
+		fmt.Fprintf(&b, "%s\t%s\t%s\t%s\t%s\t%s\t%t\n",
+			policy[c.Collection.Name], c.File, c.Probe.Method, c.Probe.Path, encodeHeaders(c.Probe),
 			base64.StdEncoding.EncodeToString(c.Probe.Body), c.Probe.ClearUserAgent)
 	}
 	return b.String()
+}
+
+func policyFor(cases []Case) map[string]string {
+	var names []string
+	for _, c := range cases {
+		if c.Install && c.Collection.Name != "" && c.Probe != nil && c.Skip == "" {
+			names = append(names, c.Collection.Name)
+		}
+	}
+	out := map[string]string{}
+	for i, name := range names {
+		out[name] = fmt.Sprintf("crowdsec-hub-%d", i/rulesetBatch+1)
+	}
+	return out
 }
 
 func encodeHeaders(p *Probe) string {
@@ -71,51 +90,67 @@ func encodeHeaders(p *Probe) string {
 	return base64.StdEncoding.EncodeToString([]byte(b.String()))
 }
 
-// AttachYAML is a RuleSet chain and a Blocking WAFPolicy for the installed collections.
+// AttachYAML is one RuleSet and one Blocking WAFPolicy per batch.
+// A single policy cannot expand more than 128 objects, so the batches are not nested.
 func AttachYAML(cases []Case) ([]byte, error) {
 	var names []string
 	for _, c := range cases {
-		if c.Install {
+		if c.Install && c.Collection.Name != "" && c.Probe != nil && c.Skip == "" {
 			names = append(names, c.Collection.Name)
 		}
 	}
 	var sets []*wafv1alpha1.RuleSet
-	var childNames []string
+	var pols []*wafv1alpha1.WAFPolicy
 	for i := 0; i < len(names); i += rulesetBatch {
 		j := i + rulesetBatch
 		if j > len(names) {
 			j = len(names)
 		}
 		name := fmt.Sprintf("crowdsec-hub-%d", i/rulesetBatch+1)
-		childNames = append(childNames, name)
 		refs := make([]wafv1alpha1.ObjectRef, 0, j-i)
 		for _, n := range names[i:j] {
 			refs = append(refs, ref(wafv1alpha1.KindCrowdSecCollection, n))
 		}
 		sets = append(sets, ruleSet(name, refs))
-	}
-	parent := "crowdsec-hub"
-	if len(sets) == 1 {
-		sets[0].Name = parent
-	} else {
-		refs := make([]wafv1alpha1.ObjectRef, 0, len(childNames))
-		for _, n := range childNames {
-			refs = append(refs, ref(wafv1alpha1.KindRuleSet, n))
-		}
-		sets = append([]*wafv1alpha1.RuleSet{ruleSet(parent, refs)}, sets...)
-	}
-	pol := &wafv1alpha1.WAFPolicy{
-		TypeMeta:   metav1.TypeMeta{APIVersion: wafv1alpha1.GroupVersion.String(), Kind: "WAFPolicy"},
-		ObjectMeta: metav1.ObjectMeta{Name: parent, Namespace: "default"},
-		Spec: wafv1alpha1.WAFPolicySpec{
-			TargetRefs: gatewayTargets(),
-			Mode:       "Blocking",
-			RuleSetRefs: []wafv1alpha1.ObjectRef{
-				ref(wafv1alpha1.KindRuleSet, parent),
+		pols = append(pols, &wafv1alpha1.WAFPolicy{
+			TypeMeta:   metav1.TypeMeta{APIVersion: wafv1alpha1.GroupVersion.String(), Kind: "WAFPolicy"},
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "default"},
+			Spec: wafv1alpha1.WAFPolicySpec{
+				TargetRefs: gatewayTargets(),
+				Mode:       "Blocking",
+				RuleSetRefs: []wafv1alpha1.ObjectRef{
+					ref(wafv1alpha1.KindRuleSet, name),
+				},
 			},
-		},
+		})
 	}
-	return marshalDocs(sets, pol)
+	return marshalDocs(sets, pols)
+}
+
+// WritePolicyFiles writes one RuleSet plus its WAFPolicy per batch.
+func WritePolicyFiles(dir string, cases []Case) error {
+	raw, err := AttachYAML(cases)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	docs := strings.Split(string(raw), "---\n")
+	// Each batch is a RuleSet document followed by its WAFPolicy document.
+	for i := 0; i+1 < len(docs); i += 2 {
+		set := strings.TrimSpace(docs[i])
+		pol := strings.TrimSpace(docs[i+1])
+		if set == "" || pol == "" {
+			continue
+		}
+		name := fmt.Sprintf("crowdsec-hub-%d", i/2+1)
+		body := set + "\n---\n" + pol + "\n"
+		if err := os.WriteFile(filepath.Join(dir, name+".yaml"), []byte(body), 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func gatewayTargets() []gatewayv1.LocalPolicyTargetReference {
@@ -140,23 +175,27 @@ func ruleSet(name string, refs []wafv1alpha1.ObjectRef) *wafv1alpha1.RuleSet {
 	}
 }
 
-func marshalDocs(sets []*wafv1alpha1.RuleSet, pol *wafv1alpha1.WAFPolicy) ([]byte, error) {
+func marshalDocs(sets []*wafv1alpha1.RuleSet, pols []*wafv1alpha1.WAFPolicy) ([]byte, error) {
 	var buf bytes.Buffer
-	for _, set := range sets {
-		raw, err := yaml.Marshal(set)
+	write := func(obj any) error {
+		raw, err := yaml.Marshal(obj)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		buf.Write(raw)
 		if !bytes.HasSuffix(raw, []byte("\n")) {
 			buf.WriteByte('\n')
 		}
 		buf.WriteString("---\n")
+		return nil
 	}
-	raw, err := yaml.Marshal(pol)
-	if err != nil {
-		return nil, err
+	for i := range sets {
+		if err := write(sets[i]); err != nil {
+			return nil, err
+		}
+		if err := write(pols[i]); err != nil {
+			return nil, err
+		}
 	}
-	buf.Write(raw)
 	return buf.Bytes(), nil
 }

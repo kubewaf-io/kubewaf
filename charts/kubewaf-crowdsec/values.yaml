@@ -1,7 +1,7 @@
 # -- metadata.namespace. Empty uses the release namespace.
 namespace: ""
 
-# -- Labels merged onto every CrowdSecCollection.
+# -- Labels merged onto every object.
 labels: {}
 
 # -- Who may reference these objects. from is Same, All, or Selector.

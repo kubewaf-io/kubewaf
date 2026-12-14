@@ -67,19 +67,6 @@ func TestCrowdSecCollectionReconcile(t *testing.T) {
 			t.Fatalf("reserved id %d", id)
 		}
 	}
-	got.Spec.AppsecRules[0].SecLangFilesRules = []string{"crs-setup.conf"}
-	if err := c.Update(context.Background(), got); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.Reconcile(context.Background(), req("vpatch")); err != nil {
-		t.Fatal(err)
-	}
-	if err := c.Get(context.Background(), types.NamespacedName{Namespace: "default", Name: "vpatch"}, got); err != nil {
-		t.Fatal(err)
-	}
-	if meta.IsStatusConditionTrue(got.Status.Conditions, conditionReady) || got.Status.SecLang != "" {
-		t.Fatalf("file rules stayed ready %+v", got.Status)
-	}
 }
 
 func TestSecRuleSetsSecLang(t *testing.T) {
