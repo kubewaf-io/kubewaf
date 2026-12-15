@@ -509,7 +509,7 @@ kubectl: $(LOCALBIN) ## Download kubectl locally if missing or version-mismatche
 
 KO           := $(LOCALBIN)/ko
 # renovate: datasource=github-releases depName=google/ko
-KO_VERSION   := v0.19.1
+KO_VERSION   := v0.19.2
 KO_LOOKUP    := google/ko
 ko:
 	@test -s $(KO) && $(KO) -h | grep -q $(KO_VERSION) || \
