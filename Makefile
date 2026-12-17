@@ -231,7 +231,7 @@ KUSTOMIZE_VERSION ?= v5.8.3
 # renovate: datasource=github-releases depName=kubernetes-sigs/controller-tools
 CONTROLLER_TOOLS_VERSION ?= v0.23.0
 # renovate: datasource=github-releases depName=kubernetes/kubernetes
-KUBECTL_VERSION ?= v1.37.4
+KUBECTL_VERSION ?= v1.38.0
 # Kind node images lag kubectl. v1.37.4 is not published on kindest/node.
 # renovate: datasource=docker depName=kindest/node versioning=docker
 KUBERNETES_SUPPORTED_VERSION ?= v1.37.0
@@ -415,7 +415,7 @@ helm-plugin-schema: helm
 
 HELM_DOCS         := $(LOCALBIN)/helm-docs
 # renovate: datasource=github-releases depName=norwoodj/helm-docs
-HELM_DOCS_VERSION := v1.15.1
+HELM_DOCS_VERSION := v1.16.1
 HELM_DOCS_LOOKUP  := norwoodj/helm-docs
 helm-doc:
 	@test -s $(HELM_DOCS) || \
