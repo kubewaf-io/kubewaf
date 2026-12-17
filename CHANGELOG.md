@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.3.0-beta.3] - unreleased
 
+### Security
+
+The operator links Coraza v3.8.2. That release fixes JSON and multipart request-body CPU exhaustion and a large set of parser, variable, and operator gaps in v3.8.1. The Envoy composer image is still the platform's, and Composer 0.13.0 embeds Coraza v3.8.1, so the data plane does not pick up those fixes until that image is rebuilt.
+
+### Changed
+
+Block-summary SecLang escapes `"` as `\"` so Coraza v3.8.2 accepts the action argument. v3.8.2 unescapes it before logging, so the error callback still receives JSON. Composer 0.13.0 stores the backslashes; `blocklog.Parse` and `blocklog.Join` accept both. On v3.8.2, `%{rule.severity}` in `matches` is the severity number (`2` for critical) instead of the name.
+
 ### Added
 
 csc-convert copies appsec-rule labels onto CrowdSecCollection metadata.

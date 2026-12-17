@@ -152,8 +152,17 @@ func blockSummaryRules(in Input, engine string) ([]string, error) {
 	return lines, nil
 }
 
-// corazaMsgLimit is MatchedRule.writeDetails maxSizeLogMessage in Coraza v3.8.1.
+// corazaMsgLimit is MatchedRule.writeDetails maxSizeLogMessage. Coraza v3.8.2
+// still cuts a logged msg at 280 bytes, same as v3.8.1.
 const corazaMsgLimit = 280
+
+// escapeActionQuotes escapes " inside a double-quoted SecLang action argument.
+// Coraza v3.8.2 ends that argument at the first unescaped quote, then turns
+// \" back into " in the action value, so the logged msg stays JSON. Length
+// checks use the unescaped msg, which is what v3.8.2 stores.
+func escapeActionQuotes(s string) string {
+	return strings.ReplaceAll(s, `"`, `\"`)
+}
 
 const (
 	logPartStart = 980120
@@ -185,7 +194,7 @@ func summaryParts(event, action, policy, kind, route string) ([]string, error) {
 		}
 		lines = append(lines, fmt.Sprintf(
 			`SecRule TX:KUBEWAF_SCORE "@rx ^[0-9]+$" "id:%d,phase:5,pass,log,t:none,msg:'%s'"`,
-			id, msg))
+			id, escapeActionQuotes(msg)))
 		return nil
 	}
 	core := fmt.Sprintf(
@@ -197,7 +206,7 @@ func summaryParts(event, action, policy, kind, route string) ([]string, error) {
 	}
 	lines = append(lines, fmt.Sprintf(
 		`SecRule TX:KUBEWAF_SCORE "@rx ^[0-9]+$" "id:%d,phase:5,pass,log,t:none,severity:NOTICE,msg:'%s'"`,
-		SummaryRuleID, core))
+		SummaryRuleID, escapeActionQuotes(core)))
 	if err := add(`"scores":{"pl1":"%{TX.inbound_anomaly_score_pl1}","pl2":"%{TX.inbound_anomaly_score_pl2}","pl3":"%{TX.inbound_anomaly_score_pl3}","pl4":"%{TX.inbound_anomaly_score_pl4}"}`); err != nil {
 		return nil, err
 	}
@@ -250,7 +259,7 @@ func addChunks(lines *[]string, take func() (int, error), field, value string, w
 		}
 		*lines = append(*lines, fmt.Sprintf(
 			"SecRule TX:KUBEWAF_SCORE \"@rx ^[0-9]+$\" \"id:%d,phase:5,pass,log,t:none,msg:'%s'\"",
-			id, msg))
+			id, escapeActionQuotes(msg)))
 		if value == "" {
 			break
 		}
@@ -271,7 +280,7 @@ func addTXChunks(lines *[]string, take func() (int, error), field, tx string, wi
 		skip := skipPrefix(n * width)
 		*lines = append(*lines, fmt.Sprintf(
 			"SecRule TX:%s \"@rx ^%s(.{0,%d})\" \"id:%d,phase:5,pass,log,t:none,capture,msg:'%s',chain\"\nSecRule TX:KUBEWAF_SCORE \"@rx ^[0-9]+$\" \"t:none\"",
-			strings.ToUpper(tx), skip, width, id, msg))
+			strings.ToUpper(tx), skip, width, id, escapeActionQuotes(msg)))
 	}
 	return nil
 }

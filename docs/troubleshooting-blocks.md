@@ -1,6 +1,8 @@
 # Reading a block
 
-kubeWAF writes phase-5 SecLang, rule id `980100`, when the inbound anomaly score reaches `TX:inbound_anomaly_score_threshold`. Composer prints that message from Coraza's error callback. Coraza v3.8.1 keeps 280 bytes of `msg`, so schema `v2` is several JSON objects with a `part` number. `internal/blocklog.Join` puts them back into one summary. A line with no `schema` is v1.
+kubeWAF writes phase-5 SecLang, rule id `980100`, when the inbound anomaly score reaches `TX:inbound_anomaly_score_threshold`. Composer prints that message from Coraza's error callback. Coraza keeps 280 bytes of `msg` (v3.8.1 and v3.8.2), so schema `v2` is several JSON objects with a `part` number. `internal/blocklog.Join` puts them back into one summary. A line with no `schema` is v1.
+
+The summary directives escape `"` as `\"` inside the double-quoted action argument. Coraza v3.8.2 ends that argument at the first raw quote and turns `\"` back into `"`, so the callback receives JSON. Composer 0.13.0 embeds Coraza v3.8.1, which stores the backslashes. `Parse` and `Join` accept that form. `%{rule.severity}` in `matches` is the severity number on v3.8.2 (`2` for critical) and the name on v3.8.1.
 
 | Field | Meaning |
 |---|---|
