@@ -84,6 +84,25 @@ func TestSessionACookieSummary(t *testing.T) {
 	}
 }
 
+func TestParseEscapedQuotesFromCoraza381(t *testing.T) {
+	// Composer 0.13.0 (Coraza v3.8.1) stores \" in the msg. v3.8.2 unescapes it.
+	line := `{\"schema\":\"v2\",\"event\":\"kubewaf.block\",\"action\":\"deny\",\"policy\":\"ns/edge\",\"policy_kind\":\"WAFPolicy\",\"score\":\"5\",\"threshold\":\"5\",\"paranoia\":\"1\",\"matches_truncated\":\"0\"}`
+	got, err := Parse(line)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Schema != SchemaV2 || got.Event != "kubewaf.block" || got.Policy != "ns/edge" || got.Score != "5" {
+		t.Fatalf("%+v", got)
+	}
+	joined, err := Join([]string{line})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if joined.Event != "kubewaf.block" || joined.Score != "5" {
+		t.Fatalf("%+v", joined)
+	}
+}
+
 func TestParseV1AndV2(t *testing.T) {
 	v1 := `{"event":"kubewaf.block","action":"deny","policy":"ns/edge","policy_kind":"WAFPolicy","route":"ns","host":"h","method":"GET","path":"/","client_ip":"203.0.113.10","score":"5","threshold":"5","paranoia":"1","request_id":"r","rules":[{"id":"942340","msg":"sqli","variable":"cookie Session-A","paranoia":"2"}]}`
 	got, err := Parse(v1)

@@ -112,6 +112,20 @@ type Meta struct {
 	MatchedValues bool
 }
 
+// unmarshalLogLine parses one summary part. Coraza v3.8.2 unescapes \" in an
+// action value, so the error callback receives JSON. Coraza v3.8.1 stores the
+// backslashes. Composer 0.13.0 embeds v3.8.1, so the same directive logs \"
+// until that image is rebuilt. A line that is not JSON is parsed again with
+// those escapes removed.
+func unmarshalLogLine(line string, dest any) error {
+	if err := json.Unmarshal([]byte(line), dest); err == nil {
+		return nil
+	} else if !strings.Contains(line, `\"`) {
+		return err
+	}
+	return json.Unmarshal([]byte(strings.ReplaceAll(line, `\"`, `"`)), dest)
+}
+
 // Join merges the JSON parts of one block. Coraza's error log keeps 280 bytes
 // of msg, so the phase-5 rules log several objects that share a part number.
 // A single complete line is accepted too.
@@ -127,7 +141,7 @@ func Join(lines []string) (Summary, error) {
 			continue
 		}
 		var item row
-		if err := json.Unmarshal([]byte(line), &item); err != nil {
+		if err := unmarshalLogLine(line, &item); err != nil {
 			return Summary{}, err
 		}
 		rows = append(rows, item)
@@ -200,7 +214,7 @@ func Join(lines []string) (Summary, error) {
 // into Rules. A line that already has a rules array keeps that array.
 func Parse(line string) (Summary, error) {
 	var sum Summary
-	if err := json.Unmarshal([]byte(line), &sum); err != nil {
+	if err := unmarshalLogLine(line, &sum); err != nil {
 		return Summary{}, err
 	}
 	if sum.Schema == "" {

@@ -88,7 +88,9 @@ func TestBuildWAFPolicyOrdersCRSAndExclusions(t *testing.T) {
 	if !strings.HasPrefix(before, "SecDebugLogLevel 0\n") {
 		t.Fatalf("debug log level\n%s", before)
 	}
-	if !strings.Contains(after, `"event":"kubewaf.block"`) || !strings.Contains(after, `"policy_kind":"WAFPolicy"`) {
+	// Coraza v3.8.2 requires \" inside the double-quoted action argument.
+	// The engine unescapes those quotes before the msg is logged.
+	if !strings.Contains(after, `\"event\":\"kubewaf.block\"`) || !strings.Contains(after, `\"policy_kind\":\"WAFPolicy\"`) {
 		t.Fatalf("summary line\n%s", after)
 	}
 	if err := ParseWAFPolicy(bundle); err != nil {

@@ -17,7 +17,7 @@ limitations under the License.
 // Package crowdsec translates CrowdSec AppSec rule documents to SecLang.
 // Translation calls github.com/crowdsecurity/crowdsec/pkg/appsec/appsec_rule
 // from CrowdSec v1.8.3. That package is not internal, imports only the
-// standard library and coraza/v3/types, and go mod tidy keeps Coraza v3.8.1.
+// standard library and coraza/v3/types, and go mod tidy keeps Coraza v3.8.2.
 package crowdsec
 
 import (
