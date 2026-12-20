@@ -29,7 +29,7 @@ A name in another namespace is allowed when that object's `spec.allowedNamespace
 Point a Gateway at an EnvoyProxy that loads Coraza. Steps are in [Envoy Gateway](https://kubewaf.io/docs/install/envoy-gateway). The operator image is `ghcr.io/kubewaf-io/kubewaf`. The chart installs into the Helm release namespace. This example uses `kubewaf-system`. `proxyNamespace` defaults to `envoy-gateway-system`.
 
 ```bash
-helm install kubewaf oci://ghcr.io/kubewaf-io/charts/kubewaf --version 0.3.0-beta.3 -n kubewaf-system --create-namespace
+helm install kubewaf oci://ghcr.io/kubewaf-io/charts/kubewaf --version 0.3.0-beta.4 -n kubewaf-system --create-namespace
 ```
 
 A policy in the same namespace as Gateway `eg`:

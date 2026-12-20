@@ -5,15 +5,23 @@ All notable changes to kubeWAF are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.3.0-beta.3] - unreleased
+## [0.3.0-beta.4] - unreleased
 
 ### Security
 
 The operator links Coraza v3.8.2. That release fixes JSON and multipart request-body CPU exhaustion and a large set of parser, variable, and operator gaps in v3.8.1. The Envoy composer image is still the platform's, and Composer 0.13.0 embeds Coraza v3.8.1, so the data plane does not pick up those fixes until that image is rebuilt.
 
+### Added
+
+`WAFPolicy.spec.requestBodyAccessExceptions` turns request body access off for matching paths and methods. Each entry emits a phase-1 `ctl:requestBodyAccess=off` rule so a large upload can stay on one Full-inspection policy. User `SecRule` objects still cannot turn body access off.
+
+csc-convert sets a presence label `crowdsec.kubewaf.io/<prefix>-<id>: "true"` for each CVE, CWE, and ATT&CK classification value, including when a prefix has several values.
+
 ### Changed
 
 Block-summary SecLang escapes `"` as `\"` so Coraza v3.8.2 accepts the action argument. v3.8.2 unescapes it before logging, so the error callback still receives JSON. Composer 0.13.0 stores the backslashes; `blocklog.Parse` and `blocklog.Join` accept both. On v3.8.2, `%{rule.severity}` in `matches` is the severity number (`2` for critical) instead of the name.
+
+## [0.3.0-beta.3] - unreleased
 
 ### Added
 
