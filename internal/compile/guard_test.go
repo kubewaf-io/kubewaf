@@ -114,6 +114,7 @@ func TestDelegatedControlActionsAreRejected(t *testing.T) {
 		{Type: seclangv1alpha1.Ctl, Value: "ruleRemoveByTag=anomaly-evaluation"},
 		{Type: seclangv1alpha1.Ctl, Value: "ruleRemoveByTag=OWASP_CRS"},
 		{Type: seclangv1alpha1.Ctl, Value: "requestBodyAccess=Off"},
+		{Type: seclangv1alpha1.Ctl, Value: "requestBodyLimit=1048576"},
 		{Type: seclangv1alpha1.Ctl, Value: "requestBodyProcessor=URLENCODED"},
 		{Type: seclangv1alpha1.Ctl, Value: "auditLogParts=ABCFHZ"},
 		{Type: seclangv1alpha1.Setvar, Value: "tx.inbound_anomaly_score_threshold=100000"},

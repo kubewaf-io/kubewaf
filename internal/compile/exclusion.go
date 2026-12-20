@@ -122,25 +122,30 @@ func ValidateExclusion(obj *wafv1alpha1.Exclusion) error {
 			return err
 		}
 	}
-	if spec.Match != nil {
-		for _, path := range spec.Match.Paths {
-			n := 0
-			if path.Exact != "" {
-				n++
-			}
-			if path.Prefix != "" {
-				n++
-			}
-			if path.Regex != "" {
-				n++
-			}
-			if n != 1 {
-				return fmt.Errorf("each path sets exactly one of exact, prefix, or regex")
-			}
-			if path.Regex != "" {
-				if _, err := regexp.Compile(path.Regex); err != nil {
-					return fmt.Errorf("path regex %q: %w", path.Regex, err)
-				}
+	return validateMatch(spec.Match)
+}
+
+func validateMatch(match *wafv1alpha1.ExclusionMatch) error {
+	if match == nil {
+		return nil
+	}
+	for _, path := range match.Paths {
+		n := 0
+		if path.Exact != "" {
+			n++
+		}
+		if path.Prefix != "" {
+			n++
+		}
+		if path.Regex != "" {
+			n++
+		}
+		if n != 1 {
+			return fmt.Errorf("each path sets exactly one of exact, prefix, or regex")
+		}
+		if path.Regex != "" {
+			if _, err := regexp.Compile(path.Regex); err != nil {
+				return fmt.Errorf("path regex %q: %w", path.Regex, err)
 			}
 		}
 	}
@@ -196,13 +201,18 @@ func matchedRule(id int, spec wafv1alpha1.ExclusionSpec) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return matchedCtlRule(id, spec.Match, ctls)
+}
+
+func matchedCtlRule(id int, match *wafv1alpha1.ExclusionMatch, ctls string) (string, error) {
 	paths, methods := "", ""
-	if spec.Match != nil {
-		paths, err = pathRegex(spec.Match.Paths)
+	var err error
+	if match != nil {
+		paths, err = pathRegex(match.Paths)
 		if err != nil {
 			return "", err
 		}
-		methods = methodRegex(spec.Match.Methods)
+		methods = methodRegex(match.Methods)
 	}
 	switch {
 	case paths != "" && methods != "":
