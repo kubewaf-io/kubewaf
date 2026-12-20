@@ -80,6 +80,15 @@ func TestTranslateRejectsReservedID(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "reserved") {
 		t.Fatal(err)
 	}
+	_, _, err = Translate(wafv1alpha1.CrowdSecCollectionSpec{
+		AppsecRules: []wafv1alpha1.AppSecRule{{
+			Name:         "local/native",
+			SecLangRules: []string{`SecRule ARGS "@rx x" "id:988000,phase:1,pass,nolog"`},
+		}},
+	})
+	if err == nil || !strings.Contains(err.Error(), "reserved") {
+		t.Fatal(err)
+	}
 }
 
 func TestEmptyCollectionTranslates(t *testing.T) {

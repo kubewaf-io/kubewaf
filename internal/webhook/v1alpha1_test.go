@@ -102,6 +102,38 @@ func TestIncludeWebhookReadsConfigMap(t *testing.T) {
 	}
 }
 
+func TestWAFPolicyRequestBodyAccessExceptions(t *testing.T) {
+	obj := &wafv1alpha1.WAFPolicy{
+		ObjectMeta: metav1.ObjectMeta{Name: "immich", Namespace: "default"},
+		Spec: wafv1alpha1.WAFPolicySpec{
+			TargetRefs: []gatewayv1.LocalPolicyTargetReference{{
+				Group: "gateway.networking.k8s.io", Kind: "HTTPRoute", Name: "immich",
+			}},
+			RequestBodyAccessExceptions: []wafv1alpha1.RequestBodyAccessException{{
+				Reason: "Immich Android uploads exceed the Envoy buffer",
+				Match: wafv1alpha1.ExclusionMatch{
+					Paths:   []wafv1alpha1.ExclusionPath{{Exact: "/api/assets"}},
+					Methods: []string{"POST"},
+				},
+			}},
+		},
+	}
+	v := &WAFPolicyV1Alpha1{Client: webhookClient(t)}
+	if _, err := v.ValidateCreate(t.Context(), obj); err != nil {
+		t.Fatal(err)
+	}
+	empty := obj.DeepCopy()
+	empty.Spec.RequestBodyAccessExceptions[0].Match = wafv1alpha1.ExclusionMatch{}
+	if _, err := v.ValidateCreate(t.Context(), empty); err == nil {
+		t.Fatal("empty match was admitted")
+	}
+	bad := obj.DeepCopy()
+	bad.Spec.RequestBodyAccessExceptions[0].Match.Paths[0] = wafv1alpha1.ExclusionPath{Regex: "("}
+	if _, err := v.ValidateCreate(t.Context(), bad); err == nil {
+		t.Fatal("broken regex was admitted")
+	}
+}
+
 func TestWAFPolicyRuleSetRefs(t *testing.T) {
 	rule := readyWebhookRule("waf-security", "block-scanners", 910001)
 	set := &wafv1alpha1.RuleSet{

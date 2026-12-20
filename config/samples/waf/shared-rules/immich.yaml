@@ -252,6 +252,12 @@ spec:
   mode: Blocking
   inspection: Full
   requestBodyAccess: true
+  requestBodyAccessExceptions:
+    - reason: Immich Android uploads exceed the Envoy buffer
+      match:
+        paths:
+          - exact: /api/assets
+        methods: [POST]
   responseBodyAccess: true
   moduleName: composer
   ruleSetRefs:

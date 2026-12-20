@@ -30,11 +30,14 @@ import (
 	wafv1alpha1 "github.com/kubewaf-io/kubewaf/api/waf/v1alpha1"
 )
 
-// kubeWAF writes phase-5 helpers at 980091-980119 (980100 is the block summary)
-// and matched Exclusion ids at 989000-998999.
+// kubeWAF writes phase-5 helpers at 980091-980119 (980100 is the block summary),
+// requestBodyAccessExceptions ids at 988000-988015, and matched Exclusion ids
+// at 989000-998999.
 const (
 	reservedHelperMin = 980091
 	reservedHelperMax = 980119
+	reservedBodyMin   = 988000
+	reservedBodyMax   = 988015
 	reservedExclMin   = 989000
 	reservedExclSpan  = 10000
 )
@@ -163,6 +166,9 @@ func ReservedID(id uint32) bool { return reserved(id) }
 
 func reserved(id uint32) bool {
 	if id >= reservedHelperMin && id <= reservedHelperMax {
+		return true
+	}
+	if id >= reservedBodyMin && id <= reservedBodyMax {
 		return true
 	}
 	return id >= reservedExclMin && id < reservedExclMin+reservedExclSpan

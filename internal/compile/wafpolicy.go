@@ -67,10 +67,15 @@ func BuildWAFPolicy(in WAFPolicyInput) (Bundle, error) {
 	if in.Namespace == "" || in.Name == "" {
 		return Bundle{}, fmt.Errorf("wafpolicy namespace and name are required")
 	}
+	bodyEarly, err := compileRequestBodyAccessExceptions(in.Spec)
+	if err != nil {
+		return Bundle{}, err
+	}
 	early, late, err := splitExclusions(in.Exclusions, time.Now())
 	if err != nil {
 		return Bundle{}, err
 	}
+	early = append(bodyEarly, early...)
 	ruleLate, err := ruleSetLines(in)
 	if err != nil {
 		return Bundle{}, err

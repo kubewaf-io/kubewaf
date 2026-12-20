@@ -237,6 +237,65 @@ spec:
                 default: true
                 description: RequestBodyAccess emits SecRequestBodyAccess.
                 type: boolean
+              requestBodyAccessExceptions:
+                description: |-
+                  RequestBodyAccessExceptions turns request body access off for matching
+                  requests. Each entry emits a phase-1 SecRule with ctl:requestBodyAccess=off
+                  before Include @owasp_crs. The list applies while requestBodyAccess is true,
+                  which is the default. When requestBodyAccess is false, body access is already
+                  off and the list is a no-op.
+                items:
+                  description: RequestBodyAccessException skips request body inspection
+                    for one match.
+                  properties:
+                    match:
+                      description: Match limits the exception to paths and methods.
+                        At least one path or method is required.
+                      properties:
+                        methods:
+                          items:
+                            enum:
+                            - GET
+                            - POST
+                            - PUT
+                            - PATCH
+                            - DELETE
+                            - HEAD
+                            - OPTIONS
+                            - TRACE
+                            - CONNECT
+                            type: string
+                          maxItems: 9
+                          type: array
+                        paths:
+                          items:
+                            description: ExclusionPath is one exact path, prefix,
+                              or regex.
+                            properties:
+                              exact:
+                                maxLength: 512
+                                type: string
+                              prefix:
+                                maxLength: 512
+                                type: string
+                              regex:
+                                maxLength: 512
+                                type: string
+                            type: object
+                          maxItems: 16
+                          type: array
+                      type: object
+                    reason:
+                      description: Reason is why this exception exists.
+                      maxLength: 512
+                      minLength: 1
+                      type: string
+                  required:
+                  - match
+                  - reason
+                  type: object
+                maxItems: 16
+                type: array
               responseBodyAccess:
                 default: false
                 description: ResponseBodyAccess emits SecResponseBodyAccess.
@@ -551,6 +610,15 @@ spec:
         - message: rateLimit targetRef must be an HTTPRoute
           rule: '!has(self.spec.rateLimit) || self.spec.rateLimit.all(r, r.targetRef.group
             == ''gateway.networking.k8s.io'' && r.targetRef.kind == ''HTTPRoute'')'
+        - message: each requestBodyAccessExceptions match sets a path or a method
+          rule: '!has(self.spec.requestBodyAccessExceptions) || self.spec.requestBodyAccessExceptions.all(e,
+            (has(e.match.paths) && size(e.match.paths) > 0) || (has(e.match.methods)
+            && size(e.match.methods) > 0))'
+        - message: each path sets exactly one of exact, prefix, or regex
+          rule: '!has(self.spec.requestBodyAccessExceptions) || self.spec.requestBodyAccessExceptions.all(e,
+            !has(e.match.paths) || e.match.paths.all(p, (has(p.exact) && size(p.exact)
+            > 0 ? 1 : 0) + (has(p.prefix) && size(p.prefix) > 0 ? 1 : 0) + (has(p.regex)
+            && size(p.regex) > 0 ? 1 : 0) == 1))'
     served: true
     storage: true
     subresources:

@@ -37,6 +37,8 @@ import (
 // +kubebuilder:validation:XValidation:rule="self.spec.targetRefs.all(t, t.group == 'gateway.networking.k8s.io' && t.kind in ['Gateway', 'HTTPRoute'])",message="targetRefs must be a Gateway or HTTPRoute in gateway.networking.k8s.io"
 // +kubebuilder:validation:XValidation:rule="!has(self.spec.customRules) || self.spec.customRules.all(r, (has(r.name) && size(r.name) > 0 && !has(r.selector)) || ((!has(r.name) || size(r.name) == 0) && has(r.selector)))",message="each custom rule selector sets name or selector, not both"
 // +kubebuilder:validation:XValidation:rule="!has(self.spec.rateLimit) || self.spec.rateLimit.all(r, r.targetRef.group == 'gateway.networking.k8s.io' && r.targetRef.kind == 'HTTPRoute')",message="rateLimit targetRef must be an HTTPRoute"
+// +kubebuilder:validation:XValidation:rule="!has(self.spec.requestBodyAccessExceptions) || self.spec.requestBodyAccessExceptions.all(e, (has(e.match.paths) && size(e.match.paths) > 0) || (has(e.match.methods) && size(e.match.methods) > 0))",message="each requestBodyAccessExceptions match sets a path or a method"
+// +kubebuilder:validation:XValidation:rule="!has(self.spec.requestBodyAccessExceptions) || self.spec.requestBodyAccessExceptions.all(e, !has(e.match.paths) || e.match.paths.all(p, (has(p.exact) && size(p.exact) > 0 ? 1 : 0) + (has(p.prefix) && size(p.prefix) > 0 ? 1 : 0) + (has(p.regex) && size(p.regex) > 0 ? 1 : 0) == 1))",message="each path sets exactly one of exact, prefix, or regex"
 type WAFPolicy struct {
 	metav1.TypeMeta   `json:",inline"`
 	metav1.ObjectMeta `json:"metadata,omitempty"`
@@ -69,6 +71,15 @@ type WAFPolicySpec struct {
 	// +optional
 	// +kubebuilder:default=true
 	RequestBodyAccess *bool `json:"requestBodyAccess,omitempty"`
+
+	// RequestBodyAccessExceptions turns request body access off for matching
+	// requests. Each entry emits a phase-1 SecRule with ctl:requestBodyAccess=off
+	// before Include @owasp_crs. The list applies while requestBodyAccess is true,
+	// which is the default. When requestBodyAccess is false, body access is already
+	// off and the list is a no-op.
+	// +optional
+	// +kubebuilder:validation:MaxItems=16
+	RequestBodyAccessExceptions []RequestBodyAccessException `json:"requestBodyAccessExceptions,omitempty"`
 
 	// ResponseBodyAccess emits SecResponseBodyAccess.
 	// +optional
@@ -107,6 +118,17 @@ type WAFPolicySpec struct {
 	// Logging controls Coraza debug noise and the one-line block summary.
 	// +optional
 	Logging *LoggingSpec `json:"logging,omitempty"`
+}
+
+// RequestBodyAccessException skips request body inspection for one match.
+type RequestBodyAccessException struct {
+	// Reason is why this exception exists.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=512
+	Reason string `json:"reason"`
+
+	// Match limits the exception to paths and methods. At least one path or method is required.
+	Match ExclusionMatch `json:"match"`
 }
 
 // RateLimit is one local BackendTrafficPolicy.

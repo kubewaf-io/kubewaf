@@ -20,7 +20,7 @@ spec:
             value: /admin
 ```
 
-`rules[]` is translated with CrowdSec v1.8.3 `pkg/appsec/appsec_rule` `Convert`. `seclang_rules` are copied through. Generated ids in `980091`-`980119` and `989000`-`998999` are rejected. `parsers`, `scenarios`, `postoverflows`, `collections`, `contexts`, and `appsec-configs` are stored and are not installed.
+`rules[]` is translated with CrowdSec v1.8.3 `pkg/appsec/appsec_rule` `Convert`. `seclang_rules` are copied through. Generated ids in `980091`-`980119`, `988000`-`988015`, and `989000`-`998999` are rejected. `parsers`, `scenarios`, `postoverflows`, `collections`, `contexts`, and `appsec-configs` are stored and are not installed.
 
 `cmd/csc-convert` reads hub YAML. `--data-dir` is a local hub-data checkout. Without it, the tool fetches `source_url` over HTTPS. `type: modsec` files and `seclang_files_rules` become `SecRule` objects named `<collection>-<id>`, and a `RuleSet` references them. `@pmFromFile` and `@ipMatchFromFile` are inlined as `@pm`, `@rx`, or `@ipMatch` when the body fits. A directive that does not fit is omitted and printed. `--include-crs` also converts `crowdsecurity/crs` and `crowdsecurity/crs-4.31`. Those duplicate the CRS baseline kubeWAF already ships.
 
