@@ -16,7 +16,7 @@ Docs: [https://kubewaf.io/docs/overview](https://kubewaf.io/docs/overview).
 - **CRS** (`crsc`) sets paranoia and the other CRS setup values. A RuleSet names it. With no CRS object, paranoia is 1.
 - **Exclusion** (`excl`) removes or retargets CRS rules.
 - **Include** (`inc`) adds a SecLang file.
-- **CrowdSecCollection** (`csc`) is CrowdSec hub AppSec YAML compiled to SecLang. A RuleSet names it. `csc-convert` copies appsec-rule labels to `crowdsec.kubewaf.io/` metadata. The packaged rules are [kubewaf-io/crowdsec-rules](https://github.com/kubewaf-io/crowdsec-rules). See [docs/crowdsec.md](docs/crowdsec.md).
+- **CrowdSecCollection** (`csc`) is CrowdSec hub AppSec YAML compiled to SecLang. A RuleSet names it. `csc-convert` copies appsec-rule labels to `crowdsec.kubewaf.io/` metadata. The packaged rules are [kubewaf-io/crowdsec-rules](https://github.com/kubewaf-io/crowdsec-rules). See the [CrowdSec documentation](https://kubewaf.io/docs/configure/crowdsec).
 
 `SecRule` (`sr`) and `SecAction` (`sa`) are `seclang.kubewaf.io/v1alpha1`.
 
@@ -52,7 +52,7 @@ spec:
 - [Overview](https://kubewaf.io/docs/overview)
 - [Getting started](https://kubewaf.io/docs/overview/getting-started)
 - Install: [Envoy Gateway](https://kubewaf.io/docs/install/envoy-gateway), [Helm](https://kubewaf.io/docs/install/helm), [Upgrades](https://kubewaf.io/docs/install/upgrades)
-- Configure: [WAFPolicy](https://kubewaf.io/docs/configure/wafpolicy), [RuleSets](https://kubewaf.io/docs/configure/rulesets), [CRS](https://kubewaf.io/docs/configure/crs), [Exclusions](https://kubewaf.io/docs/configure/exclusions), [CrowdSec collections](docs/crowdsec.md), [Custom rules](https://kubewaf.io/docs/configure/custom-rules)
+- Configure: [WAFPolicy](https://kubewaf.io/docs/configure/wafpolicy), [RuleSets](https://kubewaf.io/docs/configure/rulesets), [CRS](https://kubewaf.io/docs/configure/crs), [Exclusions](https://kubewaf.io/docs/configure/exclusions), [CrowdSec collections](https://kubewaf.io/docs/configure/crowdsec), [Custom rules](https://kubewaf.io/docs/configure/custom-rules)
 - Operate: [Score](https://kubewaf.io/docs/operate/score), [Minimum score](https://kubewaf.io/docs/operate/minimum-score), [Observability](https://kubewaf.io/docs/operate/observability)
 - Reference: [CRDs](https://kubewaf.io/docs/reference), [Score API](https://kubewaf.io/docs/reference/score-api)
 

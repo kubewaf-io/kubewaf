@@ -1,29 +1,43 @@
-# CrowdSecCollection
+# CrowdSec internals
 
-`CrowdSecCollection` (`waf.kubewaf.io/v1alpha1`, short name `csc`) holds CrowdSec hub YAML and compiles `rules[]` and inline `seclang_rules` to SecLang. The operator does not fetch files. A `RuleSet` names the object. `allowedNamespaces` is `Same` (default), `All`, or `Selector`.
+This page is for working on `CrowdSecCollection` support. To use it, see the [CrowdSec documentation](https://kubewaf.io/docs/configure/crowdsec).
 
-```yaml
-apiVersion: waf.kubewaf.io/v1alpha1
-kind: CrowdSecCollection
-metadata:
-  name: vpatch-example
-spec:
-  name: crowdsecurity/vpatch-example
-  appsec-rules:
-    - name: crowdsecurity/vpatch-example
-      description: example
-      rules:
-        - zones: [URI]
-          transform: [lowercase]
-          match:
-            type: endsWith
-            value: /admin
-```
+## Code
 
-`rules[]` is translated with CrowdSec v1.8.3 `pkg/appsec/appsec_rule` `Convert`. `seclang_rules` are copied through. Generated ids in `980091`-`980119`, `988000`-`988015`, and `989000`-`998999` are rejected. `parsers`, `scenarios`, `postoverflows`, `collections`, `contexts`, and `appsec-configs` are stored and are not installed.
+| Path | Contents |
+| --- | --- |
+| `api/waf/v1alpha1/crowdsec_types.go` | The API type |
+| `internal/crowdsec` | Translation to SecLang, reserved IDs, the Ready metric |
+| `internal/webhook/v1alpha1.go` | Admission (`admitCrowdSec`) |
+| `internal/controller/v1alpha1/crowdsec.go` | Status and the `Ready` condition |
+| `internal/resolve/resolve.go` | Expansion into a `WAFPolicy` |
+| `cmd/csc-convert`, `internal/cscconvert` | Converts hub files to manifests |
+| `internal/crowdsec/hubload` | Checks translation against vendored hub rules |
 
-`cmd/csc-convert` reads hub YAML. `--data-dir` is a local hub-data checkout. Without it, the tool fetches `source_url` over HTTPS. `type: modsec` files and `seclang_files_rules` become `SecRule` objects named `<collection>-<id>`, and a `RuleSet` references them. `@pmFromFile` and `@ipMatchFromFile` are inlined as `@pm`, `@rx`, or `@ipMatch` when the body fits. A directive that does not fit is omitted and printed. `--include-crs` also converts `crowdsecurity/crs` and `crowdsecurity/crs-4.31`. Those duplicate the CRS baseline kubeWAF already ships.
+## How a rule reaches a policy
 
-AppSec rule `labels` are copied onto the CrowdSecCollection. `behavior`, `confidence`, `service`, `spoofable`, and `type` become metadata labels under `crowdsec.kubewaf.io/`. Classification entries `cve.X`, `cwe.X`, and `attack.X` become `crowdsec.kubewaf.io/cve`, `crowdsec.kubewaf.io/cwe`, and `crowdsec.kubewaf.io/attack` when every rule has that one value. Each value also sets a presence label `crowdsec.kubewaf.io/<prefix>-<id>: "true"` (`cve-2024-4577`, `cwe-22`, `attack-t1190`), including when a prefix has several values. The id is lowercase, a repeated `cve-` or `cwe-` prefix is dropped, and the name is at most 63 characters. `CWE.22` is read as `CWE-22`. Other prefixes are skipped. A value is rewritten to a Kubernetes label value of at most 63 characters (`http:exploit` becomes `http_exploit`); a value that cannot be made valid is dropped. The free-text `label` is the annotation `crowdsec.kubewaf.io/label`. A key is set only when every appsec rule in the collection has that same value. Conflicting keys are omitted. A classification prefix with more than one value does not set the single `crowdsec.kubewaf.io/cve`, `/cwe`, or `/attack` key. When the classification list does not fit in labels, it is the annotation `crowdsec.kubewaf.io/classification`, sorted and comma-joined. A repeated `--label` flag replaces the derived label with the same key.
+`crowdsec.Translate` turns `appsec-rules` into SecLang. `rules[]` go through `Convert` from CrowdSec's `pkg/appsec/appsec_rule`, and `seclang_rules` are copied through. No other part of the spec produces SecLang.
 
-The packaged hub chart is [kubewaf-io/crowdsec-rules](https://github.com/kubewaf-io/crowdsec-rules).
+Translation runs in three places:
+
+1. **Admission** translates, parses and checks the result, and rejects the object on failure.
+2. **The controller** does the same and writes `status.secLang`, `status.ruleIDs` and `Ready`.
+3. **Resolution** requires `Ready`, then translates again from the spec. It does not read `status.secLang`. It also rejects an ID that two collections share.
+
+## Constraints
+
+- The operator does not fetch files. Anything that needs hub data belongs in `csc-convert`, which inlines it.
+- The API field names follow CrowdSec's YAML. `parsers`, `scenarios`, `postoverflows`, `collections`, `contexts` and `appsec-configs` are stored and have no effect.
+- kubeWAF writes its own rules with the IDs `980091`-`980119`, `988000`-`988015` and `989000`-`998999`. Translation rejects them. A new internal range has to be added to `reserved` in `internal/crowdsec/translate.go`.
+
+## Making changes
+
+`make test` runs the unit tests. `test/e2e/v1alpha1/run.sh` applies `test/e2e/v1alpha1/crowdsec.yaml` on a Kind cluster.
+
+`TestTranslateVendoredHubRules` compares the vendored rules that cannot be probed with `expectedHubSkips`. It fails when a rule starts or stops being skipped, so update that map when the change is intended. The vendored rules are a sample of the hub, at the commit in `internal/crowdsec/hubload/testdata/hub/SOURCE`.
+
+After changing the API type, run `make generate manifests`. The website keeps its own copy of the CRD schemas, so its reference pages need regenerating too.
+
+The CrowdSec version is pinned in `go.mod`. When upgrading it, check the API type against CrowdSec's rule format.
+
+The [crowdsec-rules](https://github.com/kubewaf-io/crowdsec-rules) chart is generated with a pinned release of `csc-convert`. Converter changes reach the chart only after a kubeWAF release and a pin update there.
