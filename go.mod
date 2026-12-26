@@ -8,7 +8,7 @@ require (
 	github.com/corazawaf/coraza/v3 v3.9.0
 	github.com/crowdsecurity/crowdsec v1.8.3
 	github.com/envoyproxy/gateway v1.10.1
-	github.com/onsi/ginkgo/v2 v2.40.2
+	github.com/onsi/ginkgo/v2 v2.40.3
 	github.com/prometheus/client_golang v1.25.0
 	go.yaml.in/yaml/v4 v4.0.0
 	k8s.io/api v0.37.4
