@@ -37,9 +37,13 @@ func RequestBodyExceptionRuleID(index int) int {
 
 // ValidateWAFPolicySpec checks requestBodyAccessExceptions shape that CEL
 // cannot see: path regex compilation, and a match that names a path or method.
+// It also checks logging.audit when the CRD defaulting webhook is not in the path.
 func ValidateWAFPolicySpec(spec *wafv1alpha1.WAFPolicySpec) error {
 	if spec == nil {
 		return fmt.Errorf("nil WAFPolicy spec")
+	}
+	if err := validateAudit(spec.Logging); err != nil {
+		return err
 	}
 	return validateRequestBodyAccessExceptions(spec.RequestBodyAccessExceptions)
 }

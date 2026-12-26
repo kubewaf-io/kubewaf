@@ -33,7 +33,10 @@ var (
 	disallowed = regexp.MustCompile(`(?i)(?:^|[^A-Za-z0-9_])(inspectfile|setenv|setuid|setsid|exec|pause|proxy|rbl|gsblookup)(?:[^A-Za-z0-9_]|$)`)
 	splitToken = regexp.MustCompile(`([A-Za-z])\\+([A-Za-z])`)
 	engineOff  = regexp.MustCompile(`(?i)secruleengine\s+(?:off|detectiononly)`)
-	controlVar = regexp.MustCompile(`(?i)(?:^|[.!])(tx\.(?:inbound_anomaly_score_threshold|outbound_anomaly_score_threshold|blocking_paranoia_level|detection_paranoia_level|blocking_inbound_anomaly_score|blocking_outbound_anomaly_score|detection_inbound_anomaly_score|detection_outbound_anomaly_score|inbound_anomaly_score|outbound_anomaly_score))\b`)
+	// auditDirective matches SecAudit* so a tenant cannot turn audit on, point
+	// SecAuditLog at a path, or add header and body parts around spec.logging.audit.
+	auditDirective = regexp.MustCompile(`(?i)(?:^|[^A-Za-z0-9_])secaudit[a-z0-9]*`)
+	controlVar     = regexp.MustCompile(`(?i)(?:^|[.!])(tx\.(?:inbound_anomaly_score_threshold|outbound_anomaly_score_threshold|blocking_paranoia_level|detection_paranoia_level|blocking_inbound_anomaly_score|blocking_outbound_anomaly_score|detection_inbound_anomaly_score|detection_outbound_anomaly_score|inbound_anomaly_score|outbound_anomaly_score))\b`)
 )
 
 // joinContinuations undoes a trailing backslash that glues the next line on.
@@ -48,7 +51,7 @@ func joinContinuations(text string) string {
 
 func rejectDisallowed(text string) error {
 	joined := joinContinuations(text)
-	if disallowed.MatchString(joined) || engineOff.MatchString(joined) {
+	if disallowed.MatchString(joined) || engineOff.MatchString(joined) || auditDirective.MatchString(joined) {
 		return fmt.Errorf("directive uses a disallowed operator or action")
 	}
 	return nil

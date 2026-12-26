@@ -226,6 +226,71 @@ func TestDataFileConflictAndSize(t *testing.T) {
 	}
 }
 
+func TestFilterJSONOmitsDisabledMetrics(t *testing.T) {
+	raw, err := json.Marshal(filterConfig(sampleBundle("default", "edge", "KUBEWAF0123456789abcdef", "")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(raw)
+	if !strings.Contains(text, `"authority_label":"route_name"`) {
+		t.Fatalf("authority_label missing: %s", text)
+	}
+	if strings.Contains(text, "rule_matches") || strings.Contains(text, `"metadata"`) {
+		t.Fatalf("disabled metrics leaked: %s", text)
+	}
+	if strings.Contains(text, "SecAudit") {
+		t.Fatalf("audit directives leaked: %s", text)
+	}
+}
+
+func TestFilterJSONEmitsEnabledMetricsAndAudit(t *testing.T) {
+	bundle := sampleBundle("default", "edge", "KUBEWAF0123456789abcdef", "")
+	bundle.RuleMatches = true
+	bundle.MatchedRulesMetadata = true
+	bundle.AuditEngine = "RelevantOnly"
+	bundle.AuditParts = "AHZ"
+	cfg := filterConfig(bundle)
+	if cfg.Metrics.AuthorityLabel != "route_name" || !cfg.Metrics.RuleMatches {
+		t.Fatalf("metrics %+v", cfg.Metrics)
+	}
+	if cfg.Metadata == nil || !cfg.Metadata.MatchedRules {
+		t.Fatalf("metadata %+v", cfg.Metadata)
+	}
+	joined := strings.Join(cfg.Directives, "\n")
+	if !strings.Contains(joined, "SecAuditEngine RelevantOnly") || !strings.Contains(joined, "SecAuditLogType envoy") || !strings.Contains(joined, "SecAuditLogParts AHZ") {
+		t.Fatalf("audit directives missing: %s", joined)
+	}
+	raw, err := json.Marshal(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(raw)
+	if !strings.Contains(text, `"rule_matches":true`) || !strings.Contains(text, `"matched_rules":true`) {
+		t.Fatalf("enabled keys missing: %s", text)
+	}
+}
+
+func TestApplyWritesAuditDirectives(t *testing.T) {
+	c := fakeClient(t)
+	p := New("envoy-gateway-system")
+	bundle := sampleBundle("default", "edge", "KUBEWAF0123456789abcdef", "")
+	bundle.AuditEngine = "On"
+	if err := p.Apply(context.Background(), c, bundle, gatewayRef(), "envoy-gateway-system"); err != nil {
+		t.Fatal(err)
+	}
+	ext := &egv1a1.EnvoyExtensionPolicy{}
+	if err := c.Get(context.Background(), types.NamespacedName{Namespace: "default", Name: "kubewaf-edge"}, ext); err != nil {
+		t.Fatal(err)
+	}
+	raw := string(ext.Spec.DynamicModule[0].Config.Raw)
+	if !strings.Contains(raw, "SecAuditEngine On") || !strings.Contains(raw, "SecAuditLogType envoy") {
+		t.Fatalf("audit missing: %s", raw)
+	}
+	if strings.Contains(raw, "SecAuditLogParts") {
+		t.Fatalf("parts emitted without a value: %s", raw)
+	}
+}
+
 func TestApplyWritesDetectionOnly(t *testing.T) {
 	c := fakeClient(t)
 	p := New("envoy-gateway-system")

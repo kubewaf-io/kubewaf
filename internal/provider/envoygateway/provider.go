@@ -361,14 +361,20 @@ func extensionPolicy(b compile.Bundle, refs []gatewayv1.LocalPolicyTargetReferen
 }
 
 type filterJSON struct {
-	Mode               string   `json:"mode"`
-	RequestURIPathOnly bool     `json:"request_uri_path_only"`
-	Metrics            metrics  `json:"metrics"`
-	Directives         []string `json:"directives"`
+	Mode               string    `json:"mode"`
+	RequestURIPathOnly bool      `json:"request_uri_path_only"`
+	Metrics            metrics   `json:"metrics"`
+	Metadata           *metadata `json:"metadata,omitempty"`
+	Directives         []string  `json:"directives"`
 }
 
 type metrics struct {
 	AuthorityLabel string `json:"authority_label"`
+	RuleMatches    bool   `json:"rule_matches,omitempty"`
+}
+
+type metadata struct {
+	MatchedRules bool `json:"matched_rules"`
 }
 
 func filterConfig(b compile.Bundle) filterJSON {
@@ -376,18 +382,26 @@ func filterConfig(b compile.Bundle) filterJSON {
 	if mode == "" {
 		mode = "REQUEST_ONLY"
 	}
-	return filterJSON{
+	cfg := filterJSON{
 		Mode:               mode,
 		RequestURIPathOnly: true,
-		Metrics:            metrics{AuthorityLabel: "route_name"},
+		Metrics:            metrics{AuthorityLabel: "route_name", RuleMatches: b.RuleMatches},
 		Directives:         directiveLines(b),
 	}
+	if b.MatchedRulesMetadata {
+		cfg.Metadata = &metadata{MatchedRules: true}
+	}
+	return cfg
 }
 
 func directiveLines(b compile.Bundle) []string {
 	before := nonEmptyLines(b.Before)
 	after := nonEmptyLines(b.After)
-	out := make([]string, 0, 5+len(before)+len(after))
+	audit, err := compile.AuditDirectives(b.AuditEngine, b.AuditParts)
+	if err != nil {
+		audit = nil
+	}
+	out := make([]string, 0, 5+len(audit)+len(before)+len(after))
 	out = append(out,
 		"Include @coraza.conf",
 		"SecRuleEngine "+orEngine(b.Engine),
@@ -395,6 +409,7 @@ func directiveLines(b compile.Bundle) []string {
 		"SecResponseBodyAccess "+onOff(b.ResponseBodyAccess),
 		"SecMarker "+b.Marker,
 	)
+	out = append(out, audit...)
 	out = append(out, before...)
 	out = append(out, after...)
 	return out

@@ -102,6 +102,27 @@ func TestIncludeWebhookReadsConfigMap(t *testing.T) {
 	}
 }
 
+func TestWAFPolicyAuditValidation(t *testing.T) {
+	obj := &wafv1alpha1.WAFPolicy{
+		ObjectMeta: metav1.ObjectMeta{Name: "edge", Namespace: "default"},
+		Spec: wafv1alpha1.WAFPolicySpec{
+			TargetRefs: []gatewayv1.LocalPolicyTargetReference{{
+				Group: "gateway.networking.k8s.io", Kind: "Gateway", Name: "eg",
+			}},
+			Logging: &wafv1alpha1.LoggingSpec{Audit: &wafv1alpha1.AuditSpec{Engine: "RelevantOnly", Parts: "AHZ"}},
+		},
+	}
+	v := &WAFPolicyV1Alpha1{Client: webhookClient(t)}
+	if _, err := v.ValidateCreate(t.Context(), obj); err != nil {
+		t.Fatal(err)
+	}
+	bad := obj.DeepCopy()
+	bad.Spec.Logging.Audit.Parts = "ABCIJ"
+	if _, err := v.ValidateCreate(t.Context(), bad); err == nil {
+		t.Fatal("sensitive audit parts were admitted")
+	}
+}
+
 func TestWAFPolicyRequestBodyAccessExceptions(t *testing.T) {
 	obj := &wafv1alpha1.WAFPolicy{
 		ObjectMeta: metav1.ObjectMeta{Name: "immich", Namespace: "default"},

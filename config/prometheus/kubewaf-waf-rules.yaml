@@ -1,4 +1,7 @@
 # PrometheusRule for kubeWAF - WAF data-plane + operator metrics
+# Composer exports waf_tx_* (and waf_rule_matched when spec.metrics.ruleMatches is true).
+# The operator exports kubewaf_wafpolicy_score, kubewaf_crowdseccollection_ready,
+# and controller-runtime reconcile metrics.
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:
@@ -19,24 +22,29 @@ spec:
         # WAF effectiveness (percentage of requests blocked)
         - record: kubewaf:waf_effectiveness:ratio
           expr: |
-            sum(rate(modsecurity_proxy_wasm_tx_interruptions[5m])) / clamp_min(sum(rate(modsecurity_proxy_wasm_tx_total[5m])), 1)
+            sum(rate(waf_tx_blocked[5m])) / clamp_min(sum(rate(waf_tx_total[5m])), 1)
 
         # Blocked requests per second by rule
         - record: kubewaf:blocked_by_rule:rate5m
           expr: |
-            sum by (rule_id, phase, namespace) (rate(modsecurity_proxy_wasm_tx_interruptions[5m]))
+            sum by (rule_id, phase, authority) (rate(waf_tx_blocked[5m]))
 
         # Total WAF traffic
         - record: kubewaf:total_traffic:rate5m
           expr: |
-            sum by (namespace) (rate(modsecurity_proxy_wasm_tx_total[5m]))
+            sum(rate(waf_tx_total[5m]))
 
-        # Top 10 noisiest rules (by blocks) per namespace - very useful for dashboards
+        # Top 10 noisiest rules (by blocks)
         - record: kubewaf:top10_noisy_rules:rate5m
           expr: |
-            topk by (namespace) (10,
-              sum by (namespace, rule_id, phase) (rate(modsecurity_proxy_wasm_tx_interruptions[5m]))
+            topk(10,
+              sum by (rule_id, phase) (rate(waf_tx_blocked[5m]))
             )
+
+        # Matched signatures. Present only when a WAFPolicy sets spec.metrics.ruleMatches.
+        - record: kubewaf:rule_matched:rate5m
+          expr: |
+            sum by (rule_id, phase, authority) (rate(waf_rule_matched[5m]))
 
     # =====================
     # ALERTS - Data Plane
@@ -70,16 +78,16 @@ spec:
           annotations:
             summary: "Critical WAF block rate"
             description: |
-              More than 40% of traffic is being blocked by the WAF in namespace {{ $labels.namespace }}.
+              More than 40% of traffic is being blocked by the WAF.
               Immediate investigation required.
 
         # WAF appears to be dropping traffic (sudden drop in total transactions)
         - alert: KubeWAFTrafficDrop
           expr: |
             (
-              avg_over_time(sum by (namespace) (rate(modsecurity_proxy_wasm_tx_total[5m]))[10m:1m])
+              avg_over_time(sum(rate(waf_tx_total[5m]))[10m:1m])
               /
-              avg_over_time(sum by (namespace) (rate(modsecurity_proxy_wasm_tx_total[5m]))[60m:1m])
+              avg_over_time(sum(rate(waf_tx_total[5m]))[60m:1m])
             ) < 0.6
           for: 5m
           labels:
@@ -87,12 +95,12 @@ spec:
           annotations:
             summary: "Significant drop in WAF-protected traffic"
             description: |
-              Traffic volume through the WAF in namespace {{ $labels.namespace }} has dropped by more than 40% compared to the previous hour.
+              Traffic volume through the WAF has dropped by more than 40% compared to the previous hour.
 
         # Specific rule firing at very high rate (possible bypass or false positive storm)
         - alert: KubeWAFHighRuleActivity
           expr: |
-            rate(modsecurity_proxy_wasm_tx_interruptions[5m]) > 50
+            rate(waf_tx_blocked[5m]) > 50
           for: 10m
           labels:
             severity: warning
@@ -107,49 +115,35 @@ spec:
     # =====================
     - name: kubewaf.operator.alerts
       rules:
-        # WAF policy is not Ready for a long time
-        - alert: KubeWAFPolicyNotReady
+        # WAFPolicy reconciles are failing
+        - alert: KubeWAFPolicyReconcileFailing
           expr: |
-            kubewaf_wafenvoygateway_ready == 0
+            increase(controller_runtime_reconcile_errors_total{controller="wafpolicy"}[10m]) > 5
           for: 15m
           labels:
             severity: critical
           annotations:
-            summary: "WAF {{ $labels.name }} is not Ready"
+            summary: "WAFPolicy reconciles are failing"
             description: |
-              The WAF policy {{ $labels.name }} in namespace {{ $labels.namespace }} has been in a non-Ready state for more than 15 minutes.
+              The WAFPolicy controller has recorded more than 5 reconcile errors in 10 minutes.
               Check status.conditions and reference resolution.
 
-        # References failed to resolve
-        - alert: KubeWAFReferenceResolutionFailing
+        # CrowdSec collection is not Ready
+        - alert: KubeWAFCrowdSecCollectionNotReady
           expr: |
-            increase(kubewaf_reference_resolve_errors_total[10m]) > 5
-          for: 5m
+            kubewaf_crowdseccollection_ready == 0
+          for: 15m
           labels:
             severity: warning
           annotations:
-            summary: "Frequent reference resolution errors"
+            summary: "CrowdSecCollection {{ $labels.crowdseccollection }} is not Ready"
             description: |
-              The operator is failing to resolve RuleRefs for WAF policies.
-              This usually means missing SecRules or RuleSets.
-
-        # No rules loaded in an active WAF policy
-        - alert: KubeWAFNoRulesLoaded
-          expr: |
-            kubewaf_rules_loaded == 0
-          for: 10m
-          labels:
-            severity: warning
-          annotations:
-            summary: "WAF policy has zero rules loaded"
-            description: |
-              WAF {{ $labels.name }} has 0 rules after resolution.
-              It will not protect any traffic.
+              CrowdSecCollection {{ $labels.crowdseccollection }} in namespace {{ $labels.namespace }} has been not Ready for more than 15 minutes.
 
         # Very high reconciliation duration (performance problem)
         - alert: KubeWAFHighReconciliationDuration
           expr: |
-            histogram_quantile(0.95, sum(rate(kubewaf_reconcile_duration_seconds_bucket[5m])) by (le, controller)) > 2
+            histogram_quantile(0.95, sum(rate(controller_runtime_reconcile_time_seconds_bucket[5m])) by (le, controller)) > 2
           for: 10m
           labels:
             severity: warning
@@ -161,14 +155,14 @@ spec:
         # A single rule is responsible for the majority of blocks (possible tuning opportunity)
         - alert: KubeWAFDominantRule
           expr: |
-            topk(1, sum by (rule_id, namespace) (rate(modsecurity_proxy_wasm_tx_interruptions[10m])))
+            topk(1, sum by (rule_id) (rate(waf_tx_blocked[10m])))
               >
-            (sum by (namespace) (rate(modsecurity_proxy_wasm_tx_interruptions[10m])) * 0.6)
+            (sum(rate(waf_tx_blocked[10m])) * 0.6)
           for: 15m
           labels:
             severity: info
           annotations:
-            summary: "One rule dominates blocking in namespace {{ $labels.namespace }}"
+            summary: "One rule dominates blocking"
             description: |
               Rule {{ $labels.rule_id }} is responsible for >60% of all blocks.
               This is often a sign that the rule needs tuning or an exclusion.
@@ -177,9 +171,9 @@ spec:
         - alert: KubeWAFRuleSpike
           expr: |
             (
-              rate(modsecurity_proxy_wasm_tx_interruptions[5m])
+              rate(waf_tx_blocked[5m])
               /
-              clamp_min(avg_over_time(rate(modsecurity_proxy_wasm_tx_interruptions[5m])[1h:5m]), 0.1)
+              clamp_min(avg_over_time(rate(waf_tx_blocked[5m])[1h:5m]), 0.1)
             ) > 8
           for: 5m
           labels:

@@ -109,6 +109,47 @@ func TestJoinedIncludeBodyIsChecked(t *testing.T) {
 	}
 }
 
+func TestSecAuditDirectivesAreRejected(t *testing.T) {
+	for _, body := range []string{
+		"SecAuditEngine On\n",
+		"SecAuditEngine RelevantOnly\n",
+		"SecAuditLogType envoy\n",
+		"SecAuditLog /tmp/audit.log\n",
+		"SecAuditLogParts ABIJDEFHZ\n",
+		"SecAuditLogStorageDir /tmp/audit\n",
+		"SecAuditLogRelevantStatus \"^(?:5)\"\n",
+		"SecAudit\\\nEngine On\n",
+	} {
+		_, err := Build(Input{
+			Policy: Attachment{Namespace: "default", Name: "edge"},
+			Includes: []IncludeInput{{
+				Include: wafv1alpha1.Include{ObjectMeta: metav1.ObjectMeta{Name: "extra"}, Spec: wafv1alpha1.IncludeSpec{
+					ConfigMapRef: &wafv1alpha1.ConfigMapKeyRef{Name: "rules", Key: "extra.conf"},
+				}},
+				Content: body,
+			}},
+		})
+		if err == nil {
+			t.Fatalf("audit directive was accepted: %q", body)
+		}
+	}
+	if err := CheckDirectives(Bundle{Engine: "On", AuditEngine: "On", AuditParts: "AHZ"}, []string{
+		"Include @coraza.conf",
+		"SecRuleEngine On",
+		"SecAuditEngine On",
+		"SecAuditLogType envoy",
+		"SecAuditLogParts AHZ",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckDirectives(Bundle{Engine: "On"}, []string{
+		"SecRuleEngine On",
+		"SecAuditEngine On",
+	}); err == nil {
+		t.Fatal("tenant SecAuditEngine was accepted")
+	}
+}
+
 func TestDelegatedControlActionsAreRejected(t *testing.T) {
 	cases := []seclangv1alpha1.NonDisruptiveAction{
 		{Type: seclangv1alpha1.Ctl, Value: "ruleRemoveByTag=anomaly-evaluation"},

@@ -16,6 +16,15 @@ spec:
       name: eg
   mode: Blocking
   inspection: RequestOnly
+  # logging.audit and spec.metrics need composer 0.18 or newer.
+  # audit.parts allows A, H, K, and Z. Header and body parts are rejected.
+  logging:
+    audit:
+      engine: RelevantOnly
+      parts: AHZ
+  metrics:
+    ruleMatches: true
+    matchedRulesMetadata: true
   # Paranoia and the other CRS setup fields live on a CRS object named by a RuleSet.
   # Removals and target updates are Exclusion objects. See docs/exclusions.md.
   customRules:

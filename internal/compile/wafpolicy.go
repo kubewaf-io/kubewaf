@@ -110,6 +110,7 @@ func BuildWAFPolicy(in WAFPolicyInput) (Bundle, error) {
 			ResponseBodyAccess: in.Spec.ResponseBodyAccess,
 			ModuleName:         in.Spec.ModuleName,
 			Logging:            in.Spec.Logging,
+			Metrics:            in.Spec.Metrics,
 		},
 		Rules:       in.Rules,
 		Actions:     actions,
