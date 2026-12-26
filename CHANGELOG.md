@@ -13,6 +13,8 @@ The operator links Coraza v3.8.2. That release fixes JSON and multipart request-
 
 ### Added
 
+`WAFPolicy.spec.logging.audit` can emit Coraza audit records through composer 0.18 `SecAuditLogType envoy`. `spec.metrics.ruleMatches` and `spec.metrics.matchedRulesMetadata` turn on `waf_rule_matched` and `io.builtonenvoy.waf` matched-rule metadata. Both stay off by default so composer 0.13 and 0.16 keep the previous filter JSON. Raw `SecAudit*` directives in tenant SecLang are rejected.
+
 `WAFPolicy.spec.requestBodyAccessExceptions` turns request body access off for matching paths and methods. Each entry emits a phase-1 `ctl:requestBodyAccess=off` rule so a large upload can stay on one Full-inspection policy. User `SecRule` objects still cannot turn body access off.
 
 csc-convert sets a presence label `crowdsec.kubewaf.io/<prefix>-<id>: "true"` for each CVE, CWE, and ATT&CK classification value, including when a prefix has several values.

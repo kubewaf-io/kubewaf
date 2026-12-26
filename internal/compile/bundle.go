@@ -68,6 +68,7 @@ type Attachment struct {
 	ResponseBodyAccess *bool
 	ModuleName         string
 	Logging            *wafv1alpha1.LoggingSpec
+	Metrics            *wafv1alpha1.MetricsSpec
 	DefaultActions     []wafv1alpha1.DefaultAction
 	DataFiles          []wafv1alpha1.DataFile
 	TargetRefs         []gatewayv1.LocalPolicyTargetReference
@@ -108,6 +109,12 @@ type Bundle struct {
 	// Inspection is REQUEST_ONLY or FULL.
 	Inspection string
 	ModuleName string
+	// AuditEngine is Off, RelevantOnly, or On. Empty means Off.
+	AuditEngine string
+	AuditParts  string
+	// RuleMatches and MatchedRulesMetadata are composer 0.18 filter flags.
+	RuleMatches          bool
+	MatchedRulesMetadata bool
 
 	Before string
 	After  string
@@ -134,15 +141,24 @@ func Build(in Input) (Bundle, error) {
 	if in.Policy.Namespace == "" || in.Policy.Name == "" {
 		return Bundle{}, fmt.Errorf("policy namespace and name are required")
 	}
+	auditEngine, auditParts := auditFromLogging(in.Policy.Logging)
+	if _, err := AuditDirectives(auditEngine, auditParts); err != nil {
+		return Bundle{}, err
+	}
+	ruleMatches, matchedRules := metricsFromSpec(in.Policy.Metrics)
 	b := Bundle{
-		Namespace:          in.Policy.Namespace,
-		Name:               in.Policy.Name,
-		Engine:             orString(in.Policy.Engine, "On"),
-		RequestBodyAccess:  boolOr(in.Policy.RequestBodyAccess, true),
-		ResponseBodyAccess: boolOr(in.Policy.ResponseBodyAccess, false),
-		Inspection:         inspectionToken(orString(in.Policy.Inspection, "RequestOnly")),
-		ModuleName:         orString(in.Policy.ModuleName, "composer"),
-		Files:              map[string]string{},
+		Namespace:            in.Policy.Namespace,
+		Name:                 in.Policy.Name,
+		Engine:               orString(in.Policy.Engine, "On"),
+		RequestBodyAccess:    boolOr(in.Policy.RequestBodyAccess, true),
+		ResponseBodyAccess:   boolOr(in.Policy.ResponseBodyAccess, false),
+		Inspection:           inspectionToken(orString(in.Policy.Inspection, "RequestOnly")),
+		ModuleName:           orString(in.Policy.ModuleName, "composer"),
+		AuditEngine:          auditEngine,
+		AuditParts:           auditParts,
+		RuleMatches:          ruleMatches,
+		MatchedRulesMetadata: matchedRules,
+		Files:                map[string]string{},
 	}
 	if b.Inspection == "" {
 		return Bundle{}, fmt.Errorf("inspection must be RequestOnly or Full")
@@ -252,15 +268,23 @@ func CheckBundle(b Bundle) error {
 // CheckDirectives runs the denylist over the lines about to be written.
 // The operator's own SecRuleEngine On or DetectionOnly line is not user content.
 // The same text from a rule, action, or include is still rejected.
+// Operator SecAudit* lines from spec.logging.audit are skipped the same way.
 func CheckDirectives(b Bundle, lines []string) error {
-	own := ""
+	own := map[string]struct{}{}
 	switch orEngine(b.Engine) {
 	case "On", modeDetectionOnly:
-		own = "SecRuleEngine " + orEngine(b.Engine)
+		own["SecRuleEngine "+orEngine(b.Engine)] = struct{}{}
+	}
+	audit, err := AuditDirectives(b.AuditEngine, b.AuditParts)
+	if err != nil {
+		return err
+	}
+	for _, line := range audit {
+		own[line] = struct{}{}
 	}
 	user := make([]string, 0, len(lines))
 	for _, line := range lines {
-		if own != "" && line == own {
+		if _, skip := own[line]; skip {
 			continue
 		}
 		user = append(user, line)
@@ -349,6 +373,20 @@ func hashBundle(b Bundle) string {
 	h.Write([]byte{0})
 	h.Write([]byte(b.After))
 	h.Write([]byte{0})
+	h.Write([]byte(b.AuditEngine))
+	h.Write([]byte{0})
+	h.Write([]byte(b.AuditParts))
+	h.Write([]byte{0})
+	if b.RuleMatches {
+		h.Write([]byte{1})
+	} else {
+		h.Write([]byte{0})
+	}
+	if b.MatchedRulesMetadata {
+		h.Write([]byte{1})
+	} else {
+		h.Write([]byte{0})
+	}
 	keys := make([]string, 0, len(b.Files))
 	for k := range b.Files {
 		keys = append(keys, k)

@@ -45,6 +45,10 @@ SecLang cannot walk `MatchedRules()`. The list is built by appending `setvar` on
 
 This does not change Composer's slog/zap wrapper. Stack traces on rule warnings, and warning rules logged at error, are Composer bugs. They are described in the upstream note.
 
+`spec.logging.audit` needs composer 0.18 or newer. Unset, or `engine: Off`, emits no `SecAudit*` directives. `RelevantOnly` or `On` emits `SecAuditEngine` and `SecAuditLogType envoy`, which writes `waf-audit` lines on Envoy's application log. `parts` is optional `SecAuditLogParts` and may use only `A`, `H`, `K`, and `Z`. With `RelevantOnly`, kubeWAF leaves `@coraza.conf`'s `SecAuditLogRelevantStatus` (`400-419` and `500-519`). A matched rule with the default `auditlog` action still marks the transaction. Raw `SecAudit*` in an Include, RuleSet, or Exclusion body is rejected.
+
+`spec.metrics.ruleMatches` emits `metrics.rule_matches` and turns on `waf_rule_matched`. `spec.metrics.matchedRulesMetadata` emits `metadata.matched_rules`. Both default false and are omitted from the filter JSON when unset, so composer 0.13 and 0.16 keep the previous config. `metrics.authority_label` stays `route_name`.
+
 ## Session-A false positive
 
 Envoy Gateway's session-persistence cookie `Session-A` is base64 of a small protobuf (the upstream address). At paranoia 2 and above, CRS rule **942340** (SQLi comment / auth-bypass probe) matches `REQUEST_COOKIES:Session-A`. The match adds 5 to the inbound anomaly score. With the default threshold of 5, rule **949110** denies the request. A GET with no body is still labeled `waf_request_body_blocked` by Composer 0.13.0, because phase 2 runs at the end of the headers and the module always uses that reason string for a phase-2 deny.

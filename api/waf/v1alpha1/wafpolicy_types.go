@@ -115,9 +115,16 @@ type WAFPolicySpec struct {
 	// +kubebuilder:validation:Pattern=`^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$`
 	ModuleName string `json:"moduleName,omitempty"`
 
-	// Logging controls Coraza debug noise and the one-line block summary.
+	// Logging controls Coraza debug noise, the one-line block summary, and
+	// optional audit records. Audit RelevantOnly or On needs composer 0.18+.
 	// +optional
 	Logging *LoggingSpec `json:"logging,omitempty"`
+
+	// Metrics controls composer filter metrics and matched-rule metadata.
+	// Enabling either field needs composer 0.18 or newer. Unset keeps the
+	// filter JSON that composer 0.13 and 0.16 already accept.
+	// +optional
+	Metrics *MetricsSpec `json:"metrics,omitempty"`
 }
 
 // RequestBodyAccessException skips request body inspection for one match.

@@ -116,6 +116,47 @@ type LoggingSpec struct {
 	// That value is request data. Leave it unset to log only the variable name.
 	// +optional
 	MatchedValues bool `json:"matchedValues,omitempty"`
+
+	// Audit turns on Coraza audit records. Unset, or engine Off, emits no
+	// SecAudit* directives, which keeps composer before 0.18 working.
+	// RelevantOnly and On need composer 0.18 or newer: they emit
+	// SecAuditLogType envoy so records are written as waf-audit lines.
+	// +optional
+	Audit *AuditSpec `json:"audit,omitempty"`
+}
+
+// AuditSpec is the Coraza audit engine for one WAFPolicy.
+type AuditSpec struct {
+	// Engine Off (the default) emits nothing. RelevantOnly and On emit
+	// SecAuditEngine and SecAuditLogType envoy.
+	// +optional
+	// +kubebuilder:default=Off
+	// +kubebuilder:validation:Enum=Off;RelevantOnly;On
+	Engine string `json:"engine,omitempty"`
+
+	// Parts is SecAuditLogParts. Allowed letters are A, H, K, and Z.
+	// Header, body, and uploaded-file parts B, C, D, E, F, G, I, and J are rejected.
+	// Unset leaves @coraza.conf's SecAuditLogParts in place.
+	// +optional
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=16
+	// +kubebuilder:validation:Pattern=`^[AHKZ]+$`
+	Parts string `json:"parts,omitempty"`
+}
+
+// MetricsSpec is the composer filter metrics and metadata knob.
+// Both fields default false. False or unset omits the matching JSON key so
+// composer 0.13 and 0.16 keep accepting the filter. True needs composer 0.18
+// or newer. authority_label stays route_name and is not a field here.
+type MetricsSpec struct {
+	// RuleMatches emits metrics.rule_matches and enables the waf_rule_matched counter.
+	// +optional
+	RuleMatches bool `json:"ruleMatches,omitempty"`
+
+	// MatchedRulesMetadata emits metadata.matched_rules and fills
+	// io.builtonenvoy.waf matched_rules dynamic metadata.
+	// +optional
+	MatchedRulesMetadata bool `json:"matchedRulesMetadata,omitempty"`
 }
 
 // DataFile is one file body the compiler can mount for an operator.
