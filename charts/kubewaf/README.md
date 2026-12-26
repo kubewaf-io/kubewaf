@@ -14,11 +14,11 @@ This chart installs the `seclang.kubewaf.io/v1alpha1` operator (`cmd/operator`).
 Upgrading an install of this chart does not update CRDs. Apply them before the new operator starts:
 
 ```bash
-helm show crds oci://ghcr.io/kubewaf-io/charts/kubewaf --version 0.3.0-beta.3 \
+helm show crds oci://ghcr.io/kubewaf-io/charts/kubewaf --version 0.3.0-beta.4 \
   | kubectl apply --server-side --force-conflicts -f -
 ```
 
-The image repository is `ghcr.io/kubewaf-io/kubewaf`. An empty `image.tag` uses `Chart.appVersion` (`0.3.0-beta.3`). Preview builds use chart `0.0.0-<12-char sha>` and image tag `sha-<12-char sha>`.
+The image repository is `ghcr.io/kubewaf-io/kubewaf`. An empty `image.tag` uses `Chart.appVersion` (`0.3.0-beta.4`). Preview builds use chart `0.0.0-<12-char sha>` and image tag `sha-<12-char sha>`.
 
 This chart does not set a Composer image, an init-container command, or a module delivery method. Those belong to the platform `EnvoyProxy`. The image must be built with the Coraza tag `coraza.disabled_operators.inspectFile`. Coraza v3.8.1 honors that tag on `inspectFile` and has no build tag for `setenv`, so the kubeWAF API reject is the control for `setenv`. The Tetrate `built-on-envoy` composer image does not document the tag. Ask Tetrate to add it, or publish a composer image under `ghcr.io/kubewaf-io` and pin it on the platform `EnvoyProxy`. CI checks the tag with `go test -tags coraza.disabled_operators.inspectFile`. That test does not load the image Envoy runs.
 
@@ -30,7 +30,7 @@ Rules are inline in the EnvoyExtensionPolicy `directives` list, so a rule edit i
 
 The operator Deployment meets the restricted Pod Security profile by default (`runAsNonRoot`, `seccompProfile: RuntimeDefault`, `allowPrivilegeEscalation: false`, `capabilities.drop: [ALL]`, `readOnlyRootFilesystem: true`). `/tmp` is an emptyDir so the process can write temporary files. Override `podSecurityContext` and `securityContext` to change that.
 
-`spec.logging.level` is `Normal` or `Debug`. `Normal` emits `SecDebugLogLevel 0`, which hides CRS collection-miss warnings. A phase-5 rule, id 980100, logs one JSON block summary (`schema` `v2`, including per-paranoia scores and matched rule ids). `spec.logging.matchedValues` is off by default; set it to also log matched bytes. See `docs/troubleshooting-blocks.md`.
+`spec.logging.level` is `Normal` or `Debug`. `Normal` emits `SecDebugLogLevel 0`, which hides CRS collection-miss warnings. A phase-5 rule, id 980100, logs one JSON block summary (`schema` `v2`, including per-paranoia scores and matched rule ids). `spec.logging.matchedValues` is off by default; set it to also log matched bytes. `spec.logging.audit` and `spec.metrics` need composer 0.18 or newer. See `docs/troubleshooting-blocks.md`.
 
 `proxyRBAC.enabled` is false. The chart then installs into any namespace, including one on a cluster that has no `envoy-gateway-system`. The Role it would create grants `configmaps` get, list, watch, create, update, patch, and delete in `proxyNamespace` only. `internal/provider/envoygateway/provider.go` `writeConfigMap` uses those verbs when a bundle has data files; a bundle with no files does not create the ConfigMap. Cluster-wide configmap access stays get, list, and watch. Turn `proxyRBAC.enabled` on after Envoy Gateway has created `proxyNamespace` and a policy uses `@pmFromFile` or `@ipMatchFromFile`.
 

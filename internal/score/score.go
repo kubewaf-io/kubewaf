@@ -250,6 +250,7 @@ func Compute(in Input) Result {
 	}
 	if boolDefault(in.Spec.RequestBodyAccess, true) {
 		add(Weights.RequestBody, "request body access", nil)
+		findings = append(findings, requestBodyExceptionFindings(in.Spec.RequestBodyAccessExceptions)...)
 	}
 	if boolDefault(in.Spec.ResponseBodyAccess, false) {
 		add(Weights.ResponseBody, "response body access", nil)
@@ -368,6 +369,42 @@ func factorText(v float64) string {
 	return strconv.FormatFloat(v, 'f', -1, 64)
 }
 
+func requestBodyExceptionFindings(items []wafv1alpha1.RequestBodyAccessException) []wafv1alpha1.Finding {
+	remaining := Weights.RequestBody
+	var out []wafv1alpha1.Finding
+	for i, item := range items {
+		if remaining <= 0 {
+			break
+		}
+		s := matchScope(&item.Match)
+		uncapped := scale(Weights.RequestBody, s)
+		points := uncapped
+		if points > remaining {
+			points = remaining
+		}
+		remaining -= points
+		reason := "request body access exception " + strconv.Itoa(i) + " disables request body: " + formula(Weights.RequestBody, s, uncapped)
+		if points != uncapped {
+			reason += ", capped to " + strconv.Itoa(points)
+		}
+		out = append(out, wafv1alpha1.Finding{
+			Points: int32(-points),
+			Reason: reason,
+		})
+	}
+	return out
+}
+
+func matchScope(match *wafv1alpha1.ExclusionMatch) scope {
+	s := scope{}
+	if match == nil {
+		return s
+	}
+	s.path = loosestPath(match.Paths)
+	s.methods = len(match.Methods) > 0
+	return s
+}
+
 func exclusionFindings(obj *wafv1alpha1.Exclusion, seen map[int]struct{}) []wafv1alpha1.Finding {
 	if obj.Spec.ExpiresAt != nil && !obj.Spec.ExpiresAt.After(time.Now()) {
 		return nil
@@ -385,12 +422,8 @@ func exclusionFindings(obj *wafv1alpha1.Exclusion, seen map[int]struct{}) []wafv
 }
 
 func exclusionScope(spec wafv1alpha1.ExclusionSpec) scope {
-	s := scope{targets: len(spec.Targets) > 0}
-	if spec.Match == nil {
-		return s
-	}
-	s.path = loosestPath(spec.Match.Paths)
-	s.methods = len(spec.Match.Methods) > 0
+	s := matchScope(spec.Match)
+	s.targets = len(spec.Targets) > 0
 	return s
 }
 

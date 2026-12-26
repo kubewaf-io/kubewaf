@@ -73,6 +73,7 @@ The best options sum to 100: paranoia 4, Blocking, Full, both body accesses, and
 | Full inspection | +10 |
 | RequestOnly inspection | +4 |
 | Request body access | +8 |
+| A `requestBodyAccessExceptions` entry | - the request-body weight times the same scope factors as an Exclusion, capped so the entries together deduct at most 8 |
 | Response body access | +7 |
 | A referenced `RuleSet` named `baseline`, or labeled `kubewaf.io/tier=baseline` | +15 once |
 | `CRSOverridden` (paranoia did not decrease) | 0 |
@@ -101,6 +102,8 @@ The charge is `base × scope factors`, computed in floating point and rounded ha
 | no targets, path, or methods | ×1.0 |
 
 Several paths use the loosest one (regex, then prefix, then exact). The finding states the formula, for example `exclusion buttah-cloud-prod/oidc-callback-url removes tag OWASP_CRS: 12 x target 0.4 x exact path 0.5 = 2`. An id finding also sets `ruleId`.
+
+`requestBodyAccessExceptions` uses that same path and method table on the request-body weight of 8. Exact path `/api/assets` plus `POST` is `8 x exact path 0.5 x methods 0.8 = 3`. The entries together cannot deduct more than 8. When `requestBodyAccess` is false, body access is already off and the exceptions are not scored.
 
 The same factors apply to a raw `ctl:ruleRemove*` inside a path-matching `SecRule` (exact for `streq`/`eq`, prefix for `beginsWith`, regex for `rx`) and to `ruleRemoveTargetBy*` or `SecRuleUpdateTarget*` (target-scoped). A removal whose scope cannot be inferred keeps factor 1.
 

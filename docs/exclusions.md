@@ -6,6 +6,8 @@ An `Exclusion` removes a CRS rule or drops one variable from it. Teams that shou
 
 `match.paths[].prefix` matches that path and its children. `/api` matches `/api` and `/api/v2`, and does not match `/apiv2`. A prefix that already ends in `/` matches only under that directory. `/` matches every path.
 
+`WAFPolicy.spec.requestBodyAccessExceptions` reuses that match. Each entry needs a `reason` and a `match` with at least one path or method. While `requestBodyAccess` is true, the compiler emits one phase-1 `SecRule` per entry, ids `988000` plus the list index, with `ctl:requestBodyAccess=off`, before `Include @owasp_crs`. User `SecRule` and `SecAction` objects still cannot set `ctl:requestBodyAccess=Off` or `ctl:requestBodyLimit`. When `requestBodyAccess` is false, the list is a no-op.
+
 Without `spec.match`, the compiler emits `SecRuleUpdateTargetById`, `SecRuleUpdateTargetByTag`, `SecRuleRemoveById`, or `SecRuleRemoveByTag` after `Include @owasp_crs`. With `spec.match`, it emits one phase-1 `SecRule` before that include, using `ctl:ruleRemoveTargetById`, `ctl:ruleRemoveTargetByTag`, `ctl:ruleRemoveById`, or `ctl:ruleRemoveByTag`. The rule id is `989000` plus a hash of namespace and name, in a span of 10000. That placement matches the CRS REQUEST-900 pattern, so the ctl also runs before phase-1 CRS rules such as 920274.
 
 These ids cannot be excluded: 949110, 959100, 980000-980999, and 901000-901999. The chart value `exclusion.protectedRules` changes the list and the operator flag `--protected-rules` reads it.

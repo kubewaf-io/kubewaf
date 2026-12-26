@@ -190,6 +190,62 @@ func TestDelegatedBypassFailsTheGrade(t *testing.T) {
 	}
 }
 
+func TestRequestBodyAccessExceptions(t *testing.T) {
+	req := true
+	got := Compute(Input{Spec: wafv1alpha1.WAFPolicySpec{
+		RequestBodyAccess: &req,
+		RequestBodyAccessExceptions: []wafv1alpha1.RequestBodyAccessException{{
+			Reason: "Immich Android uploads exceed the Envoy buffer",
+			Match: wafv1alpha1.ExclusionMatch{
+				Paths:   []wafv1alpha1.ExclusionPath{{Exact: "/api/assets"}},
+				Methods: []string{"POST"},
+			},
+		}},
+	}})
+	// empty policy is 47. exact path + POST is 8 x 0.5 x 0.8 = 3.2, half-up to 3.
+	if got.Value != 44 {
+		t.Fatalf("%d %+v", got.Value, got.Findings)
+	}
+	if !hasReason(got, "request body access exception 0 disables request body: 8 x exact path 0.5 x methods 0.8 = 3") {
+		t.Fatalf("%+v", got.Findings)
+	}
+
+	prefix := Compute(Input{Spec: wafv1alpha1.WAFPolicySpec{
+		RequestBodyAccess: &req,
+		RequestBodyAccessExceptions: []wafv1alpha1.RequestBodyAccessException{
+			{Reason: "one", Match: wafv1alpha1.ExclusionMatch{Paths: []wafv1alpha1.ExclusionPath{{Prefix: "/upload"}}}},
+			{Reason: "two", Match: wafv1alpha1.ExclusionMatch{Paths: []wafv1alpha1.ExclusionPath{{Prefix: "/files"}}}},
+		},
+	}})
+	// 8 x 0.6 = 4.8, half-up to 5. Two prefixes would be 10, capped at the request body weight 8.
+	if !hasReason(prefix, "request body access exception 0 disables request body: 8 x prefix path 0.6 = 5") {
+		t.Fatalf("%+v", prefix.Findings)
+	}
+	if !hasReason(prefix, "request body access exception 1 disables request body: 8 x prefix path 0.6 = 5, capped to 3") {
+		t.Fatalf("%+v", prefix.Findings)
+	}
+	if prefix.Value != 47-8 {
+		t.Fatalf("cap %d %+v", prefix.Value, prefix.Findings)
+	}
+
+	off := false
+	skipped := Compute(Input{Spec: wafv1alpha1.WAFPolicySpec{
+		RequestBodyAccess: &off,
+		RequestBodyAccessExceptions: []wafv1alpha1.RequestBodyAccessException{{
+			Reason: "uploads",
+			Match:  wafv1alpha1.ExclusionMatch{Paths: []wafv1alpha1.ExclusionPath{{Exact: "/api/assets"}}},
+		}},
+	}})
+	if skipped.Value != 39 {
+		t.Fatalf("body off %d %+v", skipped.Value, skipped.Findings)
+	}
+	for _, f := range skipped.Findings {
+		if strings.Contains(f.Reason, "request body access exception") {
+			t.Fatalf("no-op exception was scored %+v", skipped.Findings)
+		}
+	}
+}
+
 func TestDefaultsAndClamp(t *testing.T) {
 	got := Compute(Input{Spec: wafv1alpha1.WAFPolicySpec{}})
 	// paranoia 1, Blocking, RequestOnly, request body. 20+15+4+8 = 47

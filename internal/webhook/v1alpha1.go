@@ -266,6 +266,9 @@ func (v *WAFPolicyV1Alpha1) ValidateDelete(_ context.Context, _ *wafv1alpha1.WAF
 }
 
 func (v *WAFPolicyV1Alpha1) admit(ctx context.Context, obj *wafv1alpha1.WAFPolicy) error {
+	if err := compile.ValidateWAFPolicySpec(&obj.Spec); err != nil {
+		return invalidGroup("waf.kubewaf.io", "WAFPolicy", obj.Name, field.NewPath("spec"), err)
+	}
 	return v.admitRuleSetRefs(ctx, obj)
 }
 

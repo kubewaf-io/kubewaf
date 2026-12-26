@@ -1,211 +1,370 @@
 {
-    "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "type": "object",
-    "properties": {
-        "affinity": {
-            "type": "object"
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "replicaCount": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "image": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "repository": {
+          "type": [
+            "string",
+            "null"
+          ]
         },
-        "exclusion": {
-            "type": "object",
-            "properties": {
-                "protectedRules": {
-                    "description": "Rule ids or ranges an Exclusion cannot remove. Entries are N or N-M.",
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    }
-                }
-            }
+        "tag": {
+          "type": [
+            "string",
+            "null"
+          ]
         },
-        "fullnameOverride": {
-            "type": "string"
-        },
-        "image": {
-            "type": "object",
-            "properties": {
-                "pullPolicy": {
-                    "type": "string"
-                },
-                "repository": {
-                    "type": "string"
-                },
-                "tag": {
-                    "type": "string"
-                }
-            }
-        },
-        "imagePullSecrets": {
-            "type": "array"
-        },
-        "leaderElection": {
-            "type": "object",
-            "properties": {
-                "enabled": {
-                    "type": "boolean"
-                }
-            }
-        },
-        "metrics": {
-            "type": "object",
-            "properties": {
-                "clientNamespace": {
-                    "description": "Namespace allowed to scrape :8080. Empty leaves the port closed.",
-                    "type": "string"
-                },
-                "enabled": {
-                    "type": "boolean"
-                }
-            }
-        },
-        "nameOverride": {
-            "type": "string"
-        },
-        "nodeSelector": {
-            "type": "object"
-        },
-        "podAnnotations": {
-            "type": "object"
-        },
-        "podLabels": {
-            "type": "object"
-        },
-        "podSecurityContext": {
-            "description": "Pod securityContext. Defaults meet Pod Security restricted.",
-            "type": "object",
-            "properties": {
-                "fsGroup": {
-                    "type": "integer"
-                },
-                "runAsGroup": {
-                    "type": "integer"
-                },
-                "runAsNonRoot": {
-                    "type": "boolean"
-                },
-                "runAsUser": {
-                    "type": "integer"
-                },
-                "seccompProfile": {
-                    "type": "object",
-                    "properties": {
-                        "type": {
-                            "type": "string"
-                        }
-                    }
-                }
-            }
-        },
-        "proxyNamespace": {
-            "description": "Namespace where the platform runs Envoy. Data-file bodies, when a policy uses them, are written to ConfigMap kubewaf-seclang here. This chart does not create the namespace and does not choose a Composer image. That image must be built with coraza.disabled_operators.inspectFile. Coraza v3.8.1 has no build tag for setenv; the API reject is the control for it.",
-            "type": "string"
-        },
-        "proxyRBAC": {
-            "type": "object",
-            "properties": {
-                "enabled": {
-                    "description": "Create the proxy-namespace Role and RoleBinding. Enable only after proxyNamespace exists and a policy uses @pmFromFile or @ipMatchFromFile.",
-                    "type": "boolean"
-                }
-            }
-        },
-        "replicaCount": {
-            "type": "integer"
-        },
-        "resources": {
-            "type": "object",
-            "properties": {
-                "limits": {
-                    "type": "object",
-                    "properties": {
-                        "cpu": {
-                            "type": "string"
-                        },
-                        "memory": {
-                            "type": "string"
-                        }
-                    }
-                },
-                "requests": {
-                    "type": "object",
-                    "properties": {
-                        "cpu": {
-                            "type": "string"
-                        },
-                        "memory": {
-                            "type": "string"
-                        }
-                    }
-                }
-            }
-        },
-        "score": {
-            "description": "POST /v1/score for a Kyverno apiCall. Off unless enabled. The Service is \u003cfullname\u003e-score.",
-            "type": "object",
-            "properties": {
-                "clientNamespace": {
-                    "description": "Namespace allowed to call the score port. Kubernetes labels this automatically.",
-                    "type": "string"
-                },
-                "enabled": {
-                    "type": "boolean"
-                },
-                "port": {
-                    "description": "Container and Service port.",
-                    "type": "integer"
-                }
-            }
-        },
-        "securityContext": {
-            "description": "Container securityContext. Defaults meet Pod Security restricted.",
-            "type": "object",
-            "properties": {
-                "allowPrivilegeEscalation": {
-                    "type": "boolean"
-                },
-                "capabilities": {
-                    "type": "object",
-                    "properties": {
-                        "drop": {
-                            "type": "array",
-                            "items": {
-                                "type": "string"
-                            }
-                        }
-                    }
-                },
-                "readOnlyRootFilesystem": {
-                    "type": "boolean"
-                }
-            }
-        },
-        "serviceAccount": {
-            "type": "object",
-            "properties": {
-                "create": {
-                    "type": "boolean"
-                },
-                "name": {
-                    "type": "string"
-                }
-            }
-        },
-        "tolerations": {
-            "type": "array"
-        },
-        "webhooks": {
-            "type": "object",
-            "properties": {
-                "clientNamespace": {
-                    "description": "Namespace allowed to call the webhook port. Empty leaves it closed.",
-                    "type": "string"
-                },
-                "enabled": {
-                    "type": "boolean"
-                },
-                "failurePolicy": {
-                    "type": "string"
-                }
-            }
+        "pullPolicy": {
+          "type": [
+            "string",
+            "null"
+          ]
         }
+      }
+    },
+    "imagePullSecrets": {
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "nameOverride": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "fullnameOverride": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "proxyNamespace": {
+      "description": "Namespace where the platform runs Envoy. Data-file bodies, when a policy uses them, are written to ConfigMap kubewaf-seclang here. This chart does not create the namespace and does not choose a Composer image. That image must be built with coraza.disabled_operators.inspectFile. Coraza v3.8.1 has no build tag for setenv; the API reject is the control for it.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "proxyRBAC": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "enabled": {
+          "description": "Create the proxy-namespace Role and RoleBinding. Enable only after proxyNamespace exists and a policy uses @pmFromFile or @ipMatchFromFile.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      }
+    },
+    "serviceAccount": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "create": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "leaderElection": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "enabled": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      }
+    },
+    "webhooks": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "enabled": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "failurePolicy": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "clientNamespace": {
+          "description": "Namespace allowed to call the webhook port. Empty leaves it closed.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "exclusion": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "protectedRules": {
+          "description": "Rule ids or ranges an Exclusion cannot remove. Entries are N or N-M.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "metrics": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "enabled": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "clientNamespace": {
+          "description": "Namespace allowed to scrape :8080. Empty leaves the port closed.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "score": {
+      "description": "POST /v1/score for a Kyverno apiCall. Off unless enabled. The Service is <fullname>-score.",
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "enabled": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "port": {
+          "description": "Container and Service port.",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "clientNamespace": {
+          "description": "Namespace allowed to call the score port. Kubernetes labels this automatically.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "resources": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "requests": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "cpu": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "memory": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        },
+        "limits": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "cpu": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "memory": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "nodeSelector": {
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "tolerations": {
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "affinity": {
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "podAnnotations": {
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "podLabels": {
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "podSecurityContext": {
+      "description": "Pod securityContext. Defaults meet Pod Security restricted.",
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "runAsNonRoot": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "runAsUser": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "runAsGroup": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "fsGroup": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "seccompProfile": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "type": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "securityContext": {
+      "description": "Container securityContext. Defaults meet Pod Security restricted.",
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "allowPrivilegeEscalation": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "readOnlyRootFilesystem": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "capabilities": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "drop": {
+              "type": [
+                "array",
+                "null"
+              ],
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
     }
+  }
 }
