@@ -402,15 +402,17 @@ helm-destroy: kind
 # -- Helm Plugins
 ####################
 
-# Empty version = latest release of helm-values-schema-json.
-HELM_SCHEMA_VERSION   ?=
+# helm plugin install --version accepts v3.0.1 or 3.0.1. A second install fails
+# with "plugin already exists", so replace the plugin when the installed
+# version is not this pin. helm plugin list reports the version without a v.
+# renovate: datasource=github-releases depName=losisin/helm-values-schema-json
+HELM_SCHEMA_VERSION ?= v3.0.1
 helm-plugin-schema: helm
-	@if ! $(HELM) plugin list 2>/dev/null | grep -q '^schema[[:space:]]'; then \
-		if [ -n "$(HELM_SCHEMA_VERSION)" ]; then \
-			$(HELM) plugin install https://github.com/losisin/helm-values-schema-json.git --version $(HELM_SCHEMA_VERSION) || true; \
-		else \
-			$(HELM) plugin install https://github.com/losisin/helm-values-schema-json.git || true; \
-		fi; \
+	@want="$(HELM_SCHEMA_VERSION)"; want="$${want#v}"; \
+	have="$$($(HELM) plugin list 2>/dev/null | awk '$$1=="schema" {print $$2}')"; \
+	if [ "$$have" != "$$want" ]; then \
+		$(HELM) plugin uninstall schema >/dev/null 2>&1 || true; \
+		$(HELM) plugin install https://github.com/losisin/helm-values-schema-json.git --version $(HELM_SCHEMA_VERSION); \
 	fi
 
 HELM_DOCS         := $(LOCALBIN)/helm-docs
