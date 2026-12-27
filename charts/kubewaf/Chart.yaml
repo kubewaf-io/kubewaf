@@ -2,21 +2,25 @@ apiVersion: v2
 name: kubewaf
 description: kubeWAF operator. SecRule and SecAction are seclang.kubewaf.io/v1alpha1. WAFPolicy and the other kinds are waf.kubewaf.io/v1alpha1. Hard upgrade from 0.1.x.
 type: application
-version: 0.3.0-beta.4
-appVersion: "0.3.0-beta.4"
+version: 0.3.0-beta.5
+appVersion: "0.3.0-beta.5"
 annotations:
   artifacthub.io/prerelease: "true"
   artifacthub.io/license: Apache-2.0
   artifacthub.io/category: security
   artifacthub.io/changes: |
     - kind: security
-      description: The operator links Coraza v3.8.2
+      description: The operator links Coraza v3.9.0
     - kind: added
-      description: WAFPolicy.spec.requestBodyAccessExceptions turns request body access off for matching paths and methods
+      description: WAFPolicy.spec.logging.audit emits composer 0.18 SecAuditLogType envoy records
     - kind: added
-      description: csc-convert sets a presence label for each CVE, CWE, and ATT&CK classification value
+      description: WAFPolicy.spec.metrics.ruleMatches and matchedRulesMetadata turn on composer rule-match metrics
     - kind: changed
-      description: Block-summary SecLang escapes double quotes so Coraza v3.8.2 accepts the action argument
+      description: Sample and e2e composer pins move to 0.18.0
+    - kind: changed
+      description: Prometheus rules use composer waf_tx_* metrics
+    - kind: changed
+      description: helm-values-schema-json is pinned to v3.0.1
 home: https://github.com/kubewaf-io/kubewaf
 keywords:
   - kubernetes
