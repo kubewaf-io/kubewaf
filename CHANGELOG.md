@@ -5,6 +5,26 @@ All notable changes to kubeWAF are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0-beta.5] - unreleased
+
+### Security
+
+The operator links Coraza v3.9.0. That release fixes 18 advisories in body processors, operators, transformations, variables, rule flow control, and the audit log, including XML request-body memory exhaustion. `REQUEST_URI` is percent-decoded once, and `@rx` anchors `^` and `$` to the whole value. The Envoy composer image is still the platform's. Composer 0.18.0 embeds Coraza v3.9.0.
+
+### Added
+
+`WAFPolicy.spec.logging.audit` can emit Coraza audit records through composer 0.18 `SecAuditLogType envoy`. `spec.metrics.ruleMatches` and `spec.metrics.matchedRulesMetadata` turn on `waf_rule_matched` and `io.builtonenvoy.waf` matched-rule metadata. Both stay off by default so composer 0.13 and 0.16 keep the previous filter JSON. Raw `SecAudit*` directives in tenant SecLang are rejected.
+
+### Changed
+
+The sample EnvoyProxy, `hack/local-e2e.sh`, and `test/e2e/v1alpha1/run.sh` pin composer `0.18.0`.
+
+`config/prometheus/kubewaf-waf-rules.yaml` uses composer `waf_tx_*` and `waf_rule_matched` instead of `modsecurity_proxy_wasm_*` names. Operator alerts use the metrics the operator exports.
+
+`helm-values-schema-json` is pinned to v3.0.1. `charts/kubewaf/values.schema.json` is the schema that plugin writes.
+
+README CrowdSec links point at [the CrowdSec documentation](https://kubewaf.io/docs/configure/crowdsec). `docs/crowdsec.md` is a contributor page.
+
 ## [0.3.0-beta.4] - unreleased
 
 ### Security
@@ -12,8 +32,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 The operator links Coraza v3.8.2. That release fixes JSON and multipart request-body CPU exhaustion and a large set of parser, variable, and operator gaps in v3.8.1. The Envoy composer image is still the platform's, and Composer 0.13.0 embeds Coraza v3.8.1, so the data plane does not pick up those fixes until that image is rebuilt.
 
 ### Added
-
-`WAFPolicy.spec.logging.audit` can emit Coraza audit records through composer 0.18 `SecAuditLogType envoy`. `spec.metrics.ruleMatches` and `spec.metrics.matchedRulesMetadata` turn on `waf_rule_matched` and `io.builtonenvoy.waf` matched-rule metadata. Both stay off by default so composer 0.13 and 0.16 keep the previous filter JSON. Raw `SecAudit*` directives in tenant SecLang are rejected.
 
 `WAFPolicy.spec.requestBodyAccessExceptions` turns request body access off for matching paths and methods. Each entry emits a phase-1 `ctl:requestBodyAccess=off` rule so a large upload can stay on one Full-inspection policy. User `SecRule` objects still cannot turn body access off.
 
