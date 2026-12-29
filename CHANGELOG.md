@@ -5,6 +5,12 @@ All notable changes to kubeWAF are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+RuleSet expansion stops at 1024 objects instead of 128. The count includes RuleSets and `customRules`. A policy can include every CrowdSecCollection the kubewaf-crowdsec chart installs.
+
 ## [0.3.0-beta.5] - unreleased
 
 ### Security
@@ -24,8 +30,6 @@ The sample EnvoyProxy, `hack/local-e2e.sh`, and `test/e2e/v1alpha1/run.sh` pin c
 `helm-values-schema-json` is pinned to v3.0.1. `charts/kubewaf/values.schema.json` is the schema that plugin writes.
 
 README CrowdSec links point at [the CrowdSec documentation](https://kubewaf.io/docs/configure/crowdsec). `docs/crowdsec.md` is a contributor page.
-
-RuleSet expansion stops at 1024 objects instead of 128. The count includes RuleSets and `customRules`. A policy can include every CrowdSecCollection the kubewaf-crowdsec chart installs.
 
 ## [0.3.0-beta.4] - unreleased
 
