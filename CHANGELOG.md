@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 RuleSet expansion stops at 1024 objects instead of 128. The count includes RuleSets and `customRules`. A policy can include every CrowdSecCollection the kubewaf-crowdsec chart installs.
 
+The operator module dependency on Gateway API is v1.7.1.
+
 ## [0.3.0-beta.5] - unreleased
 
 ### Security
