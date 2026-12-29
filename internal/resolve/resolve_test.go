@@ -19,6 +19,7 @@ package resolve
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 
 	wafv1alpha1 "github.com/kubewaf-io/kubewaf/api/waf/v1alpha1"
@@ -220,6 +221,47 @@ func TestClusterRuleSetKindIsRejected(t *testing.T) {
 	})
 	_, err := New(testClient(t)).Policy(context.Background(), pol.ns, pol.name, pol.rules, pol.refs)
 	if reason(err) != ReasonInvalidRef {
+		t.Fatal(err)
+	}
+}
+
+func TestExpansionLimitCountsRuleSetsAndCustomRules(t *testing.T) {
+	if maxExpanded != 1024 {
+		t.Fatalf("maxExpanded = %d, want 1024", maxExpanded)
+	}
+
+	// customRules are expanded first, then ruleSetRefs. The RuleSet itself counts.
+	build := func(selected int) (client.Client, testPol) {
+		t.Helper()
+		objs := make([]client.Object, 0, selected+2)
+		objs = append(objs, readyRule("app", "custom", 1))
+		for i := 0; i < selected; i++ {
+			rule := readyRule("app", fmt.Sprintf("rule-%04d", i), i+2)
+			rule.Labels = map[string]string{"app": "edge"}
+			objs = append(objs, rule)
+		}
+		set := ruleSet("app", "all", wafv1alpha1.ObjectRef{
+			Group: seclangv1alpha1.GroupName, Kind: seclangv1alpha1.KindSecRule,
+			Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"app": "edge"}},
+		})
+		objs = append(objs, set)
+		pol := policy("app", refNamed(wafv1alpha1.KindRuleSet, "all", ""))
+		pol.rules = []wafv1alpha1.RuleSelector{{Kind: seclangv1alpha1.KindSecRule, Name: "custom"}}
+		return testClient(t, objs...), pol
+	}
+
+	c, pol := build(maxExpanded - 2)
+	in, err := pol.resolve(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(in.Rules) != maxExpanded-1 {
+		t.Fatalf("rules %d, want %d", len(in.Rules), maxExpanded-1)
+	}
+
+	c, pol = build(maxExpanded - 1)
+	_, err = pol.resolve(c)
+	if reason(err) != ReasonDepthExceeded || err.Error() != fmt.Sprintf("expansion stopped at %d objects", maxExpanded) {
 		t.Fatal(err)
 	}
 }

@@ -50,4 +50,4 @@ spec:
 
 ## Failures
 
-The walk is deterministic. A cycle, a second inclusion of the same object, a duplicate rule id, an empty selector, a depth above 8, or more than 128 expanded objects fails the policy. `RulesResolved` is False and nothing from that pass is programmed. `RefNotPermitted` also deletes the extension policy already written for that `WAFPolicy`.
+The walk is deterministic. A cycle, a second inclusion of the same object, a duplicate rule id, an empty selector, a depth above 8, or more than 1024 expanded objects fails the policy. `RulesResolved` is False and nothing from that pass is programmed. `RefNotPermitted` also deletes the extension policy already written for that `WAFPolicy`.

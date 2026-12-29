@@ -25,6 +25,8 @@ The sample EnvoyProxy, `hack/local-e2e.sh`, and `test/e2e/v1alpha1/run.sh` pin c
 
 README CrowdSec links point at [the CrowdSec documentation](https://kubewaf.io/docs/configure/crowdsec). `docs/crowdsec.md` is a contributor page.
 
+RuleSet expansion stops at 1024 objects instead of 128. The count includes RuleSets and `customRules`. A policy can include every CrowdSecCollection the kubewaf-crowdsec chart installs.
+
 ## [0.3.0-beta.4] - unreleased
 
 ### Security
