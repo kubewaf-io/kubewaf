@@ -59,7 +59,7 @@ const (
 	ReasonCRSConflict     = "CRSConflict"
 
 	maxDepth    = 8
-	maxExpanded = 128
+	maxExpanded = 1024
 )
 
 // Error is a resolution failure the controller copies onto RulesResolved.
