@@ -297,6 +297,10 @@ spec:
                         At least one path or method is required.
                       properties:
                         methods:
+                          description: |-
+                            Methods limits the match to these request methods.
+                            WebDAV methods used by CardDAV and CalDAV are included, plus ACL,
+                            SEARCH, and the HTTP QUERY method.
                           items:
                             enum:
                             - GET
@@ -308,8 +312,20 @@ spec:
                             - OPTIONS
                             - TRACE
                             - CONNECT
+                            - PROPFIND
+                            - PROPPATCH
+                            - MKCOL
+                            - COPY
+                            - MOVE
+                            - LOCK
+                            - UNLOCK
+                            - REPORT
+                            - MKCALENDAR
+                            - ACL
+                            - SEARCH
+                            - QUERY
                             type: string
-                          maxItems: 9
+                          maxItems: 21
                           type: array
                         paths:
                           items:

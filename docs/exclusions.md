@@ -6,6 +6,8 @@ An `Exclusion` removes a CRS rule or drops one variable from it. Teams that shou
 
 `match.paths[].prefix` matches that path and its children. `/api` matches `/api` and `/api/v2`, and does not match `/apiv2`. A prefix that already ends in `/` matches only under that directory. `/` matches every path.
 
+`match.methods` is the request method. Besides `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD`, `OPTIONS`, `TRACE`, and `CONNECT`, CardDAV and CalDAV methods are allowed: `PROPFIND`, `PROPPATCH`, `MKCOL`, `COPY`, `MOVE`, `LOCK`, `UNLOCK`, `REPORT`, and `MKCALENDAR`. `ACL` (RFC 3744), `SEARCH` (RFC 5323), and `QUERY` (RFC 10008) are allowed too. An empty list does not filter on method.
+
 `WAFPolicy.spec.requestBodyAccessExceptions` reuses that match. Each entry needs a `reason` and a `match` with at least one path or method. While `requestBodyAccess` is true, the compiler emits one phase-1 `SecRule` per entry, ids `988000` plus the list index, with `ctl:requestBodyAccess=off`, before `Include @owasp_crs`. User `SecRule` and `SecAction` objects still cannot set `ctl:requestBodyAccess=Off` or `ctl:requestBodyLimit`. When `requestBodyAccess` is false, the list is a no-op.
 
 Without `spec.match`, the compiler emits `SecRuleUpdateTargetById`, `SecRuleUpdateTargetByTag`, `SecRuleRemoveById`, or `SecRuleRemoveByTag` after `Include @owasp_crs`. With `spec.match`, it emits one phase-1 `SecRule` before that include, using `ctl:ruleRemoveTargetById`, `ctl:ruleRemoveTargetByTag`, `ctl:ruleRemoveById`, or `ctl:ruleRemoveByTag`. The rule id is `989000` plus a hash of namespace and name, in a span of 10000. That placement matches the CRS REQUEST-900 pattern, so the ctl also runs before phase-1 CRS rules such as 920274.

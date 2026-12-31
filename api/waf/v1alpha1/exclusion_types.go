@@ -85,9 +85,12 @@ type ExclusionMatch struct {
 	// +optional
 	// +kubebuilder:validation:MaxItems=16
 	Paths []ExclusionPath `json:"paths,omitempty"`
+	// Methods limits the match to these request methods.
+	// WebDAV methods used by CardDAV and CalDAV are included, plus ACL,
+	// SEARCH, and the HTTP QUERY method.
 	// +optional
-	// +kubebuilder:validation:MaxItems=9
-	// +kubebuilder:validation:items:Enum=GET;POST;PUT;PATCH;DELETE;HEAD;OPTIONS;TRACE;CONNECT
+	// +kubebuilder:validation:MaxItems=21
+	// +kubebuilder:validation:items:Enum=GET;POST;PUT;PATCH;DELETE;HEAD;OPTIONS;TRACE;CONNECT;PROPFIND;PROPPATCH;MKCOL;COPY;MOVE;LOCK;UNLOCK;REPORT;MKCALENDAR;ACL;SEARCH;QUERY
 	Methods []string `json:"methods,omitempty"`
 }
 
