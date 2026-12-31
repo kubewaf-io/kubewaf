@@ -125,6 +125,26 @@ func TestGeneratedExclusionIDCollision(t *testing.T) {
 	}
 }
 
+func TestWebDAVMethodMatch(t *testing.T) {
+	obj := &wafv1alpha1.Exclusion{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "mail", Name: "sogo-dav"},
+		Spec: wafv1alpha1.ExclusionSpec{
+			Reason:  "CardDAV REPORT XML is not an attack",
+			Rules:   wafv1alpha1.ExclusionRules{IDs: []int32{942432}},
+			Match:   &wafv1alpha1.ExclusionMatch{Paths: []wafv1alpha1.ExclusionPath{{Prefix: "/SOGo/dav"}}, Methods: []string{"REPORT", "PROPFIND", "MKCALENDAR"}},
+			Targets: []string{"REQUEST_XML:/*"},
+		},
+	}
+	compiled, expired, err := CompileExclusion(obj, time.Now())
+	if err != nil || expired || len(compiled.Early) != 1 {
+		t.Fatal(err, expired, compiled)
+	}
+	rule := compiled.Early[0]
+	if !strings.Contains(rule, `"@rx ^/SOGo/dav(?:/|$)"`) || !strings.Contains(rule, `"@rx ^(?:REPORT|PROPFIND|MKCALENDAR)$"`) {
+		t.Fatalf("WebDAV method match was not emitted: %s", rule)
+	}
+}
+
 func TestExclusionValidation(t *testing.T) {
 	bare := exclusion("ns", "bare", nil, nil, []string{"attack-sqli"}, []string{"ARGS"})
 	if err := ValidateExclusion(&bare); err == nil || !strings.Contains(err.Error(), "collection:key") {

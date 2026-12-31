@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.3.0-beta.6] - unreleased
 
+### Added
+
+`Exclusion.spec.match.methods` accepts the WebDAV methods CardDAV and CalDAV use: `PROPFIND`, `PROPPATCH`, `MKCOL`, `COPY`, `MOVE`, `LOCK`, `UNLOCK`, `REPORT`, and `MKCALENDAR`. It also accepts `ACL`, `SEARCH`, and `QUERY`. `WAFPolicy.spec.requestBodyAccessExceptions` uses the same list.
+
 ### Changed
 
 RuleSet expansion stops at 1024 objects instead of 128. The count includes RuleSets and `customRules`. A policy can include every CrowdSecCollection the kubewaf-crowdsec chart installs.
