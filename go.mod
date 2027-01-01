@@ -8,7 +8,7 @@ require (
 	github.com/corazawaf/coraza/v3 v3.9.0
 	github.com/crowdsecurity/crowdsec v1.8.3
 	github.com/envoyproxy/gateway v1.10.1
-	github.com/onsi/ginkgo/v2 v2.41.1
+	github.com/onsi/ginkgo/v2 v2.41.2
 	github.com/prometheus/client_golang v1.25.0
 	go.yaml.in/yaml/v4 v4.0.0
 	k8s.io/api v0.37.4
@@ -52,7 +52,7 @@ require (
 	github.com/goccy/go-json v0.10.6 // indirect
 	github.com/goccy/go-yaml v1.19.2 // indirect
 	github.com/google/gnostic-models v0.7.1 // indirect
-	github.com/google/pprof v0.0.0-20261226191747-6a9d7e0fa8d5 // indirect
+	github.com/google/pprof v0.0.0-20261230204839-d7239a2d8d7f // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/json-iterator/go v1.1.12 // indirect
 	github.com/kaptinlin/go-i18n v0.3.1 // indirect
@@ -69,7 +69,7 @@ require (
 	github.com/prometheus/common v0.74.0 // indirect
 	github.com/prometheus/procfs v0.23.0 // indirect
 	github.com/spf13/pflag v1.1.0 // indirect
-	github.com/tidwall/gjson v1.22.2 // indirect
+	github.com/tidwall/gjson v1.22.4 // indirect
 	github.com/tidwall/match v1.2.3 // indirect
 	github.com/tidwall/pretty v1.4.0 // indirect
 	github.com/valllabh/ocsf-schema-golang v1.0.3 // indirect
